@@ -1,22 +1,45 @@
 //! Error reporting from the server and its web UI to Dopbase's Sentry
-//! projects. `DOPBASE_ERROR_REPORTING=false` turns both off.
+//! projects. Only binaries from Dopbase's own release workflow know the
+//! projects, so builds from source and forks never report.
+//! `DOPBASE_ERROR_REPORTING=false` turns it off in an official binary.
+
+use std::str::ParseBoolError;
 
 use sentry::ClientInitGuard;
 
 use crate::constants::config::ENV_ERROR_REPORTING;
 
-const SERVER_DSN: &str =
-  "https://3ece3e23c9c4d63c58109e1b3e5c85f5@o4512546289876992.ingest.de.sentry.io/4512546352463952";
+/// The Sentry projects a binary reports to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Projects {
+  pub server: &'static str,
+  /// The browser sends to this one directly, so the content security policy
+  /// has to allow its ingest origin.
+  pub ui: &'static str,
+}
 
-/// The web UI's project. The browser sends to it directly, so the content
-/// security policy has to allow its ingest origin.
-pub const UI_DSN: &str =
-  "https://22a79d047de49e8de85202daa8015dbb@o4512546289876992.ingest.de.sentry.io/4512546352857168";
+/// Set at compile time by `.github/workflows/release.yml`, and only on
+/// `dophq/dopbase`. Both DSNs are needed; with either one missing or empty
+/// the binary has no projects and reports nothing.
+pub const BUILT_IN: Option<Projects> = match (
+  option_env!("DOPBASE_SENTRY_SERVER_DSN"),
+  option_env!("DOPBASE_SENTRY_UI_DSN"),
+) {
+  (Some(server), Some(ui)) if !server.is_empty() && !ui.is_empty() => Some(Projects { server, ui }),
+  _ => None,
+};
 
-/// Release builds report unless an operator turns it off. Debug builds,
-/// which cover `cargo run` and the test suite, report only when asked, so
-/// development never lands in the production projects.
-pub const DEFAULT_ENABLED: bool = !cfg!(debug_assertions);
+/// Reporting is on when the binary has projects and
+/// `DOPBASE_ERROR_REPORTING` is unset or `true`. A value that is not a
+/// bool is an error even in a binary without projects, so a typo shows up
+/// before the setting matters.
+pub fn choose(
+  built_in: Option<Projects>,
+  setting: Option<&str>,
+) -> Result<Option<Projects>, ParseBoolError> {
+  let enabled = setting.map_or(Ok(true), str::parse::<bool>)?;
+  Ok(built_in.filter(|_| enabled))
+}
 
 /// Shared by the server and the UI, so an issue's release matches across
 /// both projects.
@@ -40,26 +63,22 @@ pub const TRACES_SAMPLE_RATE: f32 = if cfg!(debug_assertions) { 1.0 } else { 0.1
 /// An invalid `DOPBASE_ERROR_REPORTING` starts nothing here;
 /// `ServerConfig::load` rejects the value before the server starts.
 pub fn init_from_environment() -> Option<ClientInitGuard> {
-  let enabled = std::env::var(ENV_ERROR_REPORTING)
-    .ok()
-    .map_or(Ok(DEFAULT_ENABLED), |value| value.parse::<bool>())
-    .unwrap_or(false);
-  enabled.then(|| {
-    // Sentry's reqwest is built without a crypto provider and panics on its
-    // first client unless one is installed. The `Err` only says another
-    // provider is already in place, which serves as well.
-    let _ = rustls::crypto::ring::default_provider().install_default();
-    sentry::init(
-      sentry::ClientOptions::new()
-        .dsn(SERVER_DSN)
-        .release(RELEASE)
-        .environment(ENVIRONMENT)
-        .traces_sample_rate(TRACES_SAMPLE_RATE)
-        // Otherwise the SDK reports the machine's hostname from every
-        // self-hosted install.
-        .server_name("dopbase")
-        // A secrets manager: no client IPs, cookies or auth headers.
-        .send_default_pii(false),
-    )
-  })
+  let setting = std::env::var(ENV_ERROR_REPORTING).ok();
+  let projects = choose(BUILT_IN, setting.as_deref()).ok().flatten()?;
+  // Sentry's reqwest is built without a crypto provider and panics on its
+  // first client unless one is installed. The `Err` only says another
+  // provider is already in place, which serves as well.
+  let _ = rustls::crypto::ring::default_provider().install_default();
+  Some(sentry::init(
+    sentry::ClientOptions::new()
+      .dsn(projects.server)
+      .release(RELEASE)
+      .environment(ENVIRONMENT)
+      .traces_sample_rate(TRACES_SAMPLE_RATE)
+      // Otherwise the SDK reports the machine's hostname from every
+      // self-hosted install.
+      .server_name("dopbase")
+      // A secrets manager: no client IPs, cookies or auth headers.
+      .send_default_pii(false),
+  ))
 }

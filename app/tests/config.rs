@@ -202,12 +202,15 @@ fn load_error_reporting(environment: Option<&str>) -> anyhow::Result<ServerConfi
   )
 }
 
-// Tests run in debug builds, where reporting is off until asked for.
+// The test build has no Sentry projects compiled in, like any build from
+// source. `tests/services/error_reporting.rs` covers an official binary.
 #[test]
-fn error_reporting_follows_the_environment_and_is_off_in_debug_builds() {
-  assert!(!load_error_reporting(None).unwrap().error_reporting);
-  assert!(load_error_reporting(Some("true")).unwrap().error_reporting);
-  assert!(!load_error_reporting(Some("false")).unwrap().error_reporting);
+fn a_build_from_source_never_reports_even_when_asked() {
+  assert_eq!(load_error_reporting(None).unwrap().error_reporting, None);
+  assert_eq!(
+    load_error_reporting(Some("true")).unwrap().error_reporting,
+    None
+  );
 }
 
 #[test]

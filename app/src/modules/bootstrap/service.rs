@@ -22,8 +22,8 @@ pub async fn status(state: &AppState) -> Result<BootstrapStatus, HttpError> {
     error_reporting: state
       .config
       .error_reporting
-      .then_some(BrowserErrorReporting {
-        dsn: error_reporting::UI_DSN,
+      .map(|projects| BrowserErrorReporting {
+        dsn: projects.ui,
         release: error_reporting::RELEASE,
         environment: error_reporting::ENVIRONMENT,
         traces_sample_rate: error_reporting::TRACES_SAMPLE_RATE,

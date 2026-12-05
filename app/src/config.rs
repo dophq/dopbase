@@ -72,11 +72,10 @@ pub struct ServerConfig {
   /// asked to.
   #[serde(skip)]
   pub update_check: bool,
-  /// Send server errors and the web UI's errors to Dopbase's Sentry
-  /// projects. On by default in release builds; `DOPBASE_ERROR_REPORTING`
-  /// turns it off.
+  /// Where server and web UI errors go. `None` when the binary has no
+  /// Sentry projects or `DOPBASE_ERROR_REPORTING` turns reporting off.
   #[serde(skip)]
-  pub error_reporting: bool,
+  pub error_reporting: Option<crate::services::error_reporting::Projects>,
   /// Single sign-on, people and group management, custom roles, and how
   /// many people RBAC allows. All off by default.
   #[serde(skip)]
@@ -225,7 +224,7 @@ impl ServerConfig {
       docs_enabled: false,
       web_ui_enabled: true,
       update_check: false,
-      error_reporting: crate::services::error_reporting::DEFAULT_ENABLED,
+      error_reporting: crate::services::error_reporting::BUILT_IN,
       features: crate::services::features::Features::default(),
       public_url_source: PublicUrlSource::LoopbackDefault,
     }
@@ -412,9 +411,11 @@ impl ServerConfig {
     if let Some(value) = environment.update_check {
       self.update_check = value.parse().context("invalid DOPBASE_UPDATE_CHECK")?;
     }
-    if let Some(value) = environment.error_reporting {
-      self.error_reporting = value.parse().context("invalid DOPBASE_ERROR_REPORTING")?;
-    }
+    self.error_reporting = crate::services::error_reporting::choose(
+      self.error_reporting,
+      environment.error_reporting.as_deref(),
+    )
+    .context("invalid DOPBASE_ERROR_REPORTING")?;
     if let Some(value) = environment.sso {
       self.features.sso = value.parse().context("invalid DOPBASE_SSO")?;
     }

@@ -1539,10 +1539,16 @@ async fn security_headers_are_applied_to_every_response() {
   state.db.close().await;
 }
 
+const TEST_PROJECTS: app::services::error_reporting::Projects =
+  app::services::error_reporting::Projects {
+    server: "https://key@o1.ingest.sentry.test/1",
+    ui: "https://key@o1.ingest.sentry.test/2",
+  };
+
 /// A router over the same instance with error reporting on or off.
 fn with_error_reporting(
   state: &app::state::AppState,
-  error_reporting: bool,
+  error_reporting: Option<app::services::error_reporting::Projects>,
 ) -> Router {
   let mut config = (*state.config).clone();
   config.error_reporting = error_reporting;
@@ -1564,13 +1570,9 @@ async fn content_security_policy(router: &Router) -> String {
 #[tokio::test]
 async fn the_web_ui_may_reach_its_sentry_project_when_error_reporting_is_on() {
   let (_directory, state, _router) = test_app().await;
-  let ingest = url::Url::parse(app::services::error_reporting::UI_DSN)
-    .unwrap()
-    .origin()
-    .ascii_serialization();
-  let policy = content_security_policy(&with_error_reporting(&state, true)).await;
+  let policy = content_security_policy(&with_error_reporting(&state, Some(TEST_PROJECTS))).await;
   assert!(
-    policy.contains(&format!("connect-src 'self' {ingest};")),
+    policy.contains("connect-src 'self' https://o1.ingest.sentry.test;"),
     "{policy}"
   );
   // Only the ingest origin is added; the UI starts no workers.
@@ -1581,7 +1583,19 @@ async fn the_web_ui_may_reach_its_sentry_project_when_error_reporting_is_on() {
 #[tokio::test]
 async fn the_web_ui_reaches_only_its_own_server_when_error_reporting_is_off() {
   let (_directory, state, _router) = test_app().await;
-  let policy = content_security_policy(&with_error_reporting(&state, false)).await;
+  let policy = content_security_policy(&with_error_reporting(&state, None)).await;
+  assert!(policy.contains("connect-src 'self';"), "{policy}");
+  state.db.close().await;
+}
+
+#[tokio::test]
+async fn a_ui_dsn_that_does_not_parse_keeps_the_strict_policy() {
+  let (_directory, state, _router) = test_app().await;
+  let projects = app::services::error_reporting::Projects {
+    ui: "not a dsn",
+    ..TEST_PROJECTS
+  };
+  let policy = content_security_policy(&with_error_reporting(&state, Some(projects))).await;
   assert!(policy.contains("connect-src 'self';"), "{policy}");
   state.db.close().await;
 }
@@ -1590,7 +1604,7 @@ async fn the_web_ui_reaches_only_its_own_server_when_error_reporting_is_off() {
 async fn bootstrap_status_gives_the_web_ui_its_sentry_project_when_reporting_is_on() {
   let (_directory, state, _router) = test_app().await;
   let (status, body, _) = call(
-    &with_error_reporting(&state, true),
+    &with_error_reporting(&state, Some(TEST_PROJECTS)),
     "GET",
     "/api/v1/bootstrap/status",
     None,
@@ -1599,7 +1613,7 @@ async fn bootstrap_status_gives_the_web_ui_its_sentry_project_when_reporting_is_
   .await;
   assert_eq!(status, 200);
   let reporting = &body["data"]["errorReporting"];
-  assert_eq!(reporting["dsn"], app::services::error_reporting::UI_DSN);
+  assert_eq!(reporting["dsn"], TEST_PROJECTS.ui);
   assert_eq!(
     reporting["release"],
     app::services::error_reporting::RELEASE
@@ -1611,7 +1625,7 @@ async fn bootstrap_status_gives_the_web_ui_its_sentry_project_when_reporting_is_
 async fn bootstrap_status_names_no_sentry_project_when_reporting_is_off() {
   let (_directory, state, _router) = test_app().await;
   let (status, body, _) = call(
-    &with_error_reporting(&state, false),
+    &with_error_reporting(&state, None),
     "GET",
     "/api/v1/bootstrap/status",
     None,

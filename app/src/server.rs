@@ -168,7 +168,9 @@ pub fn router(state: AppState) -> Router {
       maintenance_gate,
     ))
     .layer(middleware::from_fn_with_state(
-      state.config.error_reporting,
+      middlewares::security::content_security_policy(
+        state.config.error_reporting.map(|projects| projects.ui),
+      ),
       middlewares::security::headers,
     ))
     .layer(middleware::from_fn(

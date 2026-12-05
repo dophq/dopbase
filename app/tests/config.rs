@@ -2,7 +2,7 @@ use std::fs;
 use std::net::SocketAddr;
 
 use app::config::{
-  EnvironmentOverrides, PublicUrlSource, ServerConfig, ServerOverrides, ensure_data_dir,
+  EnvironmentOverrides, PublicUrlSource, ServerConfig, ServerOverrides,
   resolve_implicit_public_url, sqlite_url,
 };
 use app::constants::config::{
@@ -504,7 +504,7 @@ fn creates_owner_only_data_directory() {
   use std::os::unix::fs::PermissionsExt;
   let directory = tempfile::TempDir::new().unwrap();
   let data_dir = directory.path().join("private");
-  ensure_data_dir(&data_dir).unwrap();
+  app::config::ensure_data_dir(&data_dir).unwrap();
   assert_eq!(
     fs::metadata(data_dir).unwrap().permissions().mode() & 0o777,
     0o700

@@ -43,7 +43,8 @@ impl Signals {
     }
   }
 
-  /// Windows has no process groups to pass signals through.
+  /// Windows has no process groups to pass signals through. Ctrl+C and
+  /// Ctrl+Break reach every process on the console, the command included.
   #[cfg(not(unix))]
   pub fn detect() -> Self {
     Self::Terminal
@@ -53,7 +54,7 @@ impl Signals {
 /// Starts `command` and waits for it, passing signals on the way `signals`
 /// says. `program` names it in "failed to start …".
 pub(super) async fn run(
-  mut command: tokio::process::Command,
+  command: tokio::process::Command,
   program: &str,
   signals: Signals,
 ) -> Result<ExitStatus> {
@@ -62,6 +63,7 @@ pub(super) async fn run(
     // Listening starts before the command does, so a signal that arrives
     // while it starts is passed on instead of ending Dopbase.
     let listener = unix::Listener::new()?;
+    let mut command = command;
     if signals == Signals::Group {
       use std::os::unix::process::CommandExt;
       command.as_std_mut().process_group(0);
@@ -71,9 +73,20 @@ pub(super) async fn run(
   }
   #[cfg(not(unix))]
   {
-    let _ = signals;
+    debug_assert_eq!(signals, Signals::Terminal);
+    // The console already sent Ctrl+C or Ctrl+Break to the command. Without
+    // listeners the same keys would end Dopbase first, before it deletes
+    // mounted files or reports the command's exit code.
+    let mut interrupt = tokio::signal::windows::ctrl_c()?;
+    let mut interrupt_break = tokio::signal::windows::ctrl_break()?;
     let mut child = spawn(command, program)?;
-    child.wait().await.context("failed to wait for the command")
+    loop {
+      tokio::select! {
+        status = child.wait() => return status.context("failed to wait for the command"),
+        _ = interrupt.recv() => {}
+        _ = interrupt_break.recv() => {}
+      }
+    }
   }
 }
 

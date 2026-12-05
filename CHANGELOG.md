@@ -10,6 +10,10 @@ All notable changes to Dopbase are documented in this file.
   logs to Dopbase's Sentry projects. `DOPBASE_ERROR_REPORTING=false` turns it off;
   builds from source never report. See
   [environment variables](docs/cli/environment-variables.md).
+- Windows x64 builds. Each release adds `dopbase_<version>_windows_amd64.zip`
+  with `dopbase.exe`; [Quick start](docs/guide/quick-start.md) has the
+  PowerShell steps to check and install it. There, `dopbase run --command`
+  runs its string with `cmd /C`, and Ctrl+C or Ctrl+Break stops the server.
 
 ## 0.2.3 - 2026-12-05
 

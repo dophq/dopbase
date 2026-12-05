@@ -60,8 +60,10 @@ impl Editor {
         .map(|root| root.join(path))
         .collect()
     };
+    // `vim` is `vim.exe` on Windows.
     #[cfg(windows)]
-    let candidates = with_executable_extensions(candidates);
+    let candidates =
+      crate::utils::executable::with_extensions(candidates, env::var_os("PATHEXT").as_deref());
     let executable = candidates
       .into_iter()
       .find(|path| {
@@ -218,30 +220,6 @@ impl Editor {
     }
     Ok(command)
   }
-}
-
-/// `vim` is `vim.exe` on Windows: a name without an extension is tried with
-/// each one in `PATHEXT`, in order, as `cmd` does.
-#[cfg(windows)]
-fn with_executable_extensions(candidates: Vec<PathBuf>) -> Vec<PathBuf> {
-  let extensions = env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".to_owned());
-  candidates
-    .into_iter()
-    .flat_map(|candidate| {
-      if candidate.extension().is_some() {
-        return vec![candidate];
-      }
-      extensions
-        .split(';')
-        .filter(|extension| !extension.is_empty())
-        .map(|extension| {
-          let mut name = candidate.clone().into_os_string();
-          name.push(extension);
-          PathBuf::from(name)
-        })
-        .collect()
-    })
-    .collect()
 }
 
 pub struct Session {

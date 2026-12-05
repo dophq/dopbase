@@ -3,8 +3,8 @@ name: CI
 # Every pull request runs the checks for the areas it changed, whatever its
 # base, so a pull request stacked on a feature branch is checked too. A release
 # pull request into main also runs the e2e suites once those checks pass. A
-# push to main or a release branch runs the Rust job only, so new pull requests
-# have a Cargo cache to start from.
+# push to main or a release branch runs the Rust jobs only, so new pull
+# requests have a Cargo cache to start from.
 on:
   pull_request:
   push:

@@ -3,6 +3,7 @@ import { fileURLToPath, URL } from "node:url";
 import { defineConfig } from "vitest/config";
 import vue from "@vitejs/plugin-vue";
 import tailwindcss from "@tailwindcss/vite";
+import { sentryVitePlugin } from "@sentry/vite-plugin";
 import { assetFileNames } from "../config/asset-file-names.ts";
 
 // The release version lives in the root package.json, next to app/Cargo.toml.
@@ -19,12 +20,33 @@ if (process.env.VITEST) {
   process.env.LANG = "en_US.UTF-8";
 }
 
+// Release builds upload source maps to Dopbase's Sentry project so stack
+// traces show the original files and lines. The plugin makes hidden maps and
+// writes none of them to ui/dist, which the server embeds and serves, and it
+// runs only where SENTRY_AUTH_TOKEN is set; other builds have no maps.
+const sourceMapUpload = process.env.SENTRY_AUTH_TOKEN
+  ? sentryVitePlugin({
+      org: "dopbase",
+      project: "frontend",
+      authToken: process.env.SENTRY_AUTH_TOKEN,
+      telemetry: false,
+      release: {
+        // Must match the release the server hands the UI at runtime.
+        name: `dopbase@${pkg.version}`,
+        // The UI takes its release from the server at runtime, so the
+        // bundle needs none and its file names stay stable.
+        inject: false,
+        setCommits: false,
+      },
+    })
+  : [];
+
 // https://vite.dev/config/
 export default defineConfig({
   // The backend serves the UI root-mounted from ui/dist (rust-embed), so
   // assets must use absolute URLs — relative ones break on nested SPA routes.
   base: "/",
-  plugins: [vue(), tailwindcss()],
+  plugins: [vue(), tailwindcss(), sourceMapUpload],
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
   },

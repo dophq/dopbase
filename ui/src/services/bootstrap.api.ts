@@ -6,6 +6,15 @@ import { apiRequest } from "./http.client";
  */
 export interface BootstrapStatus {
   state: string;
+  /** Absent when the server has error reporting turned off. */
+  errorReporting?: ErrorReportingConfig;
+}
+
+export interface ErrorReportingConfig {
+  dsn: string;
+  release: string;
+  environment: string;
+  tracesSampleRate: number;
 }
 
 export interface BootstrapAdminRequest {

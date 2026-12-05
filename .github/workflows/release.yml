@@ -83,6 +83,9 @@ jobs:
         run: bun install --frozen-lockfile
 
       - name: Build Admin UI
+        env:
+          # Uploads the UI's source maps to Sentry; ui/vite.config.ts explains.
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         run: bun run build:ui
 
       - name: Upload Admin UI
@@ -175,8 +178,15 @@ jobs:
           name: release-ui
           path: ui/dist/
 
+      # The Sentry projects are compiled in here and nowhere else, so only
+      # this repository's release binaries report errors. A fork running
+      # this workflow builds them empty; app/src/services/error_reporting.rs
+      # treats an empty DSN as none.
       - name: Build release binary
         shell: bash
+        env:
+          DOPBASE_SENTRY_SERVER_DSN: ${{ github.repository == 'dophq/dopbase' && 'https://3ece3e23c9c4d63c58109e1b3e5c85f5@o4512546289876992.ingest.de.sentry.io/4512546352463952' || '' }}
+          DOPBASE_SENTRY_UI_DSN: ${{ github.repository == 'dophq/dopbase' && 'https://22a79d047de49e8de85202daa8015dbb@o4512546289876992.ingest.de.sentry.io/4512546352857168' || '' }}
         run: bash scripts/release/build-binary.sh "$RELEASE_TARGET"
 
       # Only linux amd64 runs the e2e suites, so check that every binary at

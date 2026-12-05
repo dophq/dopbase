@@ -1610,10 +1610,12 @@ fn a_mount_folder_is_private_and_a_new_run_sweeps_what_dead_runs_left() {
 
   // A name that isn't one plain file name can't steer the path. On Windows
   // that includes a drive, a backslash and a `:` stream suffix.
-  let mut odd_names = vec!["../escape", "a/b", "..", ""];
   #[cfg(windows)]
-  odd_names.extend(["..\\escape", "a\\b", "C:escape", "key.pem:hidden", "a?b"]);
-  for (index, name) in odd_names.into_iter().enumerate() {
+  let windows_only = ["..\\escape", "a\\b", "C:escape", "key.pem:hidden", "a?b"].as_slice();
+  #[cfg(not(windows))]
+  let windows_only: &[&str] = &[];
+  let odd_names = ["../escape", "a/b", "..", ""].iter().chain(windows_only);
+  for (index, &name) in odd_names.enumerate() {
     let odd = SecretFile {
       name: name.into(),
       encoding: FileEncoding::Text,

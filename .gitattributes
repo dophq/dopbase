@@ -1,0 +1,4 @@
+# Windows checkouts would otherwise turn text files into CRLF, which changes
+# the SQL migrations the binary embeds (and their checksums), the TOML it
+# embeds and the shell scripts CI runs.
+* text=auto eol=lf

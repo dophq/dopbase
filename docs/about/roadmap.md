@@ -126,6 +126,6 @@ changing without notice, and Dopbase Cloud opens to teams around the world.
 - High availability
 - Enterprise policies and SCIM
 - Dedicated or regional deployments
-- Native Windows binaries
+- Windows ARM64 binaries and a PowerShell installer
 
 See [product status](/guide/product-status) for current capabilities and operational boundaries.

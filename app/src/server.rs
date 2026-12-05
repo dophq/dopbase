@@ -608,14 +608,40 @@ async fn received(listener: Option<tokio::signal::unix::Signal>) {
   }
 }
 
-/// Ends on Ctrl+C. Its listener starts when the future is first polled.
+/// Starts listening for Ctrl+C and Ctrl+Break, and returns a future that
+/// ends on the first of them. Ctrl+Break is what a process manager sends
+/// a console program on Windows.
 #[cfg(not(unix))]
 fn listen_for_stop() -> impl Future<Output = ()> + Send + 'static {
-  async {
-    if let Err(error) = tokio::signal::ctrl_c().await {
-      // No listener means no Ctrl+C. It does not mean "stop now".
-      tracing::error!(%error, "could not listen for Ctrl+C");
-      std::future::pending::<()>().await;
+  use tokio::signal::windows::{ctrl_break, ctrl_c};
+
+  let interrupt = ctrl_c()
+    .inspect_err(|error| {
+      tracing::error!(%error, "could not listen for Ctrl+C; stop the server with Ctrl+Break");
+    })
+    .ok();
+  let interrupt_break = ctrl_break()
+    .inspect_err(|error| {
+      tracing::error!(%error, "could not listen for Ctrl+Break; stop the server with Ctrl+C");
+    })
+    .ok();
+  async move {
+    // No listener means no such key. It does not mean "stop now".
+    let interrupt = async {
+      match interrupt {
+        Some(mut listener) => listener.recv().await,
+        None => std::future::pending().await,
+      }
+    };
+    let interrupt_break = async {
+      match interrupt_break {
+        Some(mut listener) => listener.recv().await,
+        None => std::future::pending().await,
+      }
+    };
+    tokio::select! {
+      _ = interrupt => {}
+      _ = interrupt_break => {}
     }
   }
 }

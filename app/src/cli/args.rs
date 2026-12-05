@@ -32,8 +32,10 @@ pub use server::{ServerCommand, ServerLaunchArgs, ServerSetupArgs, ServerStartAr
 pub use token::TokenCommand;
 
 #[derive(Parser, Debug)]
+// `bin_name` keeps help reading `dopbase`, not `dopbase.exe`, on Windows.
 #[command(
   name = "dopbase",
+  bin_name = "dopbase",
   version,
   disable_version_flag = true,
   about = "Secrets management in one binary",

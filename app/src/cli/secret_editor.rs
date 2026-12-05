@@ -60,6 +60,10 @@ impl Editor {
         .map(|root| root.join(path))
         .collect()
     };
+    // `vim` is `vim.exe` on Windows.
+    #[cfg(windows)]
+    let candidates =
+      crate::utils::executable::with_extensions(candidates, env::var_os("PATHEXT").as_deref());
     let executable = candidates
       .into_iter()
       .find(|path| {
@@ -129,6 +133,14 @@ impl Editor {
         command.env(name, value);
       }
     }
+    // Windows programs fail to start or to open a network or crypto API
+    // without these, and `cmd` runs an editor that is a `.cmd` script.
+    #[cfg(windows)]
+    for name in ["SystemRoot", "SystemDrive", "WINDIR", "ComSpec", "PATHEXT"] {
+      if let Some(value) = env::var_os(name) {
+        command.env(name, value);
+      }
+    }
     // Keep editor configuration, state, and any incidental files in the session.
     for (name, directory) in [
       ("XDG_CONFIG_HOME", "config"),
@@ -141,7 +153,15 @@ impl Editor {
       secure_directory(&path)?;
       command.env(name, path);
     }
+    #[cfg(windows)]
+    for (name, directory) in [("APPDATA", "config"), ("LOCALAPPDATA", "data")] {
+      command.env(name, session.path().join(directory));
+    }
     command.env("TMPDIR", session.path());
+    #[cfg(windows)]
+    command
+      .env("TEMP", session.path())
+      .env("TMP", session.path());
     match self.profile.as_deref() {
       Some("vim" | "nvim") => {
         command.args([

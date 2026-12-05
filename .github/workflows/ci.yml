@@ -3,8 +3,8 @@ name: CI
 # Every pull request runs the checks for the areas it changed, whatever its
 # base, so a pull request stacked on a feature branch is checked too. A release
 # pull request into main also runs the e2e suites once those checks pass. A
-# push to main or a release branch runs the Rust job only, so new pull requests
-# have a Cargo cache to start from.
+# push to main or a release branch runs the Rust jobs only, so new pull
+# requests have a Cargo cache to start from.
 on:
   pull_request:
   push:
@@ -253,6 +253,62 @@ jobs:
       - name: Tests
         run: cargo test --locked --all-targets --all-features
 
+  # The Linux job never compiles code behind cfg(windows), and the release
+  # ships a Windows binary built from it. Formatting is checked once above.
+  app-windows:
+    name: Rust clippy and tests on Windows
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+        working-directory: app
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install "${RUST_VERSION}" \
+            --profile minimal \
+            --component clippy
+          rustup default "${RUST_VERSION}"
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          workspaces: app -> target
+          key: ci-windows
+          cache-workspace-crates: false
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - name: Cache Bun downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ env.BUN_VERSION }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-${{ env.BUN_VERSION }}-
+
+      - name: Build Admin UI
+        working-directory: .
+        run: |
+          bun install --frozen-lockfile
+          bun run build:ui
+
+      - name: Clippy
+        run: cargo clippy --locked --all-targets --all-features -- -D warnings
+
+      - name: Tests
+        run: cargo test --locked --all-targets --all-features
+
   docs:
     name: Docs tests and build
     needs: changes
@@ -293,7 +349,7 @@ jobs:
   # condition: run unless a check failed or the run was cancelled.
   e2e:
     name: E2E suites
-    needs: [changes, repo, ui, app, docs]
+    needs: [changes, repo, ui, app, app-windows, docs]
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && needs.changes.outputs.suites == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -355,7 +411,7 @@ jobs:
   # it even when the jobs above were skipped for an unchanged area.
   passed:
     name: CI passed
-    needs: [changes, repo, ui, app, docs, e2e]
+    needs: [changes, repo, ui, app, app-windows, docs, e2e]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

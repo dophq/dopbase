@@ -18,11 +18,11 @@
 use std::{
   collections::{BTreeMap, HashMap},
   fs::{self, File, OpenOptions},
-  io::{ErrorKind, Write},
+  io::Write,
   path::{Component, Path, PathBuf},
 };
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use tempfile::TempDir;
 use zeroize::Zeroizing;
 
@@ -222,7 +222,16 @@ pub(super) async fn run(
 }
 
 /// A file name that is one plain path part: no folders, no `.` or `..`.
+/// On Windows it also has none of the characters Windows forbids in a
+/// name: `a.pem:x` would write to a hidden stream of `a.pem` instead.
 fn plain_file_name(name: &str) -> Option<&str> {
+  #[cfg(windows)]
+  if name
+    .chars()
+    .any(|character| character.is_control() || "<>:\"|?*".contains(character))
+  {
+    return None;
+  }
   let mut parts = Path::new(name).components();
   match (parts.next(), parts.next()) {
     (Some(Component::Normal(part)), None) if part == name => Some(name),
@@ -236,6 +245,8 @@ fn plain_file_name(name: &str) -> Option<&str> {
 fn secure_root(root: &Path) -> Result<()> {
   #[cfg(unix)]
   {
+    use anyhow::bail;
+    use std::io::ErrorKind;
     use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
     match fs::DirBuilder::new().mode(0o700).create(root) {
       Ok(()) => {}
@@ -262,15 +273,14 @@ fn secure_root(root: &Path) -> Result<()> {
 }
 
 fn create_private_dir(path: &Path) -> Result<()> {
-  let mut builder = fs::DirBuilder::new();
   #[cfg(unix)]
-  {
+  let created = {
     use std::os::unix::fs::DirBuilderExt;
-    builder.mode(0o700);
-  }
-  builder
-    .create(path)
-    .with_context(|| format!("could not create {}", path.display()))
+    fs::DirBuilder::new().mode(0o700).create(path)
+  };
+  #[cfg(not(unix))]
+  let created = fs::create_dir(path);
+  created.with_context(|| format!("could not create {}", path.display()))
 }
 
 fn open_lock(path: &Path) -> Result<File> {

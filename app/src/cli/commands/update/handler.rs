@@ -42,13 +42,23 @@ pub async fn run(json_output: bool) -> Result<i32> {
 
 #[doc(hidden)]
 pub fn update_message(status: &UpdateStatus) -> String {
+  // install.sh doesn't run on Windows, so Windows gets the release archive.
+  #[cfg(not(windows))]
+  let install =
+    format!("Then run:\n\n  {COMMAND}curl -fsSL https://dopbase.com/install.sh | sh{COMMAND:#}");
+  #[cfg(windows)]
+  let install = format!(
+    "Then download {COMMAND}dopbase_{}_windows_amd64.zip{COMMAND:#} from the release page\n\
+     and replace dopbase.exe with the one inside.",
+    status.latest_version
+  );
   format!(
     "{HEADING}A new Dopbase release is available{HEADING:#}\n\n\
      Current version  {VERSION}{}{VERSION:#}\n\
      Latest version   {VERSION}{}{VERSION:#}\n\
      Release notes    {}\n\n\
      {HEADING}Stop every running Dopbase server before updating.{HEADING:#}\n\
-     Then run:\n\n  {COMMAND}curl -fsSL https://dopbase.com/install.sh | sh{COMMAND:#}",
+     {install}",
     status.current_version, status.latest_version, status.release_url
   )
 }

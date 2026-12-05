@@ -2,6 +2,14 @@
 
 All notable changes to Dopbase are documented in this file.
 
+## Unreleased
+
+### Added
+
+- The server and web UI send errors, traces and logs to Dopbase's Sentry
+  projects. On by default; `DOPBASE_ERROR_REPORTING=false` turns it off. See
+  [environment variables](docs/cli/environment-variables.md).
+
 ## 0.2.3 - 2026-12-05
 
 [Dopbase](https://dopbase.com) 0.2.3 lets you set how often sensitive actions

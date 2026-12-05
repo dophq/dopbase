@@ -516,7 +516,12 @@ fn creates_owner_only_data_directory() {
 #[tokio::test]
 async fn database_url_round_trips_a_path_with_url_characters() {
   let directory = tempfile::TempDir::new().unwrap();
-  for name in ["what?", "tag#1", "a%20b", "50% off", "plain"] {
+  // Windows file names can't hold `?`.
+  let unix_only: &[&str] = if cfg!(windows) { &[] } else { &["what?"] };
+  for &name in unix_only
+    .iter()
+    .chain(&["tag#1", "a%20b", "50% off", "plain"])
+  {
     let data_dir = directory.path().join(name);
     let database = data_dir.join(DATABASE_FILENAME);
     let url = sqlite_url(&database);
@@ -567,7 +572,13 @@ fn uncomment_server_examples(reference: &str) -> String {
 #[test]
 fn generated_references_load_defaults_and_uncommented_server_examples() {
   let directory = tempfile::TempDir::new().unwrap();
-  let data_dir = directory.path().join("data with 'quotes' and \\\"slashes");
+  // Windows file names can't hold `"`, and its paths already hold `\`.
+  let name = if cfg!(windows) {
+    "data with 'quotes'"
+  } else {
+    "data with 'quotes' and \\\"slashes"
+  };
+  let data_dir = directory.path().join(name);
   let overrides = ServerOverrides {
     data_dir: Some(data_dir.clone()),
     port: Some(9000),

@@ -735,7 +735,10 @@ fn launch_takes_one_form_of_command() {
     panic!("expected a shell launch, got {shell:?}");
   };
   assert_eq!(kept, script);
-  assert_eq!(shell.shell_name(), Some("sh"));
+  assert_eq!(
+    shell.shell_name(),
+    Some(if cfg!(windows) { "cmd" } else { "sh" })
+  );
 
   assert_eq!(
     launch_error(&["npm", "start"], Some("npm start"), &[]),

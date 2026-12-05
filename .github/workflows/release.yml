@@ -83,6 +83,9 @@ jobs:
         run: bun install --frozen-lockfile
 
       - name: Build Admin UI
+        env:
+          # Uploads the UI's source maps to Sentry; ui/vite.config.ts explains.
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         run: bun run build:ui
 
       - name: Upload Admin UI

@@ -70,10 +70,16 @@ export function binaryPath(): string {
 
 // Child processes get PATH and the values set here, nothing else. A
 // DOPBASE_TOKEN or DOPBASE_URL in your shell must never reach a test.
+// The binary under test is a release build, which reports errors to
+// Dopbase's Sentry projects by default; test runs must not.
 export function cleanEnv(
   extra: Record<string, string>,
 ): Record<string, string> {
-  return { PATH: process.env.PATH ?? "", ...extra };
+  return {
+    PATH: process.env.PATH ?? "",
+    DOPBASE_ERROR_REPORTING: "false",
+    ...extra,
+  };
 }
 
 export function freePort(): Promise<number> {

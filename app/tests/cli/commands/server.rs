@@ -4,7 +4,6 @@ mod start;
 use app::constants::config::executable_environment_names;
 use serde_json::Value;
 use std::{
-  fs,
   path::Path,
   process::{Command, Output},
 };
@@ -233,9 +232,9 @@ fn help_lists_current_commands_and_hides_the_removed_ones() {
 fn older_background_server(
   data_dir: &Path,
   pid: u32,
-) -> fs::File {
+) -> std::fs::File {
   let path = data_dir.join("dopbase.pid");
-  fs::write(
+  std::fs::write(
     &path,
     serde_json::json!({
       "pid": pid,
@@ -247,7 +246,7 @@ fn older_background_server(
     .to_string(),
   )
   .unwrap();
-  let file = fs::OpenOptions::new()
+  let file = std::fs::OpenOptions::new()
     .read(true)
     .write(true)
     .open(&path)

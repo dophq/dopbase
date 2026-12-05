@@ -31,6 +31,7 @@ The per-user locations are:
 
 ```text
 macOS and Linux: ~/.dopbase/config.toml
+Windows:         %USERPROFILE%\.dopbase\config.toml
 ```
 
 Use the global `--data-dir <dir>` option or `DOPBASE_DATA_DIR` to relocate this
@@ -130,7 +131,8 @@ the selected server unchanged. Both `login` and `logout` stop while
 saved here.
 
 On macOS and Linux, the data directory is mode `0700` and both session files
-are mode `0600`. Separating the key protects a copied `session` file by itself,
+are mode `0600`. On Windows they inherit the access control of your user
+profile folder, which other standard users can't open. Separating the key protects a copied `session` file by itself,
 but an attacker that can read both files can decrypt the token. Use
 `DOPBASE_TOKEN` when a deployment platform or CI system manages the credential.
 

@@ -29,8 +29,25 @@ On macOS or Linux, install to `~/.local/bin`:
 curl -fsSL https://dopbase.com/install.sh | sh
 ```
 
-On Windows, run Dopbase in a Linux container with Docker. Dopbase does not
-provide a native Windows binary or PowerShell installer.
+On Windows x64, download the zip from GitHub Releases, check it against the
+release's `checksums.txt`, and unpack it into a folder on your `PATH`. In
+PowerShell:
+
+```powershell
+$version = (Invoke-RestMethod https://api.github.com/repos/dopbase/dopbase/releases/latest).tag_name
+$base = "https://github.com/dopbase/dopbase/releases/download/$version"
+$zip = "dopbase_${version}_windows_amd64.zip"
+Invoke-WebRequest "$base/$zip" -OutFile $zip
+Invoke-WebRequest "$base/checksums.txt" -OutFile checksums.txt
+$expected = ((Select-String -Path checksums.txt -SimpleMatch "  $zip").Line -split " ")[0]
+if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $expected) { throw "Checksum mismatch" }
+$dir = "$env:LOCALAPPDATA\Programs\Dopbase"
+Expand-Archive $zip -DestinationPath $dir -Force
+[Environment]::SetEnvironmentVariable("Path", [Environment]::GetEnvironmentVariable("Path", "User") + ";$dir", "User")
+```
+
+Open a new terminal so it sees the new `PATH`. There is no PowerShell
+installer yet.
 
 Add the reported installation directory to `PATH` if the installer asks you
 to, then confirm the installation:

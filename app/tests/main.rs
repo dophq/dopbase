@@ -1819,6 +1819,8 @@ mod instance_factory_reset;
 mod instance_status;
 #[path = "middlewares/cli_version.rs"]
 mod middlewares_cli_version;
+#[path = "support/permissions.rs"]
+mod permissions;
 #[path = "modules/roles/custom.rs"]
 mod roles_custom;
 #[path = "modules/roles/settings.rs"]

@@ -249,6 +249,9 @@ async fn a_reset_deletes_the_backups_and_keeps_other_files() {
 #[cfg(unix)]
 #[tokio::test]
 async fn a_reset_that_cannot_remove_a_backup_stays_in_maintenance() {
+  if !crate::permissions::enforced() {
+    return;
+  }
   use std::os::unix::fs::PermissionsExt;
   let (dir, state, router) = test_app().await;
   let (root, _) = instance(&state, &router).await;

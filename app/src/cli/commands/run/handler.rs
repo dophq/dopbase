@@ -6,7 +6,7 @@ use super::selection::{SelectionOptions, select};
 use super::supervise::{self, Signals};
 use crate::cli::{client, local_config};
 use crate::constants::{config::ENV_RUN_ENVIRONMENT, tokens::RUNNER_TOKEN_PREFIX};
-use anyhow::{Context, Result, bail};
+use anyhow::{Result, bail};
 use std::{collections::HashMap, env};
 
 pub(crate) async fn execute(
@@ -178,17 +178,17 @@ pub(crate) async fn execute(
   }
   #[cfg(unix)]
   {
+    use anyhow::Context;
     use std::os::unix::process::CommandExt;
 
     let error = child_command.as_std_mut().exec();
     Err(error).with_context(|| format!("failed to start {program}"))
   }
+  // Windows can't replace a process, so Dopbase waits for the command.
   #[cfg(not(unix))]
   {
-    let mut child = child_command
-      .spawn()
-      .with_context(|| format!("failed to start {program}"))?;
-    Ok(child.wait().await?.code().unwrap_or(1))
+    let status = supervise::run(child_command, &program, signals).await?;
+    Ok(supervise::exit_code(status))
   }
 }
 

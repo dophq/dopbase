@@ -177,6 +177,10 @@ pub(super) async fn execute(
   let mut termination = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
   #[cfg(unix)]
   let mut interrupt = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())?;
+  #[cfg(not(unix))]
+  let mut termination = tokio::signal::windows::ctrl_break()?;
+  #[cfg(not(unix))]
+  let mut interrupt = tokio::signal::windows::ctrl_c()?;
   let mut session = Session::new(&root)?;
   let written = session.write(&text);
   drop(text);
@@ -193,14 +197,11 @@ pub(super) async fn execute(
     &mut session,
     dry_run,
   );
-  #[cfg(unix)]
   let result = tokio::select! {
     result = preparation => result,
     _ = interrupt.recv() => Err(CliCancelled::SecretInput.into()),
     _ = termination.recv() => Err(CliCancelled::SecretInput.into()),
   };
-  #[cfg(not(unix))]
-  let result = preparation.await;
   // No editor files are needed once the user has confirmed the draft.
   session.close().await?;
   let Some(draft) = result? else { return Ok(0) };
@@ -216,7 +217,6 @@ pub(super) async fn execute(
   output::print_text("Saving...");
   let save = api.request_json(Method::POST, &import_path, &request);
   tokio::pin!(save);
-  #[cfg(unix)]
   tokio::select! {
     result = &mut save => { result?; },
     _ = interrupt.recv() => {
@@ -228,8 +228,6 @@ pub(super) async fn execute(
       save.await?;
     },
   }
-  #[cfg(not(unix))]
-  save.await?;
   output::print_success(&format!("Saved secrets in {reference}."));
   Ok(0)
 }

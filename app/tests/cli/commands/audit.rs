@@ -386,9 +386,18 @@ async fn audit_retention_archives_expired_records_and_verification_continues() {
 fn next_page(stderr: &[u8]) -> Option<Vec<String>> {
   let stderr = String::from_utf8_lossy(stderr);
   let (_, command) = stderr.split_once("Next page: dopbase ")?;
+  // Split it the way the shell the hint is written for would: PowerShell on
+  // Windows, passing it to a native program as it would to dopbase.exe.
+  #[cfg(not(windows))]
   let split = std::process::Command::new("sh")
     .arg("-c")
     .arg(format!("printf '%s\\n' {}", command.trim()))
+    .output()
+    .unwrap();
+  #[cfg(windows)]
+  let split = std::process::Command::new("powershell")
+    .args(["-NoProfile", "-NonInteractive", "-Command"])
+    .arg(format!("& printf '%s\\n' {}", command.trim()))
     .output()
     .unwrap();
   assert!(split.status.success(), "{command}");

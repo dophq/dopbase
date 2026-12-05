@@ -7,11 +7,11 @@ directory=${2:?Missing directory}
 expected=$(release_assets "$version")
 cd "$directory"
 actual=$(find . -maxdepth 1 -type f -name 'dopbase_*' -exec basename {} \; | LC_ALL=C sort)
-[[ "$actual" == "$expected" ]] || release_error "Expected exactly four tar.gz archives for $version; found: $actual"
+[[ "$actual" == "$expected" ]] || release_error "Expected exactly these archives for $version: $expected; found: $actual"
 assets=()
 while IFS= read -r archive; do
-  gzip -t "$archive"
-  [[ "$(tar -tzf "$archive")" == "$(archive_members)" ]] || release_error "Unexpected contents in $archive"
+  test_archive "$archive" || release_error "Damaged archive: $archive"
+  [[ "$(list_archive "$archive")" == "$(expected_members "$archive")" ]] || release_error "Unexpected contents in $archive"
   assets+=("$archive")
 done <<< "$expected"
 sha256sum "${assets[@]}" > checksums.txt

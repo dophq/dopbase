@@ -1,4 +1,5 @@
 pub mod env_layout;
+pub mod executable;
 pub mod generator;
 pub mod passcode;
 pub mod private_file;

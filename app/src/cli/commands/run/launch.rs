@@ -143,6 +143,18 @@ impl Launch {
         let (program, rest) = arguments
           .split_first()
           .context("run requires a child command")?;
+        // Dopbase's own PATH picks the program, as SHELL picks the shell,
+        // so a stored secret named PATH can't.
+        #[cfg(windows)]
+        let mut command = match crate::utils::executable::find_on_path(
+          program,
+          std::env::var_os("PATH").as_deref(),
+          std::env::var_os("PATHEXT").as_deref(),
+        ) {
+          Some(found) => tokio::process::Command::new(found),
+          None => tokio::process::Command::new(program),
+        };
+        #[cfg(not(windows))]
         let mut command = tokio::process::Command::new(program);
         command.args(rest);
         Ok((program.clone(), command))

@@ -1083,6 +1083,66 @@ printf ok | tr a-z A-Z && exit 23"#;
   assert!(!stderr.contains("shell="), "{stderr}");
 }
 
+/// An environment holding `API_KEY`, for the Windows run tests.
+#[cfg(windows)]
+async fn windows_fixture() -> (super::support::Fixture, String) {
+  let fixture = super::support::Fixture::new().await;
+  let id = fixture.environment().await;
+  fixture
+    .request(
+      reqwest::Method::PUT,
+      &format!("/api/v1/environments/{id}/secrets/API_KEY"),
+      Some(json!({ "value": "runtime-private-marker" })),
+    )
+    .await;
+  (fixture, id)
+}
+
+// Node installs `npm`, `npx` and `yarn` as `.cmd` scripts, which Windows
+// only finds through PATHEXT.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread")]
+async fn run_on_windows_starts_a_cmd_script_by_name_and_returns_its_exit_code() {
+  use super::support::output;
+  let (fixture, id) = windows_fixture().await;
+  let bin = fixture.directory.path().join("bin");
+  fs::create_dir(&bin).unwrap();
+  fs::write(bin.join("tool.cmd"), "@echo %API_KEY%\r\n@exit /b 23\r\n").unwrap();
+  let inherited = std::env::var_os("PATH").unwrap_or_default();
+  let path =
+    std::env::join_paths(std::iter::once(bin).chain(std::env::split_paths(&inherited))).unwrap();
+
+  let mut command = fixture.command();
+  command.env("PATH", path).args(["run", &id, "--", "tool"]);
+  let result = output(command, None).await;
+
+  let stderr = String::from_utf8_lossy(&result.stderr);
+  assert_eq!(result.status.code(), Some(23), "{stderr}");
+  assert_eq!(
+    String::from_utf8_lossy(&result.stdout).trim(),
+    "runtime-private-marker"
+  );
+}
+
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread")]
+async fn run_command_on_windows_runs_the_string_with_cmd() {
+  use super::support::output;
+  let (fixture, id) = windows_fixture().await;
+
+  let mut command = fixture.command();
+  command.args(["run", &id, "-c", "echo %API_KEY%& exit /b 24"]);
+  let result = output(command, None).await;
+
+  let stderr = String::from_utf8_lossy(&result.stderr);
+  assert_eq!(result.status.code(), Some(24), "{stderr}");
+  assert_eq!(
+    String::from_utf8_lossy(&result.stdout).trim(),
+    "runtime-private-marker"
+  );
+  assert!(stderr.contains("shell=cmd"), "{stderr}");
+}
+
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn run_command_flag_mistakes_stop_before_sign_in() {

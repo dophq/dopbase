@@ -60,6 +60,8 @@ impl Editor {
         .map(|root| root.join(path))
         .collect()
     };
+    #[cfg(windows)]
+    let candidates = with_executable_extensions(candidates);
     let executable = candidates
       .into_iter()
       .find(|path| {
@@ -129,6 +131,14 @@ impl Editor {
         command.env(name, value);
       }
     }
+    // Windows programs fail to start or to open a network or crypto API
+    // without these, and `cmd` runs an editor that is a `.cmd` script.
+    #[cfg(windows)]
+    for name in ["SystemRoot", "SystemDrive", "WINDIR", "ComSpec", "PATHEXT"] {
+      if let Some(value) = env::var_os(name) {
+        command.env(name, value);
+      }
+    }
     // Keep editor configuration, state, and any incidental files in the session.
     for (name, directory) in [
       ("XDG_CONFIG_HOME", "config"),
@@ -141,7 +151,15 @@ impl Editor {
       secure_directory(&path)?;
       command.env(name, path);
     }
+    #[cfg(windows)]
+    for (name, directory) in [("APPDATA", "config"), ("LOCALAPPDATA", "data")] {
+      command.env(name, session.path().join(directory));
+    }
     command.env("TMPDIR", session.path());
+    #[cfg(windows)]
+    command
+      .env("TEMP", session.path())
+      .env("TMP", session.path());
     match self.profile.as_deref() {
       Some("vim" | "nvim") => {
         command.args([
@@ -200,6 +218,30 @@ impl Editor {
     }
     Ok(command)
   }
+}
+
+/// `vim` is `vim.exe` on Windows: a name without an extension is tried with
+/// each one in `PATHEXT`, in order, as `cmd` does.
+#[cfg(windows)]
+fn with_executable_extensions(candidates: Vec<PathBuf>) -> Vec<PathBuf> {
+  let extensions = env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".to_owned());
+  candidates
+    .into_iter()
+    .flat_map(|candidate| {
+      if candidate.extension().is_some() {
+        return vec![candidate];
+      }
+      extensions
+        .split(';')
+        .filter(|extension| !extension.is_empty())
+        .map(|extension| {
+          let mut name = candidate.clone().into_os_string();
+          name.push(extension);
+          PathBuf::from(name)
+        })
+        .collect()
+    })
+    .collect()
 }
 
 pub struct Session {

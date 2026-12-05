@@ -9,7 +9,7 @@ case "$target" in
     linker_var=$(printf 'CARGO_TARGET_%s_LINKER' "$target" | tr '[:lower:]-' '[:upper:]_')
     export "${cc_var}=musl-gcc" "${linker_var}=musl-gcc"
     ;;
-  x86_64-apple-darwin|aarch64-apple-darwin) ;;
+  x86_64-apple-darwin|aarch64-apple-darwin|x86_64-pc-windows-msvc) ;;
   *) release_error "Unsupported target: $target" ;;
 esac
 cargo build --manifest-path app/Cargo.toml --locked --release --target "$target"

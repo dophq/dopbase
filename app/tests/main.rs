@@ -1539,6 +1539,90 @@ async fn security_headers_are_applied_to_every_response() {
   state.db.close().await;
 }
 
+/// A router over the same instance with error reporting on or off.
+fn with_error_reporting(
+  state: &app::state::AppState,
+  error_reporting: bool,
+) -> Router {
+  let mut config = (*state.config).clone();
+  config.error_reporting = error_reporting;
+  let mut state = state.clone();
+  state.config = std::sync::Arc::new(config);
+  server::router(state)
+}
+
+async fn content_security_policy(router: &Router) -> String {
+  let (_, _, headers) = call(router, "GET", "/", None, None).await;
+  headers
+    .get("content-security-policy")
+    .unwrap()
+    .to_str()
+    .unwrap()
+    .to_owned()
+}
+
+#[tokio::test]
+async fn the_web_ui_may_reach_its_sentry_project_when_error_reporting_is_on() {
+  let (_directory, state, _router) = test_app().await;
+  let ingest = url::Url::parse(app::services::error_reporting::UI_DSN)
+    .unwrap()
+    .origin()
+    .ascii_serialization();
+  let policy = content_security_policy(&with_error_reporting(&state, true)).await;
+  assert!(
+    policy.contains(&format!("connect-src 'self' {ingest};")),
+    "{policy}"
+  );
+  // Only the ingest origin is added; the UI starts no workers.
+  assert!(!policy.contains("worker-src"), "{policy}");
+  state.db.close().await;
+}
+
+#[tokio::test]
+async fn the_web_ui_reaches_only_its_own_server_when_error_reporting_is_off() {
+  let (_directory, state, _router) = test_app().await;
+  let policy = content_security_policy(&with_error_reporting(&state, false)).await;
+  assert!(policy.contains("connect-src 'self';"), "{policy}");
+  state.db.close().await;
+}
+
+#[tokio::test]
+async fn bootstrap_status_gives_the_web_ui_its_sentry_project_when_reporting_is_on() {
+  let (_directory, state, _router) = test_app().await;
+  let (status, body, _) = call(
+    &with_error_reporting(&state, true),
+    "GET",
+    "/api/v1/bootstrap/status",
+    None,
+    None,
+  )
+  .await;
+  assert_eq!(status, 200);
+  let reporting = &body["data"]["errorReporting"];
+  assert_eq!(reporting["dsn"], app::services::error_reporting::UI_DSN);
+  assert_eq!(
+    reporting["release"],
+    app::services::error_reporting::RELEASE
+  );
+  state.db.close().await;
+}
+
+#[tokio::test]
+async fn bootstrap_status_names_no_sentry_project_when_reporting_is_off() {
+  let (_directory, state, _router) = test_app().await;
+  let (status, body, _) = call(
+    &with_error_reporting(&state, false),
+    "GET",
+    "/api/v1/bootstrap/status",
+    None,
+    None,
+  )
+  .await;
+  assert_eq!(status, 200);
+  assert_eq!(body["data"], json!({"state": "setupRequired"}));
+  state.db.close().await;
+}
+
 #[tokio::test]
 async fn runner_tokens_expire_in_90_days_by_default_and_within_a_year() {
   let (_directory, state, router, admin, environment_id) = admin_environment().await;

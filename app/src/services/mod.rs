@@ -8,6 +8,7 @@ pub mod client_version;
 pub mod credentials;
 pub mod crypto;
 pub mod db;
+pub mod error_reporting;
 pub mod events;
 pub mod features;
 pub mod instance_tables;

@@ -20,6 +20,7 @@ use axum::{
   middleware::Next,
   response::{IntoResponse, Response},
 };
+use sentry::integrations::tower::NewSentryLayer;
 use tower_http::{
   request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer},
   trace::TraceLayer,
@@ -155,6 +156,10 @@ pub fn router(state: AppState) -> Router {
     .layer(middleware::from_fn(request_timeout))
     .layer(middleware::from_fn(middlewares::cli_version::check))
     .layer(TraceLayer::new_for_http())
+    .layer(middleware::from_fn(
+      middlewares::error_reporting::transaction,
+    ))
+    .layer(NewSentryLayer::<axum::extract::Request>::new_from_top())
     .layer(PropagateRequestIdLayer::new(request_id.clone()))
     .layer(SetRequestIdLayer::new(request_id, MakeRequestUuid))
     .layer(middleware::map_response(normalize_error_response))
@@ -162,7 +167,10 @@ pub fn router(state: AppState) -> Router {
       state.clone(),
       maintenance_gate,
     ))
-    .layer(axum::middleware::from_fn(middlewares::security::headers))
+    .layer(middleware::from_fn_with_state(
+      state.config.error_reporting,
+      middlewares::security::headers,
+    ))
     .layer(middleware::from_fn(
       middlewares::cli_version::version_header,
     ))

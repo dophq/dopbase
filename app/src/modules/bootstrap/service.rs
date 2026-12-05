@@ -8,7 +8,7 @@ use crate::{
   constants::{errors::RATE_LIMITED, tokens::ADMIN_ID_PREFIX},
   http::HttpError,
   models::{AdminRole, SessionKind},
-  services::{cache::Reservation, token},
+  services::{cache::Reservation, error_reporting, token},
   state::AppState,
 };
 
@@ -19,6 +19,15 @@ pub async fn status(state: &AppState) -> Result<BootstrapStatus, HttpError> {
   let count = repository::admin_count(state.db.pool()).await?;
   Ok(BootstrapStatus {
     state: if count == 0 { "setupRequired" } else { "ready" },
+    error_reporting: state
+      .config
+      .error_reporting
+      .then_some(BrowserErrorReporting {
+        dsn: error_reporting::UI_DSN,
+        release: error_reporting::RELEASE,
+        environment: error_reporting::ENVIRONMENT,
+        traces_sample_rate: error_reporting::TRACES_SAMPLE_RATE,
+      }),
   })
 }
 pub struct CreatedAdmin {

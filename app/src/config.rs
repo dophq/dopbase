@@ -12,13 +12,13 @@ use url::{Host, Url};
 use crate::constants::config::{
   AUDIT_ARCHIVE_DIRECTORY_NAME, CLIENT_CONFIG_FILENAME, DATA_DIRECTORY_NAME, DATABASE_FILENAME,
   DEFAULT_AUDIT_RETENTION_DAYS, DEFAULT_PORT, DEFAULT_REAUTH_INTERVAL_MINUTES,
-  DEFAULT_SECRET_HISTORY_VERSIONS, ENV_AUDIT_RETENTION_DAYS, ENV_DATA_DIR, ENV_DOCS, ENV_HOST,
-  ENV_MASTER_KEY_PATH, ENV_PORT, ENV_PUBLIC_URL, ENV_RBAC, ENV_RBAC_MAX_USERS, ENV_RBAC_ROLES,
-  ENV_REAUTH_INTERVAL_MINUTES, ENV_SECRET_EDITOR, ENV_SECRET_HISTORY_VERSIONS,
-  ENV_SECRET_REFERENCES, ENV_SHUTDOWN_GRACE_SECONDS, ENV_SSO, ENV_TRUSTED_PROXIES,
-  ENV_UPDATE_CHECK, ENV_WEB_UI, MASTER_KEY_FILENAME, MAX_REAUTH_INTERVAL_MINUTES,
-  MAX_SECRET_HISTORY_VERSIONS, MIN_SECRET_HISTORY_VERSIONS, SERVER_CONFIG_FILENAME,
-  SERVER_HOST_PLACEHOLDER,
+  DEFAULT_SECRET_HISTORY_VERSIONS, ENV_AUDIT_RETENTION_DAYS, ENV_DATA_DIR, ENV_DOCS,
+  ENV_ERROR_REPORTING, ENV_HOST, ENV_MASTER_KEY_PATH, ENV_PORT, ENV_PUBLIC_URL, ENV_RBAC,
+  ENV_RBAC_MAX_USERS, ENV_RBAC_ROLES, ENV_REAUTH_INTERVAL_MINUTES, ENV_SECRET_EDITOR,
+  ENV_SECRET_HISTORY_VERSIONS, ENV_SECRET_REFERENCES, ENV_SHUTDOWN_GRACE_SECONDS, ENV_SSO,
+  ENV_TRUSTED_PROXIES, ENV_UPDATE_CHECK, ENV_WEB_UI, MASTER_KEY_FILENAME,
+  MAX_REAUTH_INTERVAL_MINUTES, MAX_SECRET_HISTORY_VERSIONS, MIN_SECRET_HISTORY_VERSIONS,
+  SERVER_CONFIG_FILENAME, SERVER_HOST_PLACEHOLDER,
 };
 pub use crate::constants::config::{DEFAULT_BIND_ADDRESS, DEFAULT_PUBLIC_URL};
 
@@ -68,10 +68,15 @@ pub struct ServerConfig {
   #[serde(skip)]
   pub web_ui_enabled: bool,
   /// Ask GitHub whether a newer Dopbase release is out when the Status page
-  /// is open, at most once a day. Off by default: the server makes no outbound calls unless
+  /// is open, at most once a day. Off by default, so the server contacts GitHub only when
   /// asked to.
   #[serde(skip)]
   pub update_check: bool,
+  /// Send server errors and the web UI's errors to Dopbase's Sentry
+  /// projects. On by default in release builds; `DOPBASE_ERROR_REPORTING`
+  /// turns it off.
+  #[serde(skip)]
+  pub error_reporting: bool,
   /// Single sign-on, people and group management, custom roles, and how
   /// many people RBAC allows. All off by default.
   #[serde(skip)]
@@ -147,6 +152,7 @@ pub struct EnvironmentOverrides {
   pub docs: Option<String>,
   pub web_ui: Option<String>,
   pub update_check: Option<String>,
+  pub error_reporting: Option<String>,
   pub sso: Option<String>,
   pub rbac: Option<String>,
   pub rbac_roles: Option<String>,
@@ -171,6 +177,7 @@ impl EnvironmentOverrides {
       docs: env::var(ENV_DOCS).ok(),
       web_ui: env::var(ENV_WEB_UI).ok(),
       update_check: env::var(ENV_UPDATE_CHECK).ok(),
+      error_reporting: env::var(ENV_ERROR_REPORTING).ok(),
       sso: env::var(ENV_SSO).ok(),
       rbac: env::var(ENV_RBAC).ok(),
       rbac_roles: env::var(ENV_RBAC_ROLES).ok(),
@@ -218,6 +225,7 @@ impl ServerConfig {
       docs_enabled: false,
       web_ui_enabled: true,
       update_check: false,
+      error_reporting: crate::services::error_reporting::DEFAULT_ENABLED,
       features: crate::services::features::Features::default(),
       public_url_source: PublicUrlSource::LoopbackDefault,
     }
@@ -403,6 +411,9 @@ impl ServerConfig {
     }
     if let Some(value) = environment.update_check {
       self.update_check = value.parse().context("invalid DOPBASE_UPDATE_CHECK")?;
+    }
+    if let Some(value) = environment.error_reporting {
+      self.error_reporting = value.parse().context("invalid DOPBASE_ERROR_REPORTING")?;
     }
     if let Some(value) = environment.sso {
       self.features.sso = value.parse().context("invalid DOPBASE_SSO")?;

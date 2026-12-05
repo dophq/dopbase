@@ -206,7 +206,8 @@ Watch the `Release` GitHub Actions workflow triggered by the tag. It must:
 - verify the tag, package versions, and changelog;
 - confirm the tag is a commit on `main`;
 - build the Admin UI and upload its source maps to Sentry;
-- build macOS and Linux archives for AMD64 and ARM64;
+- build macOS and Linux archives for AMD64 and ARM64, with Dopbase's Sentry
+  projects compiled in;
 - pass the e2e suites on the linux amd64 release binary;
 - generate `checksums.txt`;
 - generate notes from `CHANGELOG.md` and `.github/RELEASE_TEMPLATE.md`;
@@ -224,6 +225,10 @@ an organization auth token from the `dopbase` Sentry organization. The maps go
 to the `frontend` project and never ship in the archives or the image. Without
 the secret the release still builds, but Sentry shows the UI's stack traces
 minified.
+
+The server and UI DSNs are set in `release.yml` and compiled in only when the
+workflow runs on `dophq/dopbase`. Builds anywhere else, forks included, have no
+Sentry projects and never report.
 
 If the workflow fails, diagnose the failure and prepare a normal reviewed fix.
 Never move, delete, or replace a published tag unless the owner explicitly

@@ -232,18 +232,28 @@ pub(super) fn printable(value: &str) -> String {
     .collect()
 }
 
-/// Quotes a value for POSIX shells when it holds anything beyond characters
-/// that never need quoting.
+/// Quotes a value for the shell our hints are written for, POSIX shells or
+/// PowerShell on Windows, when it holds anything beyond characters that
+/// never need quoting.
 pub(super) fn shell_quote(value: &str) -> String {
+  // In PowerShell `@` can start a splat, `,` builds an array, and `''` is a
+  // quote inside single quotes.
+  #[cfg(not(windows))]
+  const PLAIN: &[u8] = b"@%+=:,./_-";
+  #[cfg(windows)]
+  const PLAIN: &[u8] = b"%+=:./_-";
   let plain = !value.is_empty()
     && value
       .bytes()
-      .all(|byte| byte.is_ascii_alphanumeric() || b"@%+=:,./_-".contains(&byte));
+      .all(|byte| byte.is_ascii_alphanumeric() || PLAIN.contains(&byte));
   if plain {
-    value.to_owned()
-  } else {
-    format!("'{}'", value.replace('\'', "'\\''"))
+    return value.to_owned();
   }
+  #[cfg(not(windows))]
+  let quoted = format!("'{}'", value.replace('\'', "'\\''"));
+  #[cfg(windows)]
+  let quoted = format!("'{}'", value.replace('\'', "''"));
+  quoted
 }
 
 pub(super) fn timestamp(

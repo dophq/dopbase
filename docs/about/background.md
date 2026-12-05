@@ -116,8 +116,9 @@ storage and encrypts all secret values with an authenticated 256-bit master key
 (XChaCha20-Poly1305).
 
 There is no mandatory cloud backend and no account creation on external
-servers. Error reporting to Dopbase's Sentry projects is on by default; with
-`DOPBASE_ERROR_REPORTING=false` nothing is sent. An
+servers. Dopbase's release binaries and Docker images send error reports to
+its Sentry projects by default; with `DOPBASE_ERROR_REPORTING=false` nothing is
+sent, and builds from source never report. An
 organization can host Dopbase on an isolated internal server, an air-gapped
 network, or a private container cluster with zero external dependencies.
 

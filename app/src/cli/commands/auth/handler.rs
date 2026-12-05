@@ -189,9 +189,13 @@ pub(crate) async fn logout(
 }
 
 /// `dopbase logout` with DOPBASE_TOKEN hidden for that one command, keeping
-/// the --data-dir and --server this logout was given.
+/// the --data-dir and --server this logout was given. PowerShell, which
+/// Windows hints are written for, can only drop it for the whole session.
 fn logout_without_token(flags: &LogoutFlags<'_>) -> String {
+  #[cfg(not(windows))]
   let mut command = "env -u DOPBASE_TOKEN dopbase".to_owned();
+  #[cfg(windows)]
+  let mut command = "Remove-Item Env:DOPBASE_TOKEN; dopbase".to_owned();
   if let Some(data_dir) = flags.data_dir {
     command.push_str(" --data-dir ");
     command.push_str(&output::shell_quote(&data_dir.display().to_string()));

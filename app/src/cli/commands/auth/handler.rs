@@ -42,7 +42,7 @@ pub(crate) async fn login(
   } else {
     let _ = client::interactive_login(server, true).await?;
   }
-  let data = json!({"server_url":server.url,"authentication":"encrypted_session"});
+  let data = json!({"server":server.url,"authentication":"encrypted_session"});
   if json_output {
     output::print_json(&data)?;
   } else {
@@ -119,7 +119,7 @@ pub(crate) async fn logout(
   }
   let mut runner_token = false;
   // The saved login can belong to another server when --server or
-  // DOPBASE_URL points elsewhere. It is ended on the server that issued it,
+  // DOPBASE_SERVER points elsewhere. It is ended on the server that issued it,
   // and its token is never sent to the one asked for.
   let mut session_url = server.url.clone();
   let (server_session, problem) = match session::load_any(server) {
@@ -148,12 +148,12 @@ pub(crate) async fn logout(
   let credential = client::credential(server)?;
   let other_server = session_url != server.url;
   let mut data = json!({
-    "server_url": server.url,
+    "server": server.url,
     "authentication": credential.source.as_str(),
     "server_session": server_session.as_str(),
   });
   if other_server {
-    data["session_server_url"] = json!(session_url);
+    data["session_server"] = json!(session_url);
   }
   if json_output {
     output::print_json(&data)?;

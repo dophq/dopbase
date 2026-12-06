@@ -153,7 +153,7 @@ test(
             .cliRaw(["run", "--", ...printVar("API_KEY")], {
               env: {
                 HOME: target.root,
-                DOPBASE_URL: target.url,
+                DOPBASE_SERVER: target.url,
                 DOPBASE_TOKEN: token,
                 DOPBASE_DATA_DIR: await tempDir(app, "restored"),
               },

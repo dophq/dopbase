@@ -18,7 +18,7 @@ async fn login_token_saves_encrypted_credentials_and_logout_removes_them() {
   let resolved = ResolvedServer {
     url: "http://localhost:8840".into(),
     source: ServerSource::Default,
-    config_path: directory.path().join("config.toml"),
+    config_path: directory.path().join("dopbase.toml"),
     config: ClientConfig::default(),
   };
   let saved = session::load(&resolved).unwrap().unwrap();
@@ -502,7 +502,7 @@ async fn logout_deletes_the_files_when_the_server_cannot_confirm() {
   let resolved = ResolvedServer {
     url: url.clone(),
     source: ServerSource::Argument,
-    config_path: directory.path().join("config.toml"),
+    config_path: directory.path().join("dopbase.toml"),
     config: ClientConfig::default(),
   };
   let cli_session = "dbc_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
@@ -562,8 +562,8 @@ async fn logout_ends_a_saved_login_on_the_server_that_issued_it() {
   cmd.args(["--json", "--server", &other_url, "logout"]);
   let data = success(&output(cmd, None).await);
   assert_eq!(data["server_session"], "revoked");
-  assert_eq!(data["server_url"], other_url);
-  assert_eq!(data["session_server_url"], fixture.url);
+  assert_eq!(data["server"], other_url);
+  assert_eq!(data["session_server"], fixture.url);
   assert_eq!(
     session_status(&fixture.url, &fixture.token).await,
     reqwest::StatusCode::UNAUTHORIZED

@@ -34,7 +34,7 @@ export class LocalServer {
   cliEnv(clientDir = join(this.root, "client")): Record<string, string> {
     return {
       HOME: this.root,
-      DOPBASE_URL: this.url,
+      DOPBASE_SERVER: this.url,
       DOPBASE_DATA_DIR: clientDir,
     };
   }

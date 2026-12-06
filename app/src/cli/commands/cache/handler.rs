@@ -26,7 +26,7 @@ fn list(
   let snapshot = store::inspect(server, token.as_deref(), Utc::now())?;
   if json_output {
     output::print_json(&json!({
-      "server_url": snapshot.server_url,
+      "server": snapshot.server_url,
       "entry_count": snapshot.entries.len(),
       "entries": snapshot.entries,
     }))?;
@@ -136,7 +136,7 @@ fn print_clean_result(
 ) -> Result<()> {
   if json_output {
     output::print_json(&json!({
-      "server_url": server_url,
+      "server": server_url,
       "dry_run": dry_run,
       "all": all,
       "older_than": if all { None } else { Some(age.to_string()) },

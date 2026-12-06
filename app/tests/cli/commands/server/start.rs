@@ -87,7 +87,7 @@ async fn initialization_prints_the_password_once_and_later_starts_keep_it() {
     .await
     .unwrap();
   assert_eq!(status["data"]["state"], "ready");
-  for file in ["server.toml", "config.toml"] {
+  for file in ["server.toml", "dopbase.toml"] {
     assert!(
       !fs::read_to_string(data.join(file))
         .unwrap()

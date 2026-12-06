@@ -51,7 +51,7 @@ async function runThrough(
     .cliRaw(["run", env.ref, "--", ...printVar(key)], {
       env: {
         HOME: app.server.root,
-        DOPBASE_URL: proxy.url,
+        DOPBASE_SERVER: proxy.url,
         DOPBASE_TOKEN: token,
         DOPBASE_DATA_DIR: await tempDir(app, "skew"),
         ...extra,

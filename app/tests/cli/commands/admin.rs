@@ -389,8 +389,8 @@ mod connected_server {
     url: &str,
   ) {
     std::fs::write(
-      fixture.data_dir.join("config.toml"),
-      format!("version = 1\nserver_url = \"{url}\"\n"),
+      fixture.data_dir.join("dopbase.toml"),
+      format!("server = \"{url}\"\n"),
     )
     .unwrap();
   }
@@ -464,9 +464,13 @@ mod connected_server {
   }
 
   #[tokio::test(flavor = "multi_thread")]
-  async fn dopbase_url_counts_as_a_connection_too() {
+  async fn dopbase_server_counts_as_a_connection_too() {
     let fixture = Fixture::new().await;
-    let refused = passcode(&fixture, &[("DOPBASE_URL", "https://dopbase.example.com")]).await;
+    let refused = passcode(
+      &fixture,
+      &[("DOPBASE_SERVER", "https://dopbase.example.com")],
+    )
+    .await;
     assert!(!refused.status.success());
     let message = String::from_utf8_lossy(&refused.stderr);
     assert!(message.contains(PASSCODE_REFUSED), "{message}");
@@ -479,7 +483,7 @@ mod connected_server {
       &fixture.data_dir.join("dopbase.db"),
     ))
     .unwrap();
-    // No config.toml: nothing is saved, as inside a fresh container.
+    // No dopbase.toml: nothing is saved, as inside a fresh container.
     assert!(passcode(&fixture, &[]).await.status.success());
     for url in ["http://localhost:8840", "http://127.0.0.1:8840"] {
       connect(&fixture, url);

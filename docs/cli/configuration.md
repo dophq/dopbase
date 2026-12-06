@@ -1,5 +1,5 @@
 ---
-title: "CLI client configuration (config.toml)"
+title: "CLI client configuration (dopbase.toml)"
 description: "How the Dopbase CLI stores machine-global connection state and resolves the effective server for client commands."
 ---
 
@@ -18,21 +18,26 @@ http://localhost:8840
 ```
 
 This default is implicit. Client commands can use it without a configuration
-file. Setup and startup create a missing `config.toml` with commented examples.
+file. Setup and startup create a missing `dopbase.toml` with commented examples.
 Startup also recreates missing reference files for an initialized instance. The examples leave
 the implicit local connection and unset default environment unchanged.
 
 If a configured remote server is unavailable, Dopbase fails clearly. It never
-falls back to localhost, Cloud, or another endpoint.
+falls back to localhost, Cloud, or another server.
 
 ## Configuration file
 
 The per-user locations are:
 
 ```text
-macOS and Linux: ~/.dopbase/config.toml
-Windows:         %USERPROFILE%\.dopbase\config.toml
+macOS and Linux: ~/.dopbase/dopbase.toml
+Windows:         %USERPROFILE%\.dopbase\dopbase.toml
 ```
+
+The file was called `config.toml` before. The first CLI command or server
+start after an upgrade moves it to `dopbase.toml` and prints a note. If
+both files hold settings, the CLI stops and asks you to keep one. The server
+logs a warning and starts anyway.
 
 Use the global `--data-dir <dir>` option or `DOPBASE_DATA_DIR` to relocate this
 file together with the default server data. The CLI option takes precedence
@@ -47,43 +52,42 @@ instead of uncommenting an example for the same key.
 The v{{version}} schema contains only non-secret client state:
 
 ```toml
-version = 1
-server_url = "https://dopbase.example.com"
-
-[default_environment]
-server_url = "https://dopbase.example.com"
-environment_id = "env_482731"
+version = 2
+server = "https://dopbase.example.com"
+environment = "env_482731"
 ```
 
-`server_url` is omitted when the implicit local server is active. Dopbase
+`server` is omitted when the implicit local server is active. Dopbase
 writes configuration atomically and restricts file permissions to the current
-user where the platform supports them.
+user where the platform supports them. Unknown keys are refused with the
+key's name, so an old `server_url` line is never ignored silently.
 
-The optional default contains only an immutable environment ID and the server
-URL that owns it. The file never stores secret values or authentication tokens.
+The optional `environment` belongs to `server`, or to the local server when
+`server` is unset. It is ignored while another server is active. The file
+never stores secret values or authentication tokens.
 
 ## Select a server
 
-Select a self-hosted or Cloud endpoint with:
+Select a self-hosted or Cloud server with:
 
 ```bash
 dopbase client connect https://dopbase.example.com
 ```
 
-`connect` accepts an absolute URL. Remote endpoints must use HTTPS, HTTP is
+`connect` accepts an absolute URL. Remote servers must use HTTPS, HTTP is
 limited to `localhost` and loopback IP addresses. Dopbase normalizes the URL,
 rejects embedded credentials, query strings, and fragments, then verifies that
-the endpoint is a compatible server. The new server is saved only after
+the address is a compatible server. The new server is saved only after
 validation succeeds. A failed connection leaves the previous configuration and
 credential unchanged.
 
 After validation, Dopbase asks for confirmation. A successful switch removes
 the previous encrypted CLI session and key, and clears the previous default
-environment. When the current endpoint is a local server running from the same
+environment. When the current server is a local server running from the same
 data directory, `connect` refuses to switch away from it until you stop that
 server. Connecting to a running local server needs no such step. `connect`
 never stops a server. Authenticate separately against the
-new endpoint:
+new server:
 
 ```bash
 dopbase login
@@ -98,23 +102,23 @@ dopbase login
 
 The `local` alias resolves to the public URL of the instance in the same data
 directory, which is `http://localhost:8840` by default. On that default URL
-Dopbase removes the `server_url` override; any other public URL is saved. The
+Dopbase removes the `server` setting; any other public URL is saved. The
 previous server's credential is removed either way. The local server can be
 stopped when you switch: if nothing answers at its URL, Dopbase switches
 anyway and asks you to start it. Something that answers but isn't a
 compatible Dopbase server is still refused.
 
-Persistent switching is rejected while `DOPBASE_URL` is set because that
-environment variable would override the newly saved endpoint.
+Persistent switching is rejected while `DOPBASE_SERVER` is set because that
+environment variable would override the newly saved server.
 
 ## Credentials
 
 `dopbase login` stores a human session token in an encrypted extensionless
-`session` file beside `config.toml`, scoped to the normalized server URL.
+`session` file beside `dopbase.toml`, scoped to the normalized server URL.
 `dopbase login --token` reads an existing runner token from a masked prompt or
 standard input and stores it in the same file. Its
 random 32-byte key is stored separately in `session-key`. The token is never
-written to `config.toml` or a Dopbase server's SQLite database.
+written to `dopbase.toml` or a Dopbase server's SQLite database.
 
 The encrypted payload also caches the normalized administrator email so
 `dopbase client status` can identify the login without contacting the server. Older
@@ -139,7 +143,7 @@ but an attacker that can read both files can decrypt the token. Use
 ## Encrypted run cache
 
 `dopbase run` stores its latest successfully fetched runtime environments under
-`run-cache/` beside `config.toml`. Cache payloads use authenticated
+`run-cache/` beside `dopbase.toml`. Cache payloads use authenticated
 XChaCha20-Poly1305 encryption and an independent random key in `run-cache-key`.
 Server-derived cache filenames and lock files contain no secret values. Cache
 files and the key are mode `0600` inside mode `0700` directories on Unix.
@@ -177,7 +181,7 @@ new document.
 `dopbase client status` displays safe connection status:
 
 ```text
-Config file:     /home/alex/.dopbase/config.toml
+Config file:     /home/alex/.dopbase/dopbase.toml
 Server:          https://dopbase.example.com
 Server status:   connected (live)
 Server source:   config
@@ -192,8 +196,8 @@ same safe fields for diagnostics and automation:
 
 ```json
 {
-  "config_file": "/home/alex/.dopbase/config.toml",
-  "server_url": "http://localhost:8840",
+  "config_file": "/home/alex/.dopbase/dopbase.toml",
+  "server": "http://localhost:8840",
   "server_status": "offline",
   "status_source": "cache",
   "server_source": "default",
@@ -233,10 +237,13 @@ role allows and often less, so run `dopbase access` to see what it reaches.
 
 The effective server is resolved in this order:
 
-1. Global `--server <url>` argument
-2. `DOPBASE_URL`
-3. `server_url` in the global config
+1. Global `--server <SERVER>` argument
+2. `DOPBASE_SERVER`
+3. `server` in the global config
 4. `http://localhost:8840`
+
+`DOPBASE_URL` is the old name of `DOPBASE_SERVER`. While it is set, every
+client command stops and tells you to use `DOPBASE_SERVER` instead.
 
 Authentication is resolved in this order:
 
@@ -251,22 +258,24 @@ The environment used by `dopbase run` is resolved in this order:
 
 1. Positional environment reference
 2. A non-empty `DOPBASE_ENV`
-3. The saved default when its server URL matches the effective server
+3. The saved default, when the effective server is the saved server
 
 A runner token skips this order. It always runs its own environment, ignores the
 saved default, and treats a positional reference or `DOPBASE_ENV` as a check: one
 that names another environment stops the run.
 
 Set or clear the default with `dopbase env default <ENVIRONMENT_REF>` and
-`dopbase env default --clear`. A server override never reuses a default saved
-for another endpoint.
+`dopbase env default --clear`. The default belongs to the saved server, so a
+server override never reuses it. When `env default` runs against a server
+from `--server` or `DOPBASE_SERVER`, it saves that server too and says so.
 
 A stored credential is used only when its server matches the effective server.
-Dopbase never sends a saved token to an endpoint selected by an unrelated
-`--server` or `DOPBASE_URL` override.
+Dopbase never sends a saved token to a server selected by an unrelated
+`--server` or `DOPBASE_SERVER` override.
 
 Command-line and environment-variable overrides affect only the current
-process. They never rewrite the global configuration.
+process. The one exception is `env default`, which saves the server it used
+along with the default.
 
 ## Multiple instances on one machine
 
@@ -274,7 +283,7 @@ Each Dopbase server instance has its own address and server-owned SQLite
 database. For example, two local instances might listen on ports `8840` and
 `8377`.
 
-Only one endpoint can be globally active. v{{version}} does not retain named profiles
+Only one server can be globally active. v{{version}} does not retain named profiles
 or token history for previously selected servers:
 
 ```bash
@@ -284,10 +293,10 @@ dopbase client connect http://localhost:8377
 Other processes can target a different instance without changing global state:
 
 ```bash
-DOPBASE_URL=http://localhost:8840 \
+DOPBASE_SERVER=http://localhost:8840 \
 DOPBASE_TOKEN=<token-for-8840> \
 dopbase run env_482731 -- ./application
 ```
 
 Client preferences never belong in a server database. The client must resolve
-its endpoint before it can know which local or remote server database exists.
+its server before it can know which local or remote server database exists.

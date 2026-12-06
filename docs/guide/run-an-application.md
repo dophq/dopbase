@@ -88,7 +88,7 @@ Application servers should use a runner token. A runner token belongs to one
 environment, so `dopbase run` uses that environment and needs no reference:
 
 ```bash
-export DOPBASE_URL=https://dopbase.example.com
+export DOPBASE_SERVER=https://dopbase.example.com
 printf '%s' "$RUNNER_TOKEN" | dopbase login --token
 dopbase run -- ./payment-service
 ```
@@ -378,8 +378,9 @@ those two keys and keeps the shell's `PORT` if it has one.
 Some stored names are never injected, even when `--only` asks for them. Dopbase
 skips them and prints the skipped names, never their values, to standard error.
 
-- Dopbase control variables: `DOPBASE_TOKEN`, `DOPBASE_URL`, `DOPBASE_ENV`,
-  `DOPBASE_DATA_DIR`, and `DOPBASE_SECRETS_PATH`. A stored secret cannot hand
+- Dopbase control variables: `DOPBASE_TOKEN`, `DOPBASE_SERVER` and its old
+  name `DOPBASE_URL`, `DOPBASE_ENV`, `DOPBASE_DATA_DIR`, and
+  `DOPBASE_SECRETS_PATH`. A stored secret cannot hand
   the child a different credential or server.
 - Shell variables: `PATH`, `HOME`, `PS1`, `PS2`, and any name that starts with
   `XDG_` or `LC_`. Replacing them could make the child run a different program

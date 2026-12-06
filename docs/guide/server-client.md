@@ -73,7 +73,7 @@ dopbase login
 ```
 
 For another endpoint, `dopbase client connect` validates and saves the server in
-`~/.dopbase/config.toml`, then `login` stores its token in the encrypted local
+`~/.dopbase/dopbase.toml`, then `login` stores its token in the encrypted local
 session file. Client state does not become a second source of truth for
 project secrets.
 
@@ -85,7 +85,7 @@ target an environment explicitly with an immutable ID or a readable
 dopbase run payment-service/development -- npm start
 ```
 
-Application servers can avoid saved client state by providing `DOPBASE_URL` and
+Application servers can avoid saved client state by providing `DOPBASE_SERVER` and
 a runner token as `DOPBASE_TOKEN` in their deployment configuration. The runner
 token belongs to one environment, so `dopbase run -- npm start` needs no
 reference.

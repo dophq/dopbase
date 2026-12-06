@@ -102,7 +102,7 @@ as long as the data directory holds its database. If something else answers
 at that URL and it isn't a compatible Dopbase server, the switch is refused.
 Every other server must be reachable before Dopbase saves it.
 
-`DOPBASE_URL` must be unset before changing the saved endpoint. Otherwise, its
+`DOPBASE_SERVER` must be unset before changing the saved server. Otherwise, its
 environment override would remain active instead of the newly selected server.
 
 ## Cloud uses the same command

@@ -132,7 +132,7 @@ Environment:     none (set with `dopbase env default <ENVIRONMENT_REF>`)
 ```
 
 No repository or global config file is required for the implicit local server.
-Use [`dopbase client connect <server-url>`](/cli/client-connect) when targeting
+Use [`dopbase client connect <SERVER>`](/cli/client-connect) when targeting
 another local or self-hosted instance.
 
 ## 5. Sign in

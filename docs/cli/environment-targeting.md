@@ -106,7 +106,7 @@ dopbase token create storefront/staging \
 Configure the production application server:
 
 ```bash
-export DOPBASE_URL=https://dopbase.example.com
+export DOPBASE_SERVER=https://dopbase.example.com
 export DOPBASE_TOKEN=<production-runner-token>
 dopbase run env_<production-id> -- ./storefront
 ```
@@ -115,7 +115,7 @@ Configure the staging application server with its own environment ID and
 token:
 
 ```bash
-export DOPBASE_URL=https://dopbase.example.com
+export DOPBASE_SERVER=https://dopbase.example.com
 export DOPBASE_TOKEN=<staging-runner-token>
 dopbase run env_<staging-id> -- ./storefront
 ```
@@ -141,5 +141,5 @@ default.
 
 Environment IDs are local to the Dopbase server that created them. If two
 application servers use different Dopbase instances, each deployment must set
-its own `DOPBASE_URL`, token, and environment ID. Dopbase never silently falls
+its own `DOPBASE_SERVER`, token, and environment ID. Dopbase never silently falls
 back to another endpoint or maps IDs between servers.

@@ -183,7 +183,11 @@ fn link_folder(
   environment: &str,
   json_output: bool,
 ) -> Result<Option<std::path::PathBuf>> {
-  let folder = std::env::current_dir().context("could not read the current folder")?;
+  // The same name later commands find the folder under, so the path this
+  // reports matches theirs.
+  let folder = project_config::canonical(
+    &std::env::current_dir().context("could not read the current folder")?,
+  );
   let text = project_config::render_json(&server.url, project, environment)?;
   let path = folder.join(project_config::PROJECT_FILE_JSON);
   if let Some(existing) = project_config::file_in(&folder) {

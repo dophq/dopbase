@@ -488,7 +488,7 @@ impl Layout {
     let path = self.repo.join(name);
     std::fs::write(&path, text).unwrap();
     // The path the CLI reports, with symlinks such as macOS's /var resolved.
-    std::fs::canonicalize(path).unwrap()
+    app::cli::project_config::canonical(&path)
   }
 
   /// `client status --json` run in the checkout. Nothing listens on the

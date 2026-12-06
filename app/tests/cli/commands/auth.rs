@@ -606,7 +606,7 @@ fn project_checkout(
     format!(r#"{{"server":"{url}"}}"#),
   )
   .unwrap();
-  std::fs::canonicalize(repo).unwrap()
+  app::cli::project_config::canonical(&repo)
 }
 
 /// `url` as the data directory `data` sees it.

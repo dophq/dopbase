@@ -332,7 +332,7 @@ async fn init_links_the_folder_it_runs_in() {
   let created = success(&command.output().unwrap());
 
   // The CLI reports the folder with symlinks such as macOS's /var resolved.
-  let folder = std::fs::canonicalize(fixture.directory.path()).unwrap();
+  let folder = app::cli::project_config::canonical(fixture.directory.path());
   let path = folder.join("dopbase.json");
   assert_eq!(created["projectFile"], path.display().to_string());
   let linked: serde_json::Value =
@@ -352,7 +352,7 @@ async fn init_links_the_folder_it_runs_in() {
 async fn init_leaves_a_project_file_already_there_without_a_terminal() {
   use super::support::Fixture;
   let fixture = Fixture::new().await;
-  let folder = std::fs::canonicalize(fixture.directory.path()).unwrap();
+  let folder = app::cli::project_config::canonical(fixture.directory.path());
   let existing = folder.join("dopbase.toml");
   std::fs::write(&existing, "project = 'other'\n").unwrap();
   let source = fixture.directory.path().join("app.env");

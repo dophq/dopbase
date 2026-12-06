@@ -1,4 +1,4 @@
-use app::cli::project_config::{SCHEMA_URL, current_branch, find, match_branch};
+use app::cli::project_config::{SCHEMA_URL, canonical, current_branch, find, match_branch};
 use std::{collections::BTreeMap, fs, path::Path};
 use tempfile::TempDir;
 
@@ -28,9 +28,30 @@ fn the_file_is_found_from_a_subfolder() {
   fs::create_dir_all(&nested).unwrap();
 
   let file = find(&nested, &global(&directory)).unwrap().unwrap();
-  assert_eq!(file.folder, fs::canonicalize(&repo).unwrap());
+  assert_eq!(file.folder, canonical(&repo));
   assert_eq!(file.settings.project.as_deref(), Some("payment-service"));
   assert_eq!(file.settings.environment.as_deref(), Some("development"));
+}
+
+#[cfg(windows)]
+#[test]
+fn a_found_folder_is_named_without_the_verbatim_prefix() {
+  let directory = TempDir::new().unwrap();
+  let repo = directory.path().join("repo");
+  write(
+    &repo.join("dopbase.json"),
+    r#"{"project":"payment-service"}"#,
+  );
+
+  let file = find(&repo, &global(&directory)).unwrap().unwrap();
+  let verbatim = fs::canonicalize(&repo).unwrap();
+  let plain = verbatim
+    .to_str()
+    .unwrap()
+    .strip_prefix(r"\\?\")
+    .expect("Windows canonicalizes to a verbatim path");
+  assert_eq!(file.folder, Path::new(plain));
+  assert_eq!(file.path, Path::new(plain).join("dopbase.json"));
 }
 
 #[test]
@@ -55,10 +76,7 @@ fn toml_wins_over_json_in_one_folder_and_names_the_json() {
 
   let file = find(&repo, &global(&directory)).unwrap().unwrap();
   assert_eq!(file.settings.project.as_deref(), Some("from-toml"));
-  assert_eq!(
-    file.ignored,
-    Some(fs::canonicalize(&repo).unwrap().join("dopbase.json"))
-  );
+  assert_eq!(file.ignored, Some(canonical(&repo).join("dopbase.json")));
 }
 
 #[test]

@@ -90,7 +90,39 @@ pub fn find(
 /// The path with symlinks resolved, so one folder always gets one name.
 /// macOS reaches temporary folders through `/var`, a link to `/private/var`.
 pub fn canonical(path: &Path) -> PathBuf {
-  fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+  match fs::canonicalize(path) {
+    Ok(resolved) => without_verbatim_prefix(resolved),
+    Err(_) => path.to_path_buf(),
+  }
+}
+
+/// Windows returns canonical paths as `\\?\C:\...`. People never type that
+/// form, and it would show up in every message that names the folder, so a
+/// drive path goes back to `C:\...`. Past `MAX_PATH` only the prefixed form
+/// opens, so a longer path keeps it.
+#[cfg(windows)]
+fn without_verbatim_prefix(path: PathBuf) -> PathBuf {
+  use std::path::{Component, Prefix};
+  const MAX_PATH: usize = 260;
+  let mut components = path.components();
+  let Some(Component::Prefix(prefix)) = components.next() else {
+    return path;
+  };
+  let Prefix::VerbatimDisk(drive) = prefix.kind() else {
+    return path;
+  };
+  let mut plain = PathBuf::from(format!("{}:\\", char::from(drive)));
+  plain.extend(components.filter(|component| *component != Component::RootDir));
+  if plain.as_os_str().len() < MAX_PATH {
+    plain
+  } else {
+    path
+  }
+}
+
+#[cfg(not(windows))]
+fn without_verbatim_prefix(path: PathBuf) -> PathBuf {
+  path
 }
 
 fn parse_toml(path: &Path) -> Result<ProjectSettings> {

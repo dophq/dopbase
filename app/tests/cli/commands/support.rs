@@ -235,7 +235,7 @@ impl Fixture {
     let repo = self.directory.path().join("repo");
     std::fs::create_dir_all(&repo).unwrap();
     std::fs::write(repo.join("dopbase.json"), settings.to_string()).unwrap();
-    std::fs::canonicalize(repo).unwrap()
+    app::cli::project_config::canonical(&repo)
   }
 
   /// A command run in `folder` without `--server`, so a project file there

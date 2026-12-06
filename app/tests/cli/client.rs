@@ -34,7 +34,7 @@ fn run_client_requires_existing_authentication_without_prompting() {
   let server = ResolvedServer {
     url: "http://localhost:8840".into(),
     source: ServerSource::Default,
-    config_path: directory.path().join("config.toml"),
+    config_path: directory.path().join("dopbase.toml"),
     config: ClientConfig::default(),
   };
   let error = authenticated_client(
@@ -79,7 +79,7 @@ fn client_for(url: &str) -> (TempDir, ApiClient) {
   let server = ResolvedServer {
     url: url.into(),
     source: ServerSource::Argument,
-    config_path: directory.path().join("config.toml"),
+    config_path: directory.path().join("dopbase.toml"),
     config: ClientConfig::default(),
   };
   let client = ApiClient::new(&server, Some("test-token".into())).unwrap();
@@ -337,12 +337,8 @@ async fn connection_failure_is_concise_and_actionable() {
   let server = ResolvedServer {
     url: "http://127.0.0.1:1".into(),
     source: ServerSource::Argument,
-    config_path: directory.path().join("config.toml"),
-    config: ClientConfig {
-      version: 1,
-      server_url: None,
-      default_environment: None,
-    },
+    config_path: directory.path().join("dopbase.toml"),
+    config: ClientConfig::default(),
   };
   let client = ApiClient::new(&server, None).unwrap();
 
@@ -356,7 +352,7 @@ async fn connection_failure_is_concise_and_actionable() {
   assert_eq!(
     message,
     "Could not connect to Dopbase at http://127.0.0.1:1.\n\
-Check that the server is running and verify the active endpoint with `dopbase client status`."
+Check that the server is running and verify the active server with `dopbase client status`."
   );
   assert!(!message.contains("GET /api/v1/environments"));
   assert!(!message.contains("Request:"));
@@ -388,7 +384,7 @@ async fn api_client_does_not_follow_redirects() {
   let server = ResolvedServer {
     url: format!("http://{address}"),
     source: ServerSource::Argument,
-    config_path: directory.path().join("config.toml"),
+    config_path: directory.path().join("dopbase.toml"),
     config: ClientConfig::default(),
   };
 
@@ -414,7 +410,7 @@ async fn paths_the_url_parser_would_rewrite_are_refused_before_sending() {
   let server = ResolvedServer {
     url: format!("http://{address}"),
     source: ServerSource::Argument,
-    config_path: directory.path().join("config.toml"),
+    config_path: directory.path().join("dopbase.toml"),
     config: ClientConfig::default(),
   };
   let client = ApiClient::new(&server, Some("secret-token".into())).unwrap();
@@ -605,7 +601,7 @@ async fn browser_login(
   let server = ResolvedServer {
     url: url.into(),
     source: ServerSource::Argument,
-    config_path: directory.path().join("config.toml"),
+    config_path: directory.path().join("dopbase.toml"),
     config: ClientConfig::default(),
   };
   let result = timeout(
@@ -752,7 +748,7 @@ async fn slow_server(delay: Duration) -> ResolvedServer {
   ResolvedServer {
     url: format!("http://{address}"),
     source: ServerSource::Argument,
-    config_path: directory.path().join("config.toml"),
+    config_path: directory.path().join("dopbase.toml"),
     config: ClientConfig::default(),
   }
 }
@@ -802,7 +798,7 @@ async fn a_connect_timeout_is_reported_as_a_failed_connection() {
   let server = ResolvedServer {
     url: "http://10.255.255.1:9".into(),
     source: ServerSource::Argument,
-    config_path: directory.path().join("config.toml"),
+    config_path: directory.path().join("dopbase.toml"),
     config: ClientConfig::default(),
   };
   let client = ApiClient::new(&server, Some("test-token".into()))
@@ -818,6 +814,6 @@ async fn a_connect_timeout_is_reported_as_a_failed_connection() {
   assert_eq!(
     format!("{error:#}"),
     "Could not connect to Dopbase at http://10.255.255.1:9.\n\
-Check that the server is running and verify the active endpoint with `dopbase client status`."
+Check that the server is running and verify the active server with `dopbase client status`."
   );
 }

@@ -51,14 +51,14 @@ pub async fn execute(cli: Cli) -> Result<i32> {
       server::execute(command, data_dir, json_output).await
     }
     Command::Client {
-      command: ClientCommand::Connect { server_url },
+      command: ClientCommand::Connect { target },
     } => {
       if server_argument.is_some() {
         bail!(
-          "--server cannot be used with `dopbase client connect`. Pass the destination as the positional server URL"
+          "--server cannot be used with `dopbase client connect`. Pass the destination as the positional server"
         );
       }
-      client::connect(&server_url, data_dir.as_deref(), json_output).await?;
+      client::connect(&target, data_dir.as_deref(), json_output).await?;
       Ok(0)
     }
     Command::Client {

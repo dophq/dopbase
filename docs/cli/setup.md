@@ -157,7 +157,7 @@ dopbase restore ./backup.dop --key /path/to/source/master.key --setup-token '<SE
 ```
 
 Use the endpoint printed by web setup. If it differs from the client default,
-pass `--server URL` to the restore command. See [backup and restore](/guide/backups-and-restore).
+pass `--server <SERVER>` to the restore command. See [backup and restore](/guide/backups-and-restore).
 
 ## Select the local instance
 

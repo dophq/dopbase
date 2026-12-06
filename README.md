@@ -108,7 +108,7 @@ Usage: dopbase [OPTIONS] <COMMAND>
 
 Commands:
   server   Set up, start and inspect a local Dopbase server
-  client   Connect the CLI to a Dopbase server (`client connect <url>`)
+  client   Connect the CLI to a Dopbase server (`client connect <SERVER>`)
   login    Authenticate with the active server
   logout   End the saved login on the server that issued it and remove it
   status   Alias for `dopbase client status`
@@ -135,8 +135,8 @@ Options:
 
           [alias: -V]
 
-      --server <URL>
-          Client endpoint for this invocation, overriding the saved server and DOPBASE_URL. This does not apply to local server commands
+      --server <SERVER>
+          Server for this invocation, overriding the saved server and DOPBASE_SERVER. This does not apply to local server commands
 
       --data-dir <DIR>
           Directory for Dopbase state and configuration

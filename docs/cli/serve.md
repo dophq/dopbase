@@ -59,7 +59,7 @@ startup and web setup create missing references after the listener binds:
 
 - `~/.dopbase/server.toml` describes every server setting, including defaults,
   examples, accepted values, and environment overrides.
-- `~/.dopbase/config.toml` describes client connection and default environment
+- `~/.dopbase/dopbase.toml` describes client connection and default environment
   settings.
 
 All generated settings and table headers are commented out. Uncomment the

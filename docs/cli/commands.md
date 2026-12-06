@@ -21,7 +21,7 @@ the [CLI cheat sheet](./cheat-sheet).
 | `dopbase server setup --web`           | Run existing browser setup          |
 | `dopbase server start`                 | Run the server in this terminal     |
 | `dopbase server status`                | Check the local server process      |
-| `dopbase client connect <server-url>`  | Validate and save another server    |
+| `dopbase client connect <SERVER>`      | Validate and save another server    |
 | `dopbase client connect local`         | Return to this machine's server     |
 | `dopbase login`                        | Sign in or save a runner token      |
 | `dopbase logout`                       | End and remove the saved login      |
@@ -121,8 +121,8 @@ GitHub completely, don't run `dopbase update` there, or block
 
 The server resolution order is:
 
-1. A global `--server <url>` argument
-2. `DOPBASE_URL`
+1. A global `--server <SERVER>` argument
+2. `DOPBASE_SERVER`
 3. The endpoint saved by `dopbase client connect`
 4. `http://localhost:8840`
 
@@ -154,9 +154,9 @@ revoke it with `dopbase token revoke` or in the Admin UI. With `--json`,
 `server_session` is `revoked`, `already_ended`, `not_reached` (the server
 didn't answer), `unreadable` (the saved login was damaged) or
 `not_applicable`. When `--server` or
-`DOPBASE_URL` points somewhere other than the server that issued the saved
+`DOPBASE_SERVER` points somewhere other than the server that issued the saved
 login, logout ends it on the issuing server and never sends its token to the
-other one. The JSON then also has `session_server_url`.
+other one. The JSON then also has `session_server`.
 
 `dopbase client status` displays the config path, resolved server and its source,
 authentication source, locally identified credential type, login email, and
@@ -576,7 +576,7 @@ version: 0.2
 env:
   shell: bash
   variables:
-    DOPBASE_URL: https://dopbase.example.com
+    DOPBASE_SERVER: https://dopbase.example.com
   secrets-manager:
     DOPBASE_TOKEN: "dopbase/production:token"
 phases:
@@ -879,8 +879,8 @@ dopbase run payment-service/development --preserve-env PORT,LOG_LEVEL -- npm run
 
 Without `--preserve-env`, stored values replace same-named variables inherited
 from the parent process. Dopbase never injects its control variables
-(`DOPBASE_TOKEN`, `DOPBASE_URL`, `DOPBASE_ENV`, `DOPBASE_DATA_DIR`,
-`DOPBASE_SECRETS_PATH`) or the shell variables `PATH`, `HOME`, `PS1`, `PS2`,
+(`DOPBASE_TOKEN`, `DOPBASE_SERVER` and its old name `DOPBASE_URL`,
+`DOPBASE_ENV`, `DOPBASE_DATA_DIR`, `DOPBASE_SECRETS_PATH`) or the shell variables `PATH`, `HOME`, `PS1`, `PS2`,
 `XDG_*`, and `LC_*` from stored secrets. Names that load code, such as
 `LD_PRELOAD` and `NODE_OPTIONS`, are skipped unless `--only` names them, and
 are then injected with a warning. `DOPBASE_TOKEN` is also removed from
@@ -1034,18 +1034,18 @@ docker exec -it dopbase dopbase admin reset-password admin@dopbase.com
 
 Each command prints the data directory it uses. All three refuse when this CLI
 is connected to a different server, through `dopbase client connect` or
-`DOPBASE_URL`, and ask you to connect to the local instance. A connection
+`DOPBASE_SERVER`, and ask you to connect to the local instance. A connection
 counts as this instance when it is the instance's public URL, or `localhost`,
 `127.0.0.1`, or `::1` on the port the server listens on. If this instance is
 stopped and a Dopbase server still answers at that address, it's another
 server on the same port, such as a container published on it, and the
 commands refuse too. With no saved connection, as in a fresh container, the
 commands run. To fix a refusal,
-connect to the local instance first, or set `DOPBASE_URL` to it for one run:
+connect to the local instance first, or set `DOPBASE_SERVER` to it for one run:
 
 ```bash
 dopbase client connect http://localhost:8840
-DOPBASE_URL=http://localhost:8840 dopbase admin reset-password admin@dopbase.com
+DOPBASE_SERVER=http://localhost:8840 dopbase admin reset-password admin@dopbase.com
 ```
 
 `admin reset-password` sets a new password in the instance's database. It

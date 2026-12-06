@@ -17,9 +17,23 @@ All notable changes to Dopbase are documented in this file.
   `.cmd` programs such as `npm`, `--command` runs its string with `cmd /C`,
   suggested commands are PowerShell, and Ctrl+C or Ctrl+Break stops the
   server.
+- A committed `dopbase.json` or `dopbase.toml` picks the server, project and
+  environment for commands in that repository, with a `branches` map for git
+  branches. `dopbase init` writes one. See
+  [Project file](docs/cli/configuration.md#project-file).
+- Dopbase asks once before it sends credentials to a server that only a
+  project file names. Without a terminal, the command stops instead.
+- In a project folder, `dopbase login` can save a login or token for that
+  folder only. When the server refuses it, Dopbase falls back to your login.
+- `dopbase login --token` accepts personal tokens as well as runner tokens.
+- `secret`, `import`, `export`, `env edit` and `env show` can leave out
+  `ENVIRONMENT_REF`, and `dopbase secret rollback API_KEY 3` works too.
 
 ### Changed
 
+- **Breaking:** `dopbase client connect` keeps your login for each server
+  instead of deleting it. Its `--json` output has `logged_in` in place of
+  `session_removed`.
 - The CLI now calls the server it talks to `server` everywhere. `DOPBASE_URL`
   is now `DOPBASE_SERVER`, and while the old name is set every client command
   stops and asks you to rename it. `--json` output uses `server`,
@@ -30,8 +44,10 @@ All notable changes to Dopbase are documented in this file.
   note. A default environment saved for a server other than the saved one
   can't move with it, and the note names it.
 - `dopbase env default` run against `--server` or `DOPBASE_SERVER` also saves
-  that server, because the default belongs to it. See
-  [Client configuration](docs/cli/configuration.md).
+  that server, because the default belongs to it. It saves the project and
+  environment by name, and refuses where a project file picks the server.
+- `dopbase run` names the server and where its environment came from, such as
+  `from argument` or the project file's path.
 
 ## 0.2.3 - 2026-12-05
 

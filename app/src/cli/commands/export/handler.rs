@@ -29,6 +29,7 @@ pub(crate) async fn execute(
     bail!("--stdout and --json cannot be combined");
   }
   let format = ExportFormat::for_output(output.as_deref(), format);
+  let environment = server.environment(environment)?.reference;
   let api = client::export_client(server).await?;
   let env = environment::resolve_environment(&api, &environment).await?;
   let id = environment::env_id(&env)?;

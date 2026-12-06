@@ -868,8 +868,8 @@ fn secret_history_and_rollback_parse_versions_and_limits() {
     panic!("expected secret history");
   };
   assert_eq!(
-    (environment.as_str(), key.as_str()),
-    ("app/prod", "API_KEY")
+    (environment.as_deref(), key.as_str()),
+    (Some("app/prod"), "API_KEY")
   );
   assert_eq!(limit, 50);
   assert!(before.is_none());
@@ -888,23 +888,26 @@ fn secret_history_and_rollback_parse_versions_and_limits() {
 
   let cli = Cli::try_parse_from(["dopbase", "secret", "rollback", "app/prod", "API_KEY"]).unwrap();
   let Command::Secret {
-    command: SecretCommand::Rollback { version, yes, .. },
+    command: SecretCommand::Rollback { target, yes },
   } = cli.command
   else {
     panic!("expected secret rollback");
   };
-  assert_eq!((version, yes), (None, false));
+  assert_eq!(
+    (target.environment.as_deref(), target.version, yes),
+    (Some("app/prod"), None, false)
+  );
   let cli = Cli::try_parse_from([
     "dopbase", "secret", "rollback", "app/prod", "API_KEY", "3", "--yes",
   ])
   .unwrap();
   let Command::Secret {
-    command: SecretCommand::Rollback { version, yes, .. },
+    command: SecretCommand::Rollback { target, yes },
   } = cli.command
   else {
     panic!("expected secret rollback");
   };
-  assert_eq!((version, yes), (Some(3), true));
+  assert_eq!((target.version, yes), (Some(3), true));
 
   let cli = Cli::try_parse_from([
     "dopbase",
@@ -1012,27 +1015,11 @@ fn audit_export_parses_its_filters_and_output() {
 fn incomplete_secret_commands_show_examples_and_environment_help() {
   let cases: &[(&[&str], &[&str])] = &[
     (
-      &["dopbase", "secret", "list"],
-      &[
-        "Usage: dopbase secret list",
-        "payment-service/production",
-        "env_482731",
-        "dopbase env list",
-      ],
-    ),
-    (
       &["dopbase", "secret", "set"],
       &[
         "Usage: dopbase secret set",
         "dopbase secret set payment-service/production API_KEY",
         "uses a masked prompt and displays * for each character",
-      ],
-    ),
-    (
-      &["dopbase", "secret", "set", "payment-service/production"],
-      &[
-        "Usage: dopbase secret set",
-        "dopbase secret set payment-service/production API_KEY",
       ],
     ),
     (
@@ -1108,31 +1095,35 @@ fn resource_parameters_use_consistent_value_names() {
       &["dopbase", "env", "default", "--help"],
       "[ENVIRONMENT_REF]",
     ),
-    (&["dopbase", "env", "show", "--help"], "<ENVIRONMENT_REF>"),
+    (&["dopbase", "env", "show", "--help"], "[ENVIRONMENT_REF]"),
     (
       &["dopbase", "env", "rename", "--help"],
       "<ENVIRONMENT_REF> <NEW_ENVIRONMENT_NAME>",
     ),
     (&["dopbase", "env", "delete", "--help"], "<ENVIRONMENT_REF>"),
-    (&["dopbase", "env", "edit", "--help"], "<ENVIRONMENT_REF>"),
+    (&["dopbase", "env", "edit", "--help"], "[ENVIRONMENT_REF]"),
     (
       &["dopbase", "secret", "list", "--help"],
-      "<ENVIRONMENT_REF>",
+      "[ENVIRONMENT_REF]",
     ),
     (
       &["dopbase", "secret", "set", "--help"],
-      "<ENVIRONMENT_REF> <KEY>",
+      "[ENVIRONMENT_REF] <KEY>",
     ),
     (
       &["dopbase", "secret", "get", "--help"],
-      "<ENVIRONMENT_REF> <KEY>",
+      "[ENVIRONMENT_REF] <KEY>",
     ),
     (
       &["dopbase", "secret", "delete", "--help"],
-      "<ENVIRONMENT_REF> <KEY>",
+      "[ENVIRONMENT_REF] <KEY>",
     ),
-    (&["dopbase", "import", "--help"], "<ENVIRONMENT_REF> <PATH>"),
-    (&["dopbase", "export", "--help"], "<ENVIRONMENT_REF>"),
+    (
+      &["dopbase", "secret", "rollback", "--help"],
+      "[ENVIRONMENT_REF] <KEY> [VERSION]",
+    ),
+    (&["dopbase", "import", "--help"], "[ENVIRONMENT_REF] <PATH>"),
+    (&["dopbase", "export", "--help"], "[ENVIRONMENT_REF]"),
     (
       &["dopbase", "token", "create", "--help"],
       "<ENVIRONMENT_REF>",
@@ -1173,7 +1164,6 @@ fn other_incomplete_commands_show_full_help() {
   let cases: &[&[&str]] = &[
     &["dopbase", "client", "connect"],
     &["dopbase", "project", "rename", "payment-service"],
-    &["dopbase", "env", "show"],
     &["dopbase", "env", "clone", "payment-service/local"],
     &["dopbase", "import"],
     &["dopbase", "export", "payment-service/production"],
@@ -1252,15 +1242,15 @@ fn non_missing_argument_errors_are_preserved() {
 #[test]
 fn binary_prints_contextual_help_and_keeps_the_usage_error_exit_code() {
   let output = ProcessCommand::new(env!("CARGO_BIN_EXE_dopbase"))
-    .args(["secret", "list"])
+    .args(["secret", "get"])
     .output()
     .unwrap();
 
   assert_eq!(output.status.code(), Some(2));
   let help = String::from_utf8(output.stdout).unwrap();
-  assert!(help.contains("Usage: dopbase secret list"), "{help}");
+  assert!(help.contains("Usage: dopbase secret get"), "{help}");
   assert!(
-    help.contains("dopbase secret list payment-service/production"),
+    help.contains("dopbase secret get payment-service/production API_KEY"),
     "{help}"
   );
   assert!(output.stderr.is_empty());
@@ -1507,4 +1497,28 @@ fn file_flags_parse_and_refuse_combinations_that_make_no_sense() {
     assert_eq!(mount, ["TLS_CERT", "TLS_KEY"]);
   }
   assert!(Cli::try_parse_from(["dopbase", "run", "a/b", "--mount", "1BAD", "--", "true"]).is_err());
+}
+
+#[test]
+fn rollback_reads_two_values_by_whether_the_second_is_a_version() {
+  let target = |arguments: &[&str]| {
+    let mut all = vec!["dopbase", "secret", "rollback"];
+    all.extend_from_slice(arguments);
+    match Cli::try_parse_from(all).unwrap().command {
+      Command::Secret {
+        command: SecretCommand::Rollback { target, .. },
+      } => (target.environment, target.key, target.version),
+      _ => panic!("expected secret rollback"),
+    }
+  };
+  assert_eq!(target(&["API_KEY"]), (None, "API_KEY".into(), None));
+  assert_eq!(target(&["API_KEY", "3"]), (None, "API_KEY".into(), Some(3)));
+  assert_eq!(
+    target(&["app/prod", "API_KEY"]),
+    (Some("app/prod".into()), "API_KEY".into(), None)
+  );
+  assert_eq!(
+    target(&["app/prod", "API_KEY", "3"]),
+    (Some("app/prod".into()), "API_KEY".into(), Some(3))
+  );
 }

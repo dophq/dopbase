@@ -31,13 +31,18 @@ fn make_server(
     source: ServerSource::Argument,
     config_path: directory.path().join("dopbase.toml"),
     config: ClientConfig::default(),
+    project_file: None,
   }
 }
 
 fn cache_paths(server: &ResolvedServer) -> (PathBuf, PathBuf, PathBuf) {
   let root = server.config_path.parent().unwrap();
   let directory = root.join("run-cache");
-  let name = format!("{:x}", Sha256::digest(server.url.as_bytes()));
+  // `ApiClient::new` caches under your login.
+  let name = format!(
+    "{:x}",
+    Sha256::digest(format!("{}\0login", server.url).as_bytes())
+  );
   (
     root.join("run-cache-key"),
     directory.join(&name),
@@ -616,73 +621,7 @@ async fn ctrl_c_in_the_terminal_ends_a_command_string_and_mounted_files_still_go
   task.abort();
 }
 
-use app::cli::commands::run_environment;
 use std::env::VarError;
-#[test]
-fn run_environment_uses_explicit_then_variable_then_saved_default() {
-  assert_eq!(
-    run_environment(
-      Some("env_explicit".into()),
-      Ok("env_variable".into()),
-      Some("env_default")
-    )
-    .unwrap()
-    .reference,
-    "env_explicit"
-  );
-  assert_eq!(
-    run_environment(None, Ok("env_variable".into()), Some("env_default"))
-      .unwrap()
-      .reference,
-    "env_variable"
-  );
-  assert_eq!(
-    run_environment(None, Err(VarError::NotPresent), Some("env_default"))
-      .unwrap()
-      .reference,
-    "env_default"
-  );
-}
-
-#[test]
-fn run_environment_rejects_empty_variable_and_explains_how_to_set_a_default() {
-  assert_eq!(
-    run_environment(None, Ok(String::new()), Some("env_default"))
-      .err()
-      .unwrap()
-      .to_string(),
-    "DOPBASE_ENV is set but empty"
-  );
-  let message = run_environment(None, Err(VarError::NotPresent), None)
-    .err()
-    .unwrap()
-    .to_string();
-  assert!(
-    message.contains("No default environment is set."),
-    "{message}"
-  );
-  assert!(
-    message.contains("dopbase env default <ENVIRONMENT_REF>"),
-    "{message}"
-  );
-}
-
-#[test]
-fn run_environment_rejects_a_non_unicode_variable() {
-  let invalid = std::ffi::OsString::from("invalid");
-  assert_eq!(
-    run_environment(
-      None,
-      Err(VarError::NotUnicode(invalid)),
-      Some("env_default")
-    )
-    .err()
-    .unwrap()
-    .to_string(),
-    "DOPBASE_ENV contains invalid Unicode"
-  );
-}
-
 #[test]
 fn a_runner_reference_is_optional_and_comes_from_the_argument_or_variable() {
   use app::cli::commands::runner_environment;
@@ -1033,7 +972,10 @@ printf ok | tr a-z A-Z && exit 23"#;
   assert_eq!(result.status.code(), Some(23), "{stderr}");
   assert_eq!(result.stdout, b"OK");
   assert!(
-    stderr.contains(&format!("({id}), 2 key(s), source=live, shell=zsh")),
+    stderr.contains(&format!(
+      "({id}) on {}, from argument, 2 key(s), source=live, shell=zsh",
+      fixture.url
+    )),
     "{stderr}"
   );
   // The string can hold a token typed in by hand, so it never shows.
@@ -1067,7 +1009,10 @@ printf ok | tr a-z A-Z && exit 23"#;
   let stderr = String::from_utf8_lossy(&result.stderr);
   assert_eq!(result.status.code(), Some(23), "{stderr}");
   assert!(
-    stderr.contains("Dopbase: 2 key(s), source=live, shell=sh"),
+    stderr.contains(&format!(
+      "Dopbase: 2 key(s) on {}, source=live, shell=sh",
+      fixture.url
+    )),
     "{stderr}"
   );
   assert!(!stderr.contains(&id), "{stderr}");
@@ -2191,8 +2136,14 @@ fn offline_with(
   runtime: &app::cli::commands::cache::store::CachedRuntime,
 ) -> (ResolvedServer, ApiClient) {
   let server = make_server(directory, "http://127.0.0.1:1");
-  app::cli::commands::cache::store::save(&server, TOKEN, "payment-service/development", runtime)
-    .unwrap();
+  app::cli::commands::cache::store::save(
+    &server,
+    TOKEN,
+    "login",
+    "payment-service/development",
+    runtime,
+  )
+  .unwrap();
   let api = ApiClient::new(&server, Some(TOKEN.into())).unwrap();
   (server, api)
 }
@@ -2433,4 +2384,81 @@ async fn a_server_that_stalls_past_five_seconds_counts_as_unavailable_for_a_runn
   let message = format!("{error:#}");
   assert!(message.contains("within 5 seconds"), "{message}");
   assert!(message.contains("child was not started"), "{message}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_names_the_project_file_its_environment_came_from() {
+  use super::support::{Fixture, output};
+  let fixture = Fixture::new().await;
+  let id = fixture.environment().await;
+  let repo = fixture.checkout(json!({
+    "server": fixture.url,
+    "project": "fixture",
+    "environment": "local",
+  }));
+
+  let mut command = fixture.command_in(&repo);
+  command.args(["run", "--", "true"]);
+  let result = output(command, None).await;
+  let stderr = String::from_utf8_lossy(&result.stderr);
+  assert!(result.status.success(), "{stderr}");
+  assert!(
+    stderr.contains(&format!(
+      "Dopbase: fixture/local ({id}) on {}, from {}, 0 key(s)",
+      fixture.url,
+      repo.join("dopbase.json").display()
+    )),
+    "{stderr}"
+  );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_runner_token_for_another_environment_names_the_branch_that_picked_it() {
+  use super::support::{Fixture, failure, output};
+  let fixture = Fixture::new().await;
+  let id = fixture.environment().await;
+  fixture.json(&["env", "create", "fixture/staging"]).await;
+  let created = fixture
+    .json(&["token", "create", &id, "--name", "runner"])
+    .await;
+  let repo = fixture.checkout(json!({
+    "server": fixture.url,
+    "project": "fixture",
+    "environment": "local",
+    "branches": {"staging": "staging"},
+  }));
+  fs::create_dir_all(repo.join(".git")).unwrap();
+  fs::write(repo.join(".git/HEAD"), "ref: refs/heads/staging\n").unwrap();
+
+  let mut command = fixture.command_in(&repo);
+  command
+    .env("DOPBASE_TOKEN", created["plaintextToken"].as_str().unwrap())
+    .args(["run", "--", "true"]);
+  failure(
+    &output(command, None).await,
+    "The runner token cannot access fixture/staging. Drop the environment reference to run the token's own environment, or use a token made for fixture/staging. fixture/staging came from branch staging.",
+  );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_runner_token_names_dopbase_env_when_that_picked_the_environment() {
+  use super::support::{Fixture, failure, output};
+  let fixture = Fixture::new().await;
+  let id = fixture.environment().await;
+  fixture.json(&["env", "create", "fixture/staging"]).await;
+  let created = fixture
+    .json(&["token", "create", &id, "--name", "runner"])
+    .await;
+  let repo = fixture.checkout(json!({"server": fixture.url, "project": "fixture"}));
+
+  let mut command = fixture.command_in(&repo);
+  command
+    .env("DOPBASE_TOKEN", created["plaintextToken"].as_str().unwrap())
+    .env("DOPBASE_ENV", "staging")
+    .args(["run", "--", "true"]);
+  let result = output(command, None).await;
+  failure(&result, "The runner token cannot access fixture/staging.");
+  // Only a saved setting gets its origin named; a variable you set is yours.
+  let stderr = String::from_utf8_lossy(&result.stderr);
+  assert!(!stderr.contains("came from"), "{stderr}");
 }

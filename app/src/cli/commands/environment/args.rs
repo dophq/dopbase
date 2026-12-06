@@ -9,7 +9,7 @@ pub enum EnvCommand {
   #[command(after_help = EDIT_HELP)]
   Edit {
     #[arg(value_name = "ENVIRONMENT_REF", help = ENVIRONMENT_ARG_HELP)]
-    environment: String,
+    environment: Option<String>,
     /// Editor command. Defaults to VISUAL, EDITOR, or an installed editor.
     #[arg(long, value_name = "COMMAND")]
     editor: Option<String>,
@@ -66,7 +66,7 @@ pub enum EnvCommand {
   #[command(after_help = SHOW_HELP)]
   Show {
     #[arg(value_name = "ENVIRONMENT_REF", help = ENVIRONMENT_ARG_HELP)]
-    environment: String,
+    environment: Option<String>,
   },
   /// Rename an environment.
   #[command(after_help = RENAME_HELP)]

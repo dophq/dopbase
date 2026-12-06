@@ -28,7 +28,9 @@ pub(crate) async fn connect(
       "{ENV_SERVER} is set and would override the saved server. Unset {ENV_SERVER} before changing the active server"
     );
   }
-  let current = local_config::resolve(None, data_dir)?;
+  // The global setting only: a project file in this folder doesn't change
+  // what `connect` saves.
+  let current = local_config::resolve_in(None, data_dir, None)?;
   // The instance this machine runs from the same data directory. Its URL is
   // known without asking the network, so connecting to it does not need it
   // to be up.
@@ -64,6 +66,7 @@ pub(crate) async fn connect(
     source: local_config::ServerSource::Argument,
     config_path: current.config_path.clone(),
     config: current.config.clone(),
+    project_file: None,
   };
   // Nothing listening at our own instance just means it is not started yet.
   // Anything that does answer must still be a compatible Dopbase server.
@@ -95,8 +98,8 @@ pub(crate) async fn connect(
         server: &target,
         reachable,
         changed: false,
-        session_removed: false,
         default_environment_cleared: false,
+        logged_in: crate::cli::session::is_saved(&prospective)?,
       },
     );
     return Ok(());
@@ -125,10 +128,14 @@ pub(crate) async fn connect(
 
   confirm_server_switch(&current.url, &target).await?;
 
-  let session_removed = client::remove_credential(&current)?;
-  let default_environment_cleared = current.config.environment.is_some();
+  // Logins are saved per server, so the one for the server you leave stays
+  // for when you come back. The default project and environment belong to
+  // that server and go.
+  let default_environment_cleared =
+    current.config.environment.is_some() || current.config.project.is_some();
   let config = ClientConfig {
     server: saved_url,
+    project: None,
     environment: None,
     ..current.config.clone()
   };
@@ -140,8 +147,8 @@ pub(crate) async fn connect(
       server: &target,
       reachable,
       changed: true,
-      session_removed,
       default_environment_cleared,
+      logged_in: crate::cli::session::is_saved(&prospective)?,
     },
   );
   Ok(())
@@ -175,8 +182,8 @@ async fn confirm_server_switch(
   target: &str,
 ) -> Result<()> {
   eprintln!("Change active Dopbase server?\nCurrent: {current}\nNew:     {target}\n\nThis will:");
-  eprintln!("- delete the saved CLI session and session key");
-  eprintln!("- clear the saved default environment");
+  eprintln!("- clear the saved default project and environment");
+  eprintln!("Your login for each server stays saved.");
   prompt::confirm_with_cancel("Continue?", false, client::CliCancelled::ServerSwitch)
 }
 
@@ -191,8 +198,9 @@ struct ConnectionResult<'a> {
   /// because it simply has not been started.
   reachable: bool,
   changed: bool,
-  session_removed: bool,
   default_environment_cleared: bool,
+  /// Whether a login for the new server is already saved.
+  logged_in: bool,
 }
 
 fn print_connection_result(
@@ -206,8 +214,8 @@ fn print_connection_result(
     "connected": true,
     "server_reachable": result.reachable,
     "changed": result.changed,
-    "session_removed": result.session_removed,
     "default_environment_cleared": result.default_environment_cleared,
+    "logged_in": result.logged_in,
   });
   if json_output {
     output::print_json(&value).expect("serializing a JSON value cannot fail");
@@ -217,10 +225,6 @@ fn print_connection_result(
     output::print_success(&format!("Connected to {server}."));
     output::print_fields(&[
       ("Previous server:", result.previous_server.to_owned()),
-      (
-        "CLI session removed:",
-        yes_no(result.session_removed).into(),
-      ),
       (
         "Default environment cleared:",
         yes_no(result.default_environment_cleared).into(),
@@ -233,7 +237,7 @@ fn print_connection_result(
     output::print_text(&format!(
       "No server is running at {server} yet. Start it with `dopbase server start`, then run `dopbase login`."
     ));
-  } else if result.changed {
+  } else if result.changed && !result.logged_in {
     output::print_text("Run `dopbase login` to authenticate with the new server.");
   }
 }
@@ -248,10 +252,13 @@ pub(crate) async fn show_status(
   json_output: bool,
 ) -> Result<()> {
   let server = local_config::resolve(argument, data_dir)?;
-  let credential = client::credential(&server)?;
+  // Status never asks to confirm a server, and never sends a token to one
+  // that isn't confirmed.
+  let credential = client::saved_credential(&server)?;
+  let trusted = crate::cli::trust::is_trusted(&server)?;
   let connected = server_is_connected(&server).await;
   let mut identity = credential_identity(&credential);
-  let role = if connected && has_account(identity) {
+  let role = if trusted && connected && has_account(identity) {
     Some(fetch_role(&server, &credential).await)
   } else {
     None
@@ -293,28 +300,45 @@ pub(crate) async fn show_status(
     };
     let environment = server.default_environment().map_or_else(
       || "none (set with `dopbase env default <ENVIRONMENT_REF>`)".to_owned(),
-      |id| format!("{id} (default)"),
+      |selection| format!("{} (from {})", selection.reference, selection.origin),
     );
     let server_status = if connected {
       "connected (live)"
     } else {
       "offline (cache)"
     };
-    let mut fields = vec![
-      ("Config file:", server.config_path.display().to_string()),
+    let mut fields = vec![("Config file:", server.config_path.display().to_string())];
+    if let Some(file) = &server.project_file {
+      fields.push(("Project file:", file.path.display().to_string()));
+    }
+    fields.extend([
       ("Server:", server.url.clone()),
       ("Server status:", server_status.into()),
       ("Server source:", server.source.as_str().into()),
+    ]);
+    if let Some(global) = unused_global_server(&server) {
+      fields.push(("Global server:", format!("{global} (not used here)")));
+    }
+    if !trusted {
+      fields.push((
+        "Trusted:",
+        "no (run a command here in a terminal to confirm this server)".into(),
+      ));
+    }
+    fields.extend([
       (
         "Authentication:",
         human_authentication(credential.source, identity).into(),
       ),
       ("Role:", human_role(identity, connected, role.as_ref())),
       ("Email:", email.into()),
-    ];
+    ]);
     if let Some(owner) = &owner {
       fields.push(("Agent:", account.unwrap_or("unknown").to_owned()));
       fields.push(("Owner:", owner.clone()));
+    }
+    if let Some(project) = server.project() {
+      fields.push(("Project:", project.to_owned()));
     }
     fields.push(("Environment:", environment));
     output::print_fields(&fields);
@@ -398,18 +422,31 @@ pub fn status_document(
   connected: bool,
   role: Option<&str>,
 ) -> Value {
+  let environment = server.default_environment();
   json!({
     "config_file": server.config_path,
+    "project_file": server.project_file.as_ref().map(|file| &file.path),
     "server": server.url,
     "server_source": server.source.as_str(),
+    "global_server": unused_global_server(server),
     "authentication": credential.source.as_str(),
     "identity": credential_identity(credential),
     "role": role,
     "email": credential.email,
-    "environment": server.default_environment(),
+    "project": server.project(),
+    "environment": environment.as_ref().map(|selection| &selection.reference),
+    "environment_source": environment.as_ref().map(|selection| selection.origin.to_string()),
     "server_status": if connected { "connected" } else { "offline" },
     "status_source": if connected { "live" } else { "cache" },
   })
+}
+
+/// The server the global file saves, when a project file or a variable
+/// overrides it here.
+fn unused_global_server(server: &local_config::ResolvedServer) -> Option<String> {
+  let global = server.config.server.as_deref()?;
+  let global = local_config::normalize(global).ok()?;
+  (global != server.url).then_some(global)
 }
 
 fn credential_identity(credential: &Credential) -> &'static str {
@@ -421,12 +458,14 @@ fn credential_identity(credential: &Credential) -> &'static str {
       Some(token) if token.starts_with(AGENT_TOKEN_PREFIX) => "ai_agent",
       _ => "unknown",
     },
-    CredentialSource::EncryptedSession => match credential.token.as_deref() {
-      Some(token) if token.starts_with(RUNNER_TOKEN_PREFIX) => "runner",
-      Some(token) if token.starts_with(PERSONAL_TOKEN_PREFIX) => "personal_token",
-      Some(token) if token.starts_with(AGENT_TOKEN_PREFIX) => "ai_agent",
-      _ => "admin",
-    },
+    CredentialSource::EncryptedSession | CredentialSource::FolderToken => {
+      match credential.token.as_deref() {
+        Some(token) if token.starts_with(RUNNER_TOKEN_PREFIX) => "runner",
+        Some(token) if token.starts_with(PERSONAL_TOKEN_PREFIX) => "personal_token",
+        Some(token) if token.starts_with(AGENT_TOKEN_PREFIX) => "ai_agent",
+        _ => "admin",
+      }
+    }
     CredentialSource::None => "none",
   }
 }
@@ -438,6 +477,10 @@ fn human_authentication(
 ) -> &'static str {
   match (source, identity) {
     (CredentialSource::EncryptedSession, "admin") => "dopbase login (saved session)",
+    (CredentialSource::FolderToken, "admin") => "dopbase login (saved for this folder)",
+    (CredentialSource::FolderToken, "runner") => "runner token (saved for this folder)",
+    (CredentialSource::FolderToken, "personal_token") => "personal token (saved for this folder)",
+    (CredentialSource::FolderToken, "ai_agent") => "AI agent token (saved for this folder)",
     (CredentialSource::EncryptedSession, "runner") => "runner token (saved)",
     (CredentialSource::EncryptedSession, "personal_token") => "personal token (saved)",
     (CredentialSource::EncryptedSession, "ai_agent") => "AI agent token (saved)",

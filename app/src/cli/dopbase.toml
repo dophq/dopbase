@@ -1,7 +1,8 @@
 # Dopbase client configuration
 #
 # Uncomment a setting to change it.
-# Priority: --server > DOPBASE_SERVER > server > localhost default.
+# Priority: --server > DOPBASE_SERVER > a project's dopbase.json or
+# dopbase.toml > server > localhost default.
 # Server settings belong in server.toml.
 # When saved settings appear below, edit those instead of uncommenting examples.
 
@@ -13,6 +14,12 @@
 # Examples: "http://localhost:9000", "https://dopbase.example.com".
 # Save a connection with: dopbase client connect <SERVER>
 # server = "{{PUBLIC_URL}}"
+
+# Optional project that bare environment names belong to, so "staging"
+# means "payment-service/staging". Like environment, it belongs to the
+# server above. A project file's project wins over it.
+# This value is an example.
+# project = "payment-service"
 
 # Optional default environment for dopbase run.
 # It belongs to the server above and is ignored while another server is active.

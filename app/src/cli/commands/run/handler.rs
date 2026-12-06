@@ -1,10 +1,13 @@
 use super::RunArgs;
-use super::cache::{self as runtime_cache, RuntimeSource};
+use super::cache::{self as runtime_cache, RuntimeLoad, RuntimeSource, ScopeRefused};
 use super::launch;
 use super::mount;
 use super::selection::{SelectionOptions, select};
 use super::supervise::{self, Signals};
-use crate::cli::{client, local_config};
+use crate::cli::{
+  client::{self, ApiClient, Credential, CredentialSource},
+  local_config::{self, EnvironmentSelection, ResolvedServer},
+};
 use crate::constants::{config::ENV_RUN_ENVIRONMENT, tokens::RUNNER_TOKEN_PREFIX};
 use anyhow::{Result, bail};
 use std::{collections::HashMap, env};
@@ -35,40 +38,73 @@ pub(crate) async fn execute(
     preserve_env,
     mount,
   };
-  let api = client::any_authenticated_client(server).await?;
-  // A runner token reaches one environment, so the token decides it.
-  let runner = api.credential_token()?.starts_with(RUNNER_TOKEN_PREFIX);
-  let (loaded, saved_default) = if runner {
-    let expected = runner_environment(environment, env::var(ENV_RUN_ENVIRONMENT))?;
-    (
-      runtime_cache::load_runner(server, &api, expected.as_deref()).await,
-      None,
-    )
-  } else {
-    let selection = run_environment(
-      environment,
-      env::var(ENV_RUN_ENVIRONMENT),
-      server.default_environment(),
+  let mut credential = client::credential(server)?;
+  // Run handles the login fallback itself, below, so whether the token is a
+  // runner token, the line it prints and the cache it uses all follow the
+  // credential that worked.
+  let fallback = credential.fallback.take();
+  let api = client::authenticated_client(server, credential)?;
+  let mut attempt = load_runtime(server, &api, environment.clone()).await;
+  if let (Err(error), Some(login)) = (&attempt.loaded, fallback)
+    && client::is_authentication_error(error)
+  {
+    eprintln!(
+      "Dopbase warning: {} refused the token saved for this folder. Using your login instead. Run `dopbase login` here to save a new token, or `dopbase logout` to remove it.",
+      server.url
+    );
+    let api = ApiClient::for_credential(
+      server,
+      Credential {
+        token: Some(login),
+        source: CredentialSource::EncryptedSession,
+        ..Credential::default()
+      },
     )?;
-    let saved_default =
-      (selection.source == RunEnvironmentSource::Default).then(|| selection.reference.clone());
-    (
-      runtime_cache::load(server, &api, &selection.reference).await,
-      saved_default,
-    )
-  };
-  let loaded = match (loaded, saved_default) {
-    (Err(error), _) if client::is_authentication_error(&error) => {
+    attempt = load_runtime(server, &api, environment).await;
+  }
+  let RuntimeAttempt {
+    loaded,
+    runner,
+    selection: chosen,
+  } = attempt;
+  let loaded = match loaded {
+    Err(error) if client::is_authentication_error(&error) => {
       bail!(
         "Dopbase authentication failed. Run `dopbase login` again or set a valid DOPBASE_TOKEN."
       )
     }
-    (Err(error), Some(reference)) if error.to_string().contains("ENVIRONMENT_NOT_FOUND") => {
-      bail!(
-        "Saved default environment {reference} is unavailable. Set a new one with `dopbase env default <ENVIRONMENT_REF>` or clear it with `dopbase env default --clear`."
-      )
+    Err(error) if error.downcast_ref::<ScopeRefused>().is_some() => {
+      match chosen.as_ref().filter(|chosen| chosen.is_saved()) {
+        Some(selection) => bail!(
+          "{error} {} came from {}.",
+          selection.reference,
+          selection.origin
+        ),
+        None => return Err(error),
+      }
     }
-    (result, _) => result?,
+    Err(error) if error.to_string().contains("ENVIRONMENT_NOT_FOUND") => {
+      match chosen.as_ref().filter(|chosen| chosen.is_saved()) {
+        Some(selection)
+          if matches!(
+            selection.origin,
+            local_config::EnvironmentOrigin::GlobalFile(_)
+          ) =>
+        {
+          bail!(
+            "Saved default environment {} is unavailable. Set a new one with `dopbase env default <ENVIRONMENT_REF>` or clear it with `dopbase env default --clear`.",
+            selection.reference
+          )
+        }
+        Some(selection) => bail!(
+          "Environment {} from {} is unavailable. Change it there, or pass ENVIRONMENT_REF.",
+          selection.reference,
+          selection.origin
+        ),
+        None => return Err(error),
+      }
+    }
+    result => result?,
   };
   match &loaded.source {
     RuntimeSource::Live { cache_warning } => {
@@ -139,15 +175,21 @@ pub(crate) async fn execute(
   // token's environment to itself.
   if runner {
     eprintln!(
-      "Dopbase: {injected}, source={}{shell}",
+      "Dopbase: {injected} on {}, source={}{shell}",
+      server.url,
       loaded.source.as_str()
     );
   } else {
+    let origin = chosen
+      .as_ref()
+      .map(|chosen| format!(", from {}", chosen.origin))
+      .unwrap_or_default();
     eprintln!(
-      "Dopbase: {}/{} ({}), {injected}, source={}{shell}",
+      "Dopbase: {}/{} ({}) on {}{origin}, {injected}, source={}{shell}",
       loaded.project,
       loaded.environment,
       loaded.environment_id,
+      server.url,
       loaded.source.as_str(),
     );
   }
@@ -192,38 +234,65 @@ pub(crate) async fn execute(
   }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum RunEnvironmentSource {
-  Argument,
-  Environment,
-  Default,
+struct RuntimeAttempt {
+  loaded: Result<RuntimeLoad>,
+  runner: bool,
+  /// The environment asked for. A runner token without one runs its own.
+  selection: Option<EnvironmentSelection>,
 }
 
-pub struct RunEnvironment {
-  pub reference: String,
-  source: RunEnvironmentSource,
-}
-
-pub fn run_environment(
+/// Loads the secrets with `api`. A runner token reaches one environment, so
+/// the token decides it; any reference only checks it.
+async fn load_runtime(
+  server: &ResolvedServer,
+  api: &ApiClient,
   argument: Option<String>,
-  environment: Result<String, env::VarError>,
-  default: Option<&str>,
-) -> Result<RunEnvironment> {
-  let source = if argument.is_some() {
-    RunEnvironmentSource::Argument
+) -> RuntimeAttempt {
+  let runner = api
+    .credential_token()
+    .is_ok_and(|token| token.starts_with(RUNNER_TOKEN_PREFIX));
+  let selection = if runner {
+    let origin = if argument.is_some() {
+      local_config::EnvironmentOrigin::Argument
+    } else {
+      local_config::EnvironmentOrigin::Variable
+    };
+    // The global default belongs to a person, not to the repository, so a
+    // runner token checks against the project file only.
+    runner_environment(argument, env::var(ENV_RUN_ENVIRONMENT)).map(|reference| {
+      reference
+        .map(|reference| EnvironmentSelection {
+          reference: server.qualify(&reference),
+          origin,
+        })
+        .or_else(|| server.project_environment())
+    })
   } else {
-    RunEnvironmentSource::Environment
+    server.environment(argument).map(Some)
   };
-  if let Some(reference) = runner_environment(argument, environment)? {
-    return Ok(RunEnvironment { reference, source });
+  let selection = match selection {
+    Ok(selection) => selection,
+    Err(error) => {
+      return RuntimeAttempt {
+        loaded: Err(error),
+        runner,
+        selection: None,
+      };
+    }
+  };
+  let reference = selection
+    .as_ref()
+    .map(|selection| selection.reference.as_str());
+  let loaded = match (runner, reference) {
+    (true, expected) => runtime_cache::load_runner(server, api, expected).await,
+    (false, Some(reference)) => runtime_cache::load(server, api, reference).await,
+    (false, None) => Err(anyhow::anyhow!("no environment was selected")),
+  };
+  RuntimeAttempt {
+    loaded,
+    runner,
+    selection,
   }
-  if let Some(reference) = default {
-    return Ok(RunEnvironment {
-      reference: reference.into(),
-      source: RunEnvironmentSource::Default,
-    });
-  }
-  bail!("No default environment is set. Set one with: dopbase env default <ENVIRONMENT_REF>")
 }
 
 /// The reference the argument or `DOPBASE_ENV` names, if any. With a runner

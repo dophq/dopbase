@@ -2,7 +2,7 @@
 // extensionless URLs to .html files. Restructures the VitePress output from
 // `cli/client-connect.html` to `cli/client-connect/index.html`, so that
 // cleanUrls-style links (`/cli/client-connect`) resolve natively on the host.
-import { mkdirSync, readdirSync, renameSync } from "node:fs";
+import { copyFileSync, mkdirSync, readdirSync, renameSync } from "node:fs";
 import { join, dirname, relative } from "node:path";
 
 const dist = new URL("../.vitepress/dist", import.meta.url).pathname;
@@ -36,3 +36,10 @@ for (const file of collectHtmlFiles(dist)) {
   moved++;
 }
 console.log(`docs post-build: moved ${moved} pages to directory-style paths`);
+
+// The public folder is the UI's, so the project file schema is copied here.
+// `dopbase init` points new project files at this URL.
+const schema = new URL("../schema/dopbase.json", import.meta.url).pathname;
+mkdirSync(join(dist, "schema"), { recursive: true });
+copyFileSync(schema, join(dist, "schema", "dopbase.json"));
+console.log("docs post-build: copied schema/dopbase.json");

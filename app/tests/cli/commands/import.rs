@@ -70,6 +70,7 @@ fn save_session(
     source: ServerSource::Argument,
     config_path: directory.path().join("dopbase.toml"),
     config: ClientConfig::default(),
+    project_file: None,
   };
   session::save(&server, TOKEN, Some("admin@dopbase.com")).unwrap();
 }

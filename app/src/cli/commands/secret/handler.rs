@@ -1,5 +1,6 @@
-use super::{SecretCommand, args::HISTORY_LIMIT};
+use super::{RollbackTarget, SecretCommand, args::HISTORY_LIMIT};
 use crate::cli::{commands::environment, output, prompt, secret_file};
+use crate::utils::env_layout::valid_key;
 use crate::{
   cli::{client, local_config},
   constants::api as api_paths,
@@ -74,11 +75,46 @@ fn show_revealed(
   Ok(())
 }
 
+/// Refuses a key the server would refuse, before any prompt asks for a
+/// value. A lone argument that can't be a key is an environment whose key
+/// was left out, as in `dopbase secret set payment-service/production`.
+fn check_key(command: &SecretCommand) -> Result<()> {
+  let Some(key) = command.key() else {
+    return Ok(());
+  };
+  if valid_key(key) {
+    return Ok(());
+  }
+  if !command.has_environment() {
+    let name = match command {
+      SecretCommand::Set { .. } => "set",
+      SecretCommand::Get { .. } => "get",
+      SecretCommand::History { .. } => "history",
+      SecretCommand::Rollback { .. } => "rollback",
+      SecretCommand::Delete { .. } | SecretCommand::List { .. } => "delete",
+    };
+    bail!(
+      "KEY is missing. {} is an environment, not a secret key. Run: dopbase secret {name} {} API_KEY",
+      output::printable(key),
+      output::printable(key)
+    );
+  }
+  bail!(
+    "{} isn't a secret key. Keys use letters, digits and underscores and can't start with a digit",
+    output::printable(key)
+  )
+}
+
 pub(crate) async fn execute(
-  command: SecretCommand,
+  mut command: SecretCommand,
   server: &local_config::ResolvedServer,
   json_output: bool,
 ) -> Result<i32> {
+  check_key(&command)?;
+  // Settled before signing in, so a missing environment fails first.
+  let environment = server
+    .environment(command.environment_mut().take())?
+    .reference;
   let api = if matches!(&command, SecretCommand::Get { reveal: true, .. }) {
     client::recently_authenticated_client(server).await?
   } else if matches!(
@@ -92,7 +128,7 @@ pub(crate) async fn execute(
     client::human_client(server).await?
   };
   match command {
-    SecretCommand::List { environment } => {
+    SecretCommand::List { .. } => {
       let env = environment::resolve_environment(&api, &environment).await?;
       let data = api
         .request(
@@ -143,7 +179,7 @@ pub(crate) async fn execute(
       }
     }
     SecretCommand::Set {
-      environment,
+      environment: _,
       key,
       stdin,
       file,
@@ -207,7 +243,7 @@ pub(crate) async fn execute(
       }
     }
     SecretCommand::Get {
-      environment,
+      environment: _,
       key,
       reveal,
       output: output_path,
@@ -251,7 +287,7 @@ pub(crate) async fn execute(
       }
     }
     SecretCommand::Get {
-      environment,
+      environment: _,
       key,
       reveal,
       output: output_path,
@@ -299,7 +335,7 @@ pub(crate) async fn execute(
       }
     }
     SecretCommand::History {
-      environment,
+      environment: _,
       key,
       limit,
       before,
@@ -355,9 +391,7 @@ pub(crate) async fn execute(
       }
     }
     SecretCommand::Rollback {
-      environment,
-      key,
-      version,
+      target: RollbackTarget { key, version, .. },
       yes,
     } => {
       if yes && version.is_none() {
@@ -475,7 +509,7 @@ pub(crate) async fn execute(
       }
     }
     SecretCommand::Delete {
-      environment,
+      environment: _,
       key,
       yes,
     } => {

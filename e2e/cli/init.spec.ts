@@ -1,3 +1,6 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { printVar, tempDir } from "../harness/helpers.ts";
 import { about, expect, step, test, useServer } from "../harness/index.ts";
 import { injected, writeTemp } from "./support.ts";
 
@@ -61,6 +64,57 @@ test(
       expect(human).toContain(`Initialized ${other}/prod.`);
       expect(human).toMatch(/Secrets:\s+1/);
     });
+  },
+);
+
+test(
+  "init links the folder it runs in, and commands there use that environment",
+  {
+    tag: "@init",
+    annotation: about(
+      "`init` writes dopbase.json with the server, project and environment into the folder it runs in. `secret list` and `run` there need no environment, and `run` names the file it came from.",
+    ),
+  },
+  async () => {
+    const project = app.uniq("shop");
+    const apiKey = app.value();
+    const repo = await tempDir(app, "repo");
+    const file = await writeTemp(app, ".env", `API_KEY=${apiKey}\n`);
+    await step(
+      `dopbase init ${project}/dev --from .env, in the repo`,
+      async () =>
+        app.cli(["init", `${project}/dev`, "--from", file], { cwd: repo }).ok(),
+    );
+    await step(
+      "dopbase.json names the server, project and environment",
+      async () => {
+        const linked = JSON.parse(
+          await readFile(join(repo, "dopbase.json"), "utf8"),
+        );
+        expect(linked).toMatchObject({
+          server: app.server.url,
+          project,
+          environment: "dev",
+        });
+      },
+    );
+    await step("secret list there needs no environment", async () => {
+      const keys = await app
+        .cli(["--json", "secret", "list"], { cwd: repo })
+        .json<any[]>();
+      expect(keys.map((s) => s.key)).toEqual(["API_KEY"]);
+    });
+    await step(
+      "run there injects the value and names dopbase.json",
+      async () => {
+        const result = await app
+          .cli(["run", "--", ...printVar("API_KEY")], { cwd: repo })
+          .ok();
+        expect(result.stdout).toBe(apiKey);
+        expect(result.stderr).toContain(`${project}/dev`);
+        expect(result.stderr).toMatch(/from \S*dopbase\.json/);
+      },
+    );
   },
 );
 

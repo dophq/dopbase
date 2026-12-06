@@ -72,7 +72,7 @@ test(
       "stderr names the environment, 2 keys and source=live",
       async () => {
         expect(result.stderr).toContain(
-          `Dopbase: ${env.ref} (${env.id}), 2 key(s), source=live`,
+          `Dopbase: ${env.ref} (${env.id}) on ${app.url}, from argument, 2 key(s), source=live`,
         );
       },
     );
@@ -151,7 +151,7 @@ test(
       "stderr names the shell and never the string or a value",
       async () => {
         expect(chained.stderr).toContain(
-          `Dopbase: ${env.ref} (${env.id}), 2 key(s), source=live, shell=sh`,
+          `Dopbase: ${env.ref} (${env.id}) on ${app.url}, from argument, 2 key(s), source=live, shell=sh`,
         );
         expect(chained.stderr).not.toContain("printf");
         expect(chained.stderr).not.toContain(apiKey);
@@ -219,7 +219,9 @@ test(
       "A runner token runs it too, and its banner leaves out the environment",
       async () => {
         expect(ci.stdout).toBe(apiKey);
-        expect(ci.stderr).toContain("Dopbase: 2 key(s), source=live, shell=sh");
+        expect(ci.stderr).toContain(
+          `Dopbase: 2 key(s) on ${app.url}, source=live, shell=sh`,
+        );
         expect(ci.stderr).not.toContain(env.id);
       },
     );
@@ -524,7 +526,9 @@ test(
       "The child gets the value; stderr doesn't name the environment",
       async () => {
         expect(result.stdout).toBe(value);
-        expect(result.stderr).toContain("Dopbase: 1 key(s), source=live");
+        expect(result.stderr).toContain(
+          `Dopbase: 1 key(s) on ${app.url}, source=live`,
+        );
         expect(result.stderr).not.toContain(env.ref);
       },
     );

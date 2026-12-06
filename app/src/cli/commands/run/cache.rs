@@ -101,11 +101,17 @@ async fn load_aliased(
         entries: runtime.entries,
         files: runtime.files,
       };
-      let cache_warning = store::save(server, api.credential_token()?, reference, &cached)
-        .err()
-        .map(|error| {
-          format!("live secrets were loaded, but the encrypted cache was not updated: {error:#}")
-        });
+      let cache_warning = store::save(
+        server,
+        api.credential_token()?,
+        api.cache_slot(),
+        reference,
+        &cached,
+      )
+      .err()
+      .map(|error| {
+        format!("live secrets were loaded, but the encrypted cache was not updated: {error:#}")
+      });
       Ok(RuntimeLoad {
         project: cached.project,
         environment: cached.environment,
@@ -187,7 +193,7 @@ pub async fn load_runner(
     (Err(error), Some(expected))
       if client::coded_message(&error, TOKEN_SCOPE_INVALID).is_some() =>
     {
-      bail!(scope_refused(expected))
+      Err(ScopeRefused(expected.to_owned()).into())
     }
     (loaded, _) => loaded,
   }
@@ -214,11 +220,17 @@ async fn load_runner_live(
         entries: runtime.entries,
         files: runtime.files,
       };
-      let cache_warning = store::save(server, api.credential_token()?, RUNNER_ALIAS, &cached)
-        .err()
-        .map(|error| {
-          format!("live secrets were loaded, but the encrypted cache was not updated: {error:#}")
-        });
+      let cache_warning = store::save(
+        server,
+        api.credential_token()?,
+        api.cache_slot(),
+        RUNNER_ALIAS,
+        &cached,
+      )
+      .err()
+      .map(|error| {
+        format!("live secrets were loaded, but the encrypted cache was not updated: {error:#}")
+      });
       Ok(RuntimeLoad {
         project: cached.project,
         environment: cached.environment,
@@ -280,19 +292,32 @@ fn ensure_runner_environment(
 ) -> Result<()> {
   match expected {
     Some(expected) if !aliases.iter().any(|alias| alias == expected) => {
-      bail!(scope_refused(expected))
+      Err(ScopeRefused(expected.to_owned()).into())
     }
     _ => Ok(()),
   }
 }
 
-/// The refusal names only what the caller asked for, never the token's own
+/// A runner token asked for an environment it can't read. The refusal
+/// names only what the caller asked for, never the token's own
 /// environment, since it is printed wherever the run's output goes.
-fn scope_refused(expected: &str) -> String {
-  format!(
-    "The runner token cannot access {expected}. Drop the environment reference to run the token's own environment, or use a token made for {expected}."
-  )
+#[derive(Debug)]
+pub(crate) struct ScopeRefused(pub String);
+
+impl std::fmt::Display for ScopeRefused {
+  fn fmt(
+    &self,
+    formatter: &mut std::fmt::Formatter<'_>,
+  ) -> std::fmt::Result {
+    let expected = &self.0;
+    write!(
+      formatter,
+      "The runner token cannot access {expected}. Drop the environment reference to run the token's own environment, or use a token made for {expected}."
+    )
+  }
 }
+
+impl std::error::Error for ScopeRefused {}
 
 fn load_runner_after_failure(
   server: &ResolvedServer,
@@ -302,9 +327,9 @@ fn load_runner_after_failure(
 ) -> Result<RuntimeLoad> {
   let token = api.credential_token()?;
   // An entry an older CLI saved has no runner alias, only the reference.
-  let cached = store::load(server, token, RUNNER_ALIAS)
+  let cached = store::load(server, token, api.cache_slot(), RUNNER_ALIAS)
     .or_else(|error| match expected {
-      Some(reference) => store::load(server, token, reference),
+      Some(reference) => store::load(server, token, api.cache_slot(), reference),
       None => Err(error),
     })
     .with_context(|| {
@@ -351,7 +376,7 @@ fn load_after_failure(
   reference: &str,
   reason: String,
 ) -> Result<RuntimeLoad> {
-  let cached = store::load(server, api.credential_token()?, reference).with_context(|| {
+  let cached = store::load(server, api.credential_token()?, api.cache_slot(), reference).with_context(|| {
     format!(
       "{reason}. \nEnvironment variables were not injected, and the child was not started because no usable encrypted cache is available for {reference}"
     )

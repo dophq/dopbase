@@ -14,6 +14,7 @@ fn server(directory: &TempDir) -> ResolvedServer {
       environment: Some("env_default".into()),
       ..ClientConfig::default()
     },
+    project_file: None,
   }
 }
 
@@ -43,6 +44,7 @@ fn status_includes_cached_admin_email_and_default_environment() {
     token: Some("dbc_secret-token".into()),
     source: CredentialSource::EncryptedSession,
     email: Some("admin@dopbase.com".into()),
+    ..Default::default()
   };
 
   let value = status_document(&server, &credential, true, Some("Member"));
@@ -65,6 +67,7 @@ fn status_identifies_an_encrypted_runner_token() {
     token: Some(token.into()),
     source: CredentialSource::EncryptedSession,
     email: None,
+    ..Default::default()
   };
 
   let value = status_document(&server, &credential, true, None);
@@ -90,6 +93,7 @@ fn status_identifies_environment_token_types_without_exposing_tokens() {
       token: Some(token.into()),
       source: CredentialSource::Environment,
       email: None,
+      ..Default::default()
     };
 
     let value = status_document(&server, &credential, true, None);
@@ -108,6 +112,7 @@ fn status_reports_no_identity_without_credentials() {
     token: None,
     source: CredentialSource::None,
     email: None,
+    ..Default::default()
   };
 
   let value = status_document(&server, &credential, false, None);
@@ -209,7 +214,7 @@ async fn client_connection_switch_preserves_state_until_confirmed() {
   );
   let config_path = fixture.client_dir.join("dopbase.toml");
   let before = std::fs::read(&config_path).unwrap();
-  let session_before = std::fs::read(fixture.client_dir.join("session")).unwrap();
+  let session_before = std::fs::read(fixture.login_file()).unwrap();
   let mut overridden = command(&fixture.client_dir);
   overridden
     .env("DOPBASE_SERVER", &fixture.url)
@@ -221,10 +226,7 @@ async fn client_connection_switch_preserves_state_until_confirmed() {
   terminal.reply("Continue?", "n\r");
   assert_eq!(terminal.finish().code(), Some(130));
   assert_eq!(std::fs::read(&config_path).unwrap(), before);
-  assert_eq!(
-    std::fs::read(fixture.client_dir.join("session")).unwrap(),
-    session_before
-  );
+  assert_eq!(std::fs::read(fixture.login_file()).unwrap(), session_before);
   let mut accepted = command(&fixture.client_dir);
   accepted.args(["client", "connect", &destination.url]);
   let mut terminal = Terminal::new(accepted);
@@ -233,8 +235,8 @@ async fn client_connection_switch_preserves_state_until_confirmed() {
   let config = app::cli::local_config::read(&config_path).unwrap();
   assert_eq!(config.server.as_deref(), Some(destination.url.as_str()));
   assert!(config.environment.is_none());
-  assert!(!fixture.client_dir.join("session").exists());
-  assert!(!fixture.client_dir.join("session-key").exists());
+  // Logins are kept per server, so switching away doesn't remove this one.
+  assert_eq!(std::fs::read(fixture.login_file()).unwrap(), session_before);
 }
 
 /// Holds the instance lock for the client's data directory, the way a
@@ -307,7 +309,7 @@ async fn client_connect_local_works_while_the_local_instance_is_offline() {
   // `local` follows the instance's public URL, so a non-default one is saved.
   let config = app::cli::local_config::read(&config_path).unwrap();
   assert_eq!(config.server.as_deref(), Some(local_url.as_str()));
-  assert!(!fixture.client_dir.join("session").exists());
+  assert!(fixture.login_file().exists());
 }
 
 #[cfg(unix)]
@@ -450,7 +452,7 @@ async fn client_connect_local_stays_put_when_the_default_already_reaches_it() {
   let fixture = Fixture::new().await;
   let config_path = fixture.client_dir.join("dopbase.toml");
   let _ = std::fs::remove_file(&config_path);
-  let session = fixture.client_dir.join("session");
+  let session = fixture.login_file();
   assert!(session.exists());
 
   let mut connect = command(&fixture.client_dir);
@@ -488,6 +490,7 @@ async fn human_status(
     source: ServerSource::Argument,
     config_path: directory.path().join("dopbase.toml"),
     config: ClientConfig::default(),
+    project_file: None,
   };
   if let Some(token) = token {
     app::cli::session::save(&resolved, token, None).unwrap();
@@ -605,6 +608,14 @@ async fn human_status_names_the_default_environment() {
   let result = fixture.run(&["client", "status"]).await;
   assert!(result.status.success(), "{result:?}");
   let stdout = String::from_utf8(result.stdout).unwrap();
-  assert_eq!(field(&stdout, "Environment:"), format!("{id} (default)"));
+  // The default is saved by name, so the line reads the way you'd type it.
+  assert_eq!(
+    field(&stdout, "Environment:"),
+    format!(
+      "fixture/local (from {})",
+      fixture.client_dir.join("dopbase.toml").display()
+    )
+  );
+  assert_eq!(field(&stdout, "Project:"), "fixture");
   fixture.stop().await;
 }

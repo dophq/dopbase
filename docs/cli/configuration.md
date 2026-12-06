@@ -1,13 +1,14 @@
 ---
 title: "CLI client configuration (dopbase.toml)"
-description: "How the Dopbase CLI stores machine-global connection state and resolves the effective server for client commands."
+description: "How the Dopbase CLI stores its global settings and logins, reads a project file, and picks the server, environment and credential for each command."
 ---
 
 # Client configuration
 
-Dopbase keeps client connection state and an optional run default in a
-machine-global configuration. It does not create configuration inside an
-application repository.
+Dopbase keeps your server, logins and an optional default environment in a
+global configuration in your home folder. A repository can also carry a
+[project file](#project-file), `dopbase.json` or `dopbase.toml`, that picks
+the server, project and environment for commands run inside it.
 
 ## Default local server
 
@@ -54,7 +55,8 @@ The v{{version}} schema contains only non-secret client state:
 ```toml
 version = 2
 server = "https://dopbase.example.com"
-environment = "env_482731"
+project = "payment-service"
+environment = "development"
 ```
 
 `server` is omitted when the implicit local server is active. Dopbase
@@ -62,9 +64,93 @@ writes configuration atomically and restricts file permissions to the current
 user where the platform supports them. Unknown keys are refused with the
 key's name, so an old `server_url` line is never ignored silently.
 
-The optional `environment` belongs to `server`, or to the local server when
-`server` is unset. It is ignored while another server is active. The file
+The optional `project` and `environment` belong to `server`, or to the local
+server when `server` is unset, and are ignored while another server is
+active. `dopbase env default` saves both by name. With `project` set, a bare
+environment name such as `staging` means `payment-service/staging`. The file
 never stores secret values or authentication tokens.
+
+## Project file
+
+A project file links a repository to a server, a project and an environment.
+Commit it, and everyone who clones the repository works against the same
+targets without running `client connect` or `env default`. It never holds a
+token.
+
+```json
+{
+  "$schema": "https://docs.dopbase.com/schema/dopbase.json",
+  "server": "https://dopbase.example.com",
+  "project": "payment-service",
+  "environment": "development",
+  "branches": {
+    "main": "production",
+    "staging": "staging"
+  }
+}
+```
+
+The same keys work in a `dopbase.toml`:
+
+```toml
+server = "https://dopbase.example.com"
+project = "payment-service"
+environment = "development"
+
+[branches]
+main = "production"
+staging = "staging"
+```
+
+| Key           | What it does                                                                                 |
+| ------------- | -------------------------------------------------------------------------------------------- |
+| `server`      | The server for commands in this folder. `--server` and `DOPBASE_SERVER` still win            |
+| `project`     | The project a bare environment name belongs to, so `staging` means `payment-service/staging` |
+| `environment` | The environment commands use when you don't pass one                                         |
+| `branches`    | Git branch to environment. A match wins over `environment`                                   |
+| `$schema`     | Lets editors check and complete the file. Dopbase ignores it                                 |
+
+Every key is optional. An unknown key is refused with its name, so a typo
+such as `enviroment` fails instead of being ignored.
+
+Dopbase looks for the file in the folder you run a command in, then in each
+parent folder, and uses the first one it finds. When one folder has both,
+`dopbase.toml` wins and Dopbase warns that it ignored `dopbase.json`. The
+global `~/.dopbase/dopbase.toml` is never read as a project file.
+
+`dopbase init` writes a `dopbase.json` into the folder it runs in after the
+import succeeds. If a project file is already there, it asks before
+replacing it. Without a terminal it leaves the file alone and prints what to
+put in it.
+
+### Branches
+
+A branch matches on its full name first, then on the part after its last
+`/`, so `release/staging` uses the `staging` entry. Dopbase reads the branch
+from `.git/HEAD`, so git doesn't have to be installed. Worktrees and
+submodules work. A detached HEAD matches nothing and falls through to
+`environment`.
+
+### Confirm a project's server
+
+A cloned repository can name any server, and a token sent to the wrong one
+is a leaked token. So the first time a project file points at a server this
+computer hasn't used, Dopbase asks before it sends any credential:
+
+```text
+/home/alex/src/payments/dopbase.json names the server https://dopbase.example.com, which this computer hasn't used. Send your credentials to it?
+```
+
+A yes adds the server to `trusted-servers` beside `dopbase.toml`, and Dopbase
+doesn't ask again. A server you already have a login or a folder token for
+counts as confirmed. Without a terminal the command stops and tells you to
+confirm it in a terminal or set `DOPBASE_SERVER`. A server from `--server`,
+`DOPBASE_SERVER` or the global file is your own choice, so Dopbase never asks
+about it.
+
+`dopbase env default` refuses to run where a project file picks the server,
+because the default it saves in the global file wouldn't apply there. Set
+`environment` in the project file instead.
 
 ## Select a server
 
@@ -113,12 +199,38 @@ environment variable would override the newly saved server.
 
 ## Credentials
 
-`dopbase login` stores a human session token in an encrypted extensionless
-`session` file beside `dopbase.toml`, scoped to the normalized server URL.
-`dopbase login --token` reads an existing runner token from a masked prompt or
-standard input and stores it in the same file. Its
-random 32-byte key is stored separately in `session-key`. The token is never
-written to `dopbase.toml` or a Dopbase server's SQLite database.
+`dopbase login` saves a login for the active server in an encrypted file
+under `logins/` beside `dopbase.toml`, one file per server.
+`dopbase login --token` reads an existing runner or personal token from a
+masked prompt or standard input and saves it the same way. The random
+32-byte key is stored separately in `session-key`. The token is never written
+to `dopbase.toml`, a project file or a Dopbase server's SQLite database.
+
+Before logins were saved per server, Dopbase kept one login in a `session`
+file. The first command that needs it moves it into `logins/`.
+
+### Tokens for one folder
+
+Inside a folder with a project file, `login` asks whether to save the login
+for your account, used in every folder that talks to that server, or for
+this folder only. Without a terminal it saves it for the folder, the
+narrower choice. A folder token is stored under `folders/` and is used only
+in that folder and the folders below it.
+
+A runner token saved for a folder locks it to the token's environment, which
+is handy for a checkout that should only ever see `development`. When a
+folder token is refused, Dopbase falls back to your login for that server:
+
+- A rejected or expired token (401) switches to your login for the rest of
+  the command, with a warning.
+- A token that isn't allowed to make a change (403) switches for that change.
+  A read it isn't allowed to make stays refused, so you never read through
+  another identity without asking for it.
+- A command that needs a person, such as `token create`, uses your login
+  when the folder holds a runner token.
+
+`dopbase logout` in such a folder removes the folder token first. Run it
+again to log out of the server itself.
 
 The encrypted payload also caches the normalized administrator email so
 `dopbase client status` can identify the login without contacting the server. Older
@@ -127,10 +239,9 @@ sessions remain valid but show an unknown email until the next login.
 Remote server URLs must use HTTPS. HTTP is limited to `localhost` and loopback
 IP addresses, and the client does not follow redirects.
 
-Only one saved connection is active in v{{version}}. Logging in again, with a human
-account or runner token, replaces the saved credential. `dopbase logout`
-ends a saved login on the server, removes the active credential, and leaves
-the selected server unchanged. Both `login` and `logout` stop while
+Each server keeps one login. Logging in again to the same server, with a
+human account or a token, replaces it. `dopbase logout` ends a saved login on
+the server, removes it, and leaves the selected server unchanged. Both `login` and `logout` stop while
 `DOPBASE_TOKEN` is set, because the variable takes priority over anything
 saved here.
 
@@ -159,11 +270,15 @@ outages. Offline use can therefore inject values that were changed or revoked
 on the unavailable server. `run` always reports cached use, its UTC fetch time,
 and its age.
 
+Each server keeps a cache per credential: one for your login, one for each
+folder token, and one for `DOPBASE_TOKEN`. A run in a folder with its own
+token never reads or replaces the cache your login wrote.
+
 Use `dopbase cache list` to inspect the active server's cache without showing
 secret names or values. The command reports the server URL, project,
 environment, immutable environment ID, fetch time, age, and known aliases.
-It reads only the cache file derived from the active server URL and needs the
-same saved session or `DOPBASE_TOKEN` that created the cache.
+It reads only the cache for the active server and credential, and needs the
+same login, folder token or `DOPBASE_TOKEN` that created it.
 
 `dopbase cache clean` removes entries older than 14 days by default. Pass
 `--older-than <AGE>` to choose another age, using `s`, `m`, `h`, or `d`, or
@@ -188,7 +303,8 @@ Server source:   config
 Authentication:  dopbase login (saved session)
 Role:            Member
 Email:           alex@dopbase.com
-Environment:     env_482731 (default)
+Project:         payment-service
+Environment:     payment-service/development (from /home/alex/.dopbase/dopbase.toml)
 ```
 
 It never displays a token or secret value. `dopbase --json client status` returns the
@@ -197,15 +313,19 @@ same safe fields for diagnostics and automation:
 ```json
 {
   "config_file": "/home/alex/.dopbase/dopbase.toml",
+  "project_file": null,
   "server": "http://localhost:8840",
-  "server_status": "offline",
-  "status_source": "cache",
   "server_source": "default",
+  "global_server": null,
   "authentication": "none",
   "identity": "none",
   "role": null,
   "email": null,
-  "environment": null
+  "project": null,
+  "environment": null,
+  "environment_source": null,
+  "server_status": "offline",
+  "status_source": "cache"
 }
 ```
 
@@ -214,13 +334,21 @@ succeeds. It is `offline` with a `cache` source when Dopbase cannot be reached;
 the remaining fields still come from safe local configuration and session
 metadata. The health probe times out after three seconds.
 
-The stable server-source values are `argument`, `environment`, `config`, and
-`default`.
+`environment_source` says where the environment came from: `DOPBASE_ENV`,
+`branch <name>`, or the path of the file that set it. Inside a folder with a
+project file, the output also shows that file, and `global_server` names the
+server the global file saves when the project file or a variable overrides
+it. While a project's server isn't confirmed yet, the text output adds a
+`Trusted: no` line.
+
+The stable server-source values are `argument`, `environment`, `project`,
+`config`, and `default`.
 
 Authentication says how the CLI signed in: `dopbase login` (a saved session), a
-runner, personal, or AI agent token saved with `dopbase login --token`, or a
-token in `DOPBASE_TOKEN`. In JSON, `authentication` is `environment`,
-`encrypted_session`, or `none`, and `identity` is the kind of credential:
+runner, personal, or AI agent token saved with `dopbase login --token`, any of
+those saved for this folder only, or a token in `DOPBASE_TOKEN`. In JSON,
+`authentication` is `environment`, `folder_token`, `encrypted_session`, or
+`none`, and `identity` is the kind of credential:
 `admin` (a saved login session), `human`, `runner`, `personal_token`,
 `ai_agent` (an agent token from before personal tokens), `unknown`, or `none`.
 Dopbase reads the kind from the token prefix, so it does not confirm that the
@@ -239,8 +367,9 @@ The effective server is resolved in this order:
 
 1. Global `--server <SERVER>` argument
 2. `DOPBASE_SERVER`
-3. `server` in the global config
-4. `http://localhost:8840`
+3. `server` in the nearest project file
+4. `server` in the global config
+5. `http://localhost:8840`
 
 `DOPBASE_URL` is the old name of `DOPBASE_SERVER`. While it is set, every
 client command stops and tells you to use `DOPBASE_SERVER` instead.
@@ -248,17 +377,26 @@ client command stops and tells you to use `DOPBASE_SERVER` instead.
 Authentication is resolved in this order:
 
 1. `DOPBASE_TOKEN`
-2. The encrypted credential matching the normalized active server
+2. A token saved for the project file's folder
+3. Your login for the active server
 
 An empty or invalid `DOPBASE_TOKEN` stops the command instead of falling back.
+A folder token falls back to your login as described in
+[Tokens for one folder](#tokens-for-one-folder).
 Runner exports use the same precedence and require a live server response;
 they never use the encrypted run cache.
 
-The environment used by `dopbase run` is resolved in this order:
+The environment used by `dopbase run`, and by any command whose
+`ENVIRONMENT_REF` you leave out, is resolved in this order:
 
 1. Positional environment reference
 2. A non-empty `DOPBASE_ENV`
-3. The saved default, when the effective server is the saved server
+3. The project file's `branches` entry for the checked-out branch
+4. The project file's `environment`
+5. The global default, when the effective server is the saved server
+
+A bare name from any of these gets the project in front: the project file's
+`project`, or the global one while its server is active.
 
 A runner token skips this order. It always runs its own environment, ignores the
 saved default, and treats a positional reference or `DOPBASE_ENV` as a check: one
@@ -268,6 +406,13 @@ Set or clear the default with `dopbase env default <ENVIRONMENT_REF>` and
 `dopbase env default --clear`. The default belongs to the saved server, so a
 server override never reuses it. When `env default` runs against a server
 from `--server` or `DOPBASE_SERVER`, it saves that server too and says so.
+
+`dopbase run` names where its environment came from, so a value picked by a
+branch or a file is never a surprise:
+
+```text
+Dopbase: payment-service/development (env_482731) on https://dopbase.example.com, from /home/alex/src/payments/dopbase.json, 12 key(s), source=live
+```
 
 A stored credential is used only when its server matches the effective server.
 Dopbase never sends a saved token to a server selected by an unrelated
@@ -283,8 +428,8 @@ Each Dopbase server instance has its own address and server-owned SQLite
 database. For example, two local instances might listen on ports `8840` and
 `8377`.
 
-Only one server can be globally active. v{{version}} does not retain named profiles
-or token history for previously selected servers:
+Only one server can be globally active, though Dopbase keeps your login for
+each server you use. A project file can point a repository at another one:
 
 ```bash
 dopbase client connect http://localhost:8377

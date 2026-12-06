@@ -5,9 +5,9 @@ description: "Target a Dopbase project and environment explicitly or save a serv
 
 # Target projects and environments
 
-Dopbase uses explicit environment targeting for management commands. It does
-not place configuration in an application repository. For `dopbase run`, it
-can remember one server-scoped default environment in the user configuration.
+You can name the environment on every command, link a repository to one
+with a project file, or save a default for your account. The first one that
+applies wins, in that order.
 
 New environment IDs use six random digits, such as `env_482731`. Existing IDs
 continue to work.
@@ -29,16 +29,45 @@ dopbase import storefront/staging .env.staging
 dopbase run env_482731 -- ./storefront
 ```
 
-For repeated interactive runs, save the immutable environment ID as the
-default:
+## Link a repository
+
+Put a `dopbase.json` at the root of the repository and commit it:
+
+```json
+{
+  "$schema": "https://docs.dopbase.com/schema/dopbase.json",
+  "server": "https://dopbase.example.com",
+  "project": "storefront",
+  "environment": "development",
+  "branches": { "main": "production" }
+}
+```
+
+Inside the repository, commands that take an `ENVIRONMENT_REF` can leave it
+out, and a bare name means an environment of `storefront`:
+
+```bash
+dopbase run -- ./storefront           # development, or production on main
+dopbase secret list                   # the same environment
+dopbase secret get staging API_KEY    # storefront/staging
+```
+
+`dopbase init` writes this file for you. See
+[Project file](./configuration#project-file) for every key, branch matching,
+and the one-time question Dopbase asks before it sends credentials to a
+server a project file names.
+
+## Save a default
+
+Outside a linked repository, save a default for your account:
 
 ```bash
 dopbase env default storefront/development
 dopbase run -- ./storefront
 ```
 
-The positional reference and `DOPBASE_ENV` still take precedence. Clear the
-saved value with `dopbase env default --clear`.
+The positional reference, `DOPBASE_ENV` and a project file still take
+precedence. Clear the saved value with `dopbase env default --clear`.
 
 ## Why the environment is enough
 
@@ -69,8 +98,9 @@ dopbase init
 
 `init` validates the file and atomically creates the project, environment, and
 individual secrets. The interactive command asks for `storefront/development`
-and offers to delete `.env` after the import. It does not write a Dopbase
-configuration file into the repository.
+and offers to delete `.env` after the import. It then writes a `dopbase.json`
+that links the folder to the new environment. Commit it so the rest of the
+team gets the same link.
 
 Clone the first environment when another environment should start with the
 same secrets:

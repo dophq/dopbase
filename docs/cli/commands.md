@@ -123,8 +123,9 @@ The server resolution order is:
 
 1. A global `--server <SERVER>` argument
 2. `DOPBASE_SERVER`
-3. The endpoint saved by `dopbase client connect`
-4. `http://localhost:8840`
+3. `server` in the nearest [project file](./configuration#project-file)
+4. The endpoint saved by `dopbase client connect`
+5. `http://localhost:8840`
 
 `dopbase login` asks for an email and password, or, when the server has single
 sign-on on, prints a link and a code to approve in the Admin UI. `--browser`
@@ -134,9 +135,17 @@ prompt. See [browser login](/reference/identity#browser-login).
 
 Machine runners can save an encrypted credential with `dopbase login --token`.
 CI systems and deployment platforms should inject `DOPBASE_TOKEN` from their
-secret store. Authentication uses `DOPBASE_TOKEN`, then the encrypted credential
-saved by `login`. A saved credential is used only when it matches the resolved
-server. An invalid environment credential never falls back to the saved one.
+secret store. Authentication uses `DOPBASE_TOKEN`, then a token saved for the
+project folder, then your login for the server. A saved credential is used
+only when it matches the resolved server. An invalid environment credential
+never falls back to a saved one.
+
+Inside a folder with a project file, `login` asks whether to save the login
+for your account or for this folder only, and saves it for the folder when
+there is no terminal to ask. `logout` there removes the folder's token first.
+Before either sends anything to a server that only the project file names,
+Dopbase asks you to confirm that server once. See
+[Tokens for one folder](./configuration#tokens-for-one-folder).
 
 `dopbase login` and `dopbase logout` stop with exit code 1 while
 `DOPBASE_TOKEN` is set. The token takes priority over a saved login, so a new
@@ -187,6 +196,12 @@ Project names are unique within one Dopbase server. Environment names are
 unique within their project. IDs belong to the Dopbase server that created
 them. An ID from one server cannot address a resource on another server.
 
+`run`, `secret`, `import`, `export`, `env edit` and `env show` can leave the
+reference out. They then use `DOPBASE_ENV`, the
+[project file](./configuration#project-file), or your saved default. Where a
+project is set, in the project file or with the saved default, a bare name
+such as `staging` means an environment of that project.
+
 ## Bootstrap a project
 
 `init` creates a project, its first environment, and its secrets in one
@@ -214,6 +229,12 @@ output. Both modes validate the complete file before changing server state.
 The project, environment, and secrets are created atomically, so a failed
 request cannot leave a partial project. Terminal output never includes secret
 values.
+
+After the import, `init` links the folder it ran in by writing a
+`dopbase.json` with the server, project and environment, and `--json` output
+names it in `projectFile`. When a project file is already there, `init` asks
+before replacing it, or without a terminal leaves it alone and prints what to
+put in it. See [Project file](./configuration#project-file).
 
 ## Project commands
 
@@ -371,6 +392,13 @@ deletion does not guarantee forensic erasure. Read the
 
 ## Secret commands
 
+Every secret command takes an `ENVIRONMENT_REF` first. Leave it out and the
+command uses `DOPBASE_ENV`, the project file, or your saved default, in the
+order [client configuration](./configuration#resolution-order) gives. A key
+that isn't a valid secret key name stops the command before it contacts the
+server, so `dopbase secret get payment-service/staging` says that KEY is
+missing instead of looking for a secret with that name.
+
 | Command                                                               | Purpose                                                   |
 | --------------------------------------------------------------------- | --------------------------------------------------------- |
 | `dopbase secret list <ENVIRONMENT_REF>`                               | List keys and safe metadata                               |
@@ -444,8 +472,11 @@ personal token that reads names only can read it the same way it reads
 `secret list`.
 
 `secret rollback` saves the value of an earlier version as a new version. It
-never edits history, so a rollback can be rolled back too. Leave out VERSION
-in a terminal to pick from the versions you can restore:
+never edits history, so a rollback can be rolled back too. With two values,
+the second decides what they are: a number is VERSION, anything else is KEY.
+So `secret rollback API_KEY 3` restores v3 in the default environment, and
+`secret rollback payment-service/production API_KEY` picks a version there.
+Leave out VERSION in a terminal to pick from the versions you can restore:
 
 ```bash
 dopbase secret rollback payment-service/production DATABASE_URL     # pick a version
@@ -852,13 +883,14 @@ dopbase run -- npm run dev
 ```
 
 For other credentials, an explicit positional environment takes precedence over
-`DOPBASE_ENV`, which takes precedence over the saved default. If none is available, `run` explains
-how to set the default. Use `dopbase env default --clear` to remove it. An empty
+`DOPBASE_ENV`, then the project file's branch entry and `environment`, then the
+saved default. If none is available, `run` explains how to set the default. Use `dopbase env default --clear` to remove it. An empty
 `DOPBASE_ENV` is an error and does not fall back.
 
 Before starting the child, Dopbase writes the resolved project, environment,
-immutable ID, injected key count, and whether values came from the live server or
-encrypted cache to standard error. With a runner token it writes only the key
+immutable ID, where the environment came from (the argument, `DOPBASE_ENV`, a
+branch or a file), injected key count, and whether values came from the live
+server or encrypted cache to standard error. With a runner token it writes only the key
 count and the source, because that output usually ends up in CI logs. With
 `--command` it also names the shell. It does not print values or the
 `--command` string.

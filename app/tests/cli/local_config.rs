@@ -1,6 +1,6 @@
 use app::cli::local_config::{
-  ClientConfig, DefaultEnvironment, ResolvedServer, ServerSource, clear_default_environment,
-  normalize, normalize_connect_target, read, save_default_environment,
+  ClientConfig, ResolvedServer, ServerSource, clear_default_environment, migrate_legacy, normalize,
+  normalize_connect_target, read, save_default_environment,
 };
 use tempfile::TempDir;
 
@@ -10,45 +10,52 @@ fn server(
 ) -> ResolvedServer {
   ResolvedServer {
     url: url.into(),
-    source: ServerSource::Argument,
-    config_path: directory.path().join("config.toml"),
+    source: ServerSource::Config,
+    config_path: directory.path().join("dopbase.toml"),
     config: ClientConfig {
-      version: 1,
-      server_url: Some(url.into()),
-      default_environment: None,
+      server: Some(url.into()),
+      ..ClientConfig::default()
     },
   }
 }
 
 #[test]
-fn default_environment_is_saved_as_an_id_scoped_to_the_server() {
+fn default_environment_is_saved_for_the_saved_server() {
   let directory = TempDir::new().unwrap();
   let server = server(&directory, "https://one.example.com");
 
-  save_default_environment(&server, "env_01TEST").unwrap();
+  assert!(!save_default_environment(&server, "env_01TEST").unwrap());
   let contents = std::fs::read_to_string(&server.config_path).unwrap();
   assert!(contents.starts_with("# Dopbase client configuration\n"));
   assert!(contents.contains("# Saved client settings\n"));
-  assert!(contents.contains("# [default_environment]\n"));
-  let config = read(&server.config_path).unwrap();
-
   assert_eq!(
-    config.default_environment,
-    Some(DefaultEnvironment {
-      server_url: server.url.clone(),
-      environment_id: "env_01TEST".into(),
-    })
+    read(&server.config_path).unwrap(),
+    ClientConfig {
+      server: Some("https://one.example.com".into()),
+      environment: Some("env_01TEST".into()),
+      ..ClientConfig::default()
+    }
   );
+}
+
+#[test]
+fn a_default_for_a_server_from_a_flag_saves_that_server_too() {
+  let directory = TempDir::new().unwrap();
+  let mut server = server(&directory, "https://one.example.com");
+  server.url = "https://two.example.com".into();
+  server.source = ServerSource::Argument;
+
+  assert!(save_default_environment(&server, "env_01TEST").unwrap());
+  let saved = read(&server.config_path).unwrap();
+  assert_eq!(saved.server.as_deref(), Some("https://two.example.com"));
+  assert_eq!(saved.environment.as_deref(), Some("env_01TEST"));
 }
 
 #[test]
 fn resolved_default_must_match_the_active_server() {
   let directory = TempDir::new().unwrap();
   let mut server = server(&directory, "https://one.example.com");
-  server.config.default_environment = Some(DefaultEnvironment {
-    server_url: server.url.clone(),
-    environment_id: "env_01TEST".into(),
-  });
+  server.config.environment = Some("env_01TEST".into());
   assert_eq!(server.default_environment(), Some("env_01TEST"));
 
   server.url = "https://two.example.com".into();
@@ -56,13 +63,24 @@ fn resolved_default_must_match_the_active_server() {
 }
 
 #[test]
+fn a_default_without_a_saved_server_belongs_to_the_localhost_default() {
+  let directory = TempDir::new().unwrap();
+  let mut server = server(&directory, "http://localhost:8840");
+  server.config = ClientConfig {
+    environment: Some("env_01TEST".into()),
+    ..ClientConfig::default()
+  };
+  assert_eq!(server.default_environment(), Some("env_01TEST"));
+
+  server.url = "https://one.example.com".into();
+  assert_eq!(server.default_environment(), None);
+}
+
+#[test]
 fn clearing_only_removes_the_active_servers_default() {
   let directory = TempDir::new().unwrap();
   let mut server = server(&directory, "https://one.example.com");
-  server.config.default_environment = Some(DefaultEnvironment {
-    server_url: server.url.clone(),
-    environment_id: "env_01TEST".into(),
-  });
+  server.config.environment = Some("env_01TEST".into());
   app::cli::local_config::write(&server.config_path, &server.config).unwrap();
 
   let other = ResolvedServer {
@@ -72,12 +90,7 @@ fn clearing_only_removes_the_active_servers_default() {
     config: server.config.clone(),
   };
   assert!(!clear_default_environment(&other).unwrap());
-  assert!(
-    read(&server.config_path)
-      .unwrap()
-      .default_environment
-      .is_some()
-  );
+  assert!(read(&server.config_path).unwrap().environment.is_some());
 
   assert!(clear_default_environment(&server).unwrap());
   let contents = std::fs::read_to_string(&server.config_path).unwrap();
@@ -86,19 +99,137 @@ fn clearing_only_removes_the_active_servers_default() {
     1
   );
   assert_eq!(contents.matches("# Saved client settings").count(), 1);
+  assert!(read(&server.config_path).unwrap().environment.is_none());
+}
+
+#[test]
+fn an_old_key_in_dopbase_toml_is_refused_by_name() {
+  let directory = TempDir::new().unwrap();
+  let path = directory.path().join("dopbase.toml");
+  std::fs::write(&path, "server_url = 'https://one.example.com'\n").unwrap();
+
+  let error = format!("{:#}", read(&path).unwrap_err());
+  assert!(error.contains("unknown field `server_url`"), "{error}");
+}
+
+/// Writes an old `config.toml` next to the `dopbase.toml` it migrates to.
+fn legacy(
+  directory: &TempDir,
+  contents: &str,
+) -> std::path::PathBuf {
+  std::fs::write(directory.path().join("config.toml"), contents).unwrap();
+  directory.path().join("dopbase.toml")
+}
+
+#[test]
+fn an_old_config_moves_to_dopbase_toml_with_its_default() {
+  let directory = TempDir::new().unwrap();
+  let path = legacy(
+    &directory,
+    "version = 1\nserver_url = 'https://one.example.com'\n\n[default_environment]\nserver_url = 'https://one.example.com'\nenvironment_id = 'env_01TEST'\n",
+  );
+
+  let migration = migrate_legacy(&path).unwrap().unwrap();
+  assert_eq!(
+    read(&path).unwrap(),
+    ClientConfig {
+      server: Some("https://one.example.com".into()),
+      environment: Some("env_01TEST".into()),
+      ..ClientConfig::default()
+    }
+  );
+  assert!(!directory.path().join("config.toml").exists());
+  assert!(!migration.to_string().contains("Dropped"), "{migration}");
+}
+
+#[test]
+fn an_old_default_for_the_localhost_default_moves_without_a_server() {
+  let directory = TempDir::new().unwrap();
+  let path = legacy(
+    &directory,
+    "version = 1\n[default_environment]\nserver_url = 'http://localhost:8840/'\nenvironment_id = 'env_01TEST'\n",
+  );
+
+  migrate_legacy(&path).unwrap().unwrap();
+  let config = read(&path).unwrap();
+  assert_eq!(config.server, None);
+  assert_eq!(config.environment.as_deref(), Some("env_01TEST"));
+}
+
+#[test]
+fn an_old_default_for_another_server_is_dropped_and_named() {
+  let directory = TempDir::new().unwrap();
+  let path = legacy(
+    &directory,
+    "version = 1\nserver_url = 'https://one.example.com'\n[default_environment]\nserver_url = 'https://two.example.com'\nenvironment_id = 'env_02TEST'\n",
+  );
+
+  let migration = migrate_legacy(&path).unwrap().unwrap();
+  assert_eq!(read(&path).unwrap().environment, None);
+  let notice = migration.to_string();
   assert!(
-    read(&server.config_path)
-      .unwrap()
-      .default_environment
-      .is_none()
+    notice.contains("Dropped default environment env_02TEST saved for https://two.example.com"),
+    "{notice}"
   );
 }
 
 #[test]
-fn old_configuration_without_a_default_still_loads() {
-  let config: ClientConfig =
-    toml::from_str("version = 1\nserver_url = 'http://localhost:8840'\n").unwrap();
-  assert!(config.default_environment.is_none());
+fn an_old_config_with_only_examples_is_replaced_by_the_new_reference() {
+  let directory = TempDir::new().unwrap();
+  let path = legacy(
+    &directory,
+    "# Dopbase client configuration\n# server_url = 'x'\n",
+  );
+
+  migrate_legacy(&path).unwrap().unwrap();
+  let text = std::fs::read_to_string(&path).unwrap();
+  assert!(toml::from_str::<toml::Table>(&text).unwrap().is_empty());
+  assert!(text.contains("# server = "), "{text}");
+  assert!(!directory.path().join("config.toml").exists());
+}
+
+#[test]
+fn migration_stops_when_both_files_hold_settings() {
+  let directory = TempDir::new().unwrap();
+  let path = legacy(
+    &directory,
+    "version = 1\nserver_url = 'https://one.example.com'\n",
+  );
+  std::fs::write(&path, "server = 'https://two.example.com'\n").unwrap();
+
+  let error = migrate_legacy(&path).unwrap_err().to_string();
+  assert!(error.starts_with("Both "), "{error}");
+  assert_eq!(
+    read(&path).unwrap().server.as_deref(),
+    Some("https://two.example.com")
+  );
+  assert!(directory.path().join("config.toml").exists());
+}
+
+#[test]
+fn an_old_config_with_only_examples_is_deleted_beside_saved_settings() {
+  let directory = TempDir::new().unwrap();
+  let path = legacy(
+    &directory,
+    "# Dopbase client configuration\n# server_url = 'x'\n",
+  );
+  std::fs::write(&path, "server = 'https://two.example.com'\n").unwrap();
+
+  migrate_legacy(&path).unwrap().unwrap();
+  assert_eq!(
+    std::fs::read_to_string(&path).unwrap(),
+    "server = 'https://two.example.com'\n"
+  );
+  assert!(!directory.path().join("config.toml").exists());
+}
+
+#[test]
+fn nothing_moves_without_an_old_config() {
+  let directory = TempDir::new().unwrap();
+  let path = directory.path().join("dopbase.toml");
+
+  assert!(migrate_legacy(&path).unwrap().is_none());
+  assert!(!path.exists());
 }
 
 #[test]
@@ -224,16 +355,8 @@ fn unsupported_schemes_and_url_metadata_are_rejected() {
 #[test]
 fn commented_client_examples_parse_without_selecting_an_example_environment() {
   let directory = TempDir::new().unwrap();
-  let path = directory.path().join("config.toml");
-  app::cli::local_config::write(
-    &path,
-    &ClientConfig {
-      version: 1,
-      server_url: None,
-      default_environment: None,
-    },
-  )
-  .unwrap();
+  let path = directory.path().join("dopbase.toml");
+  app::cli::local_config::write(&path, &ClientConfig::default()).unwrap();
   let text = std::fs::read_to_string(&path).unwrap();
   let examples = text.split("# Saved client settings").next().unwrap();
   assert!(toml::from_str::<toml::Table>(examples).unwrap().is_empty());
@@ -242,17 +365,19 @@ fn commented_client_examples_parse_without_selecting_an_example_environment() {
     .filter_map(|line| line.strip_prefix("# "))
     .filter(|line| {
       line.starts_with("version = ")
-        || line.starts_with("server_url = ")
-        || line.starts_with("environment_id = ")
-        || *line == "[default_environment]"
+        || line.starts_with("server = ")
+        || line.starts_with("environment = ")
     })
     .collect::<Vec<_>>()
     .join("\n");
   let example: ClientConfig = toml::from_str(&uncommented).unwrap();
-  assert_eq!(example.version, 1);
-  assert_eq!(example.server_url.as_deref(), Some("http://localhost:8840"));
-  let default = example.default_environment.unwrap();
-  assert_eq!(default.server_url, "http://localhost:8840");
-  assert_eq!(default.environment_id, "env_482731");
-  assert!(read(&path).unwrap().default_environment.is_none());
+  assert_eq!(
+    example,
+    ClientConfig {
+      server: Some("http://localhost:8840".into()),
+      environment: Some("env_482731".into()),
+      ..ClientConfig::default()
+    }
+  );
+  assert!(read(&path).unwrap().environment.is_none());
 }

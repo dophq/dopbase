@@ -72,7 +72,7 @@ fn save_session(
   let server = ResolvedServer {
     url: url.into(),
     source: ServerSource::Argument,
-    config_path: directory.path().join("config.toml"),
+    config_path: directory.path().join("dopbase.toml"),
     config: ClientConfig::default(),
   };
   session::save(&server, TOKEN, Some("admin@dopbase.com")).unwrap();
@@ -665,8 +665,11 @@ async fn environment_commands_resolve_references_and_save_the_default() {
   );
   let default = fixture.json(&["env", "default", "fixture/local"]).await;
   assert_eq!(default["environment"]["id"], id);
-  let config = app::cli::local_config::read(&fixture.client_dir.join("config.toml")).unwrap();
-  assert_eq!(config.default_environment.unwrap().environment_id, id);
+  // The fixture passes --server, so the default saves that server too.
+  assert_eq!(default["server_saved"], true);
+  let config = app::cli::local_config::read(&fixture.client_dir.join("dopbase.toml")).unwrap();
+  assert_eq!(config.environment.as_deref(), Some(id.as_str()));
+  assert_eq!(config.server.as_deref(), Some(fixture.url.as_str()));
   let renamed = fixture.json(&["env", "rename", &id, "production"]).await;
   assert_eq!(renamed["id"], id);
   assert_eq!(renamed["name"], "production");
@@ -683,9 +686,9 @@ async fn environment_commands_resolve_references_and_save_the_default() {
     true
   );
   assert!(
-    app::cli::local_config::read(&fixture.client_dir.join("config.toml"))
+    app::cli::local_config::read(&fixture.client_dir.join("dopbase.toml"))
       .unwrap()
-      .default_environment
+      .environment
       .is_none()
   );
   fixture.json(&["env", "delete", &id, "--yes"]).await;

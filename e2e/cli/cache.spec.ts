@@ -35,7 +35,7 @@ test(
   async () => {
     const empty = {
       HOME: app.server.root,
-      DOPBASE_URL: app.url,
+      DOPBASE_SERVER: app.url,
       DOPBASE_DATA_DIR: await tempDir(app, "empty"),
     };
     const none = await step("dopbase cache list before any run", async () =>
@@ -55,7 +55,7 @@ test(
       app.cliRaw(["--json", "cache", "list"], { env }).json(),
     );
     await step("It shows one entry for the environment", async () => {
-      expect(listed.server_url).toBe(app.url);
+      expect(listed.server).toBe(app.url);
       expect(listed.entry_count).toBe(1);
       const [entry] = listed.entries;
       expect(`${entry.project}/${entry.environment}`).toBe(refs[0]);

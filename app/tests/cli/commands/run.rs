@@ -29,12 +29,8 @@ fn make_server(
   ResolvedServer {
     url: url.into(),
     source: ServerSource::Argument,
-    config_path: directory.path().join("config.toml"),
-    config: ClientConfig {
-      version: 1,
-      server_url: None,
-      default_environment: None,
-    },
+    config_path: directory.path().join("dopbase.toml"),
+    config: ClientConfig::default(),
   }
 }
 
@@ -1254,6 +1250,7 @@ fn select_only_filters_and_stops_on_missing_keys_unless_allowed() {
 fn select_skips_reserved_names_even_when_requested() {
   let stored = entries(&[
     "DOPBASE_TOKEN",
+    "DOPBASE_SERVER",
     "DOPBASE_URL",
     "DOPBASE_ENV",
     "DOPBASE_DATA_DIR",
@@ -1269,7 +1266,7 @@ fn select_skips_reserved_names_even_when_requested() {
   ]);
   let selection = select(stored.clone(), &SelectionOptions::default(), |_| false).unwrap();
   assert_eq!(injected(&selection), ["DOPBASE_PORT", "SHELL", "API_KEY"]);
-  assert_eq!(selection.skipped.len(), 10);
+  assert_eq!(selection.skipped.len(), 11);
   assert!(
     selection
       .skipped

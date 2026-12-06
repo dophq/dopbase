@@ -97,7 +97,7 @@ test(
       .json();
     const env = {
       HOME: app.server.root,
-      DOPBASE_URL: app.url,
+      DOPBASE_SERVER: app.url,
       DOPBASE_TOKEN: created.plaintextToken,
       DOPBASE_DATA_DIR: await tempDir(app, "token"),
     };
@@ -166,7 +166,7 @@ test(
     );
     const env = {
       HOME: app.server.root,
-      DOPBASE_URL: app.url,
+      DOPBASE_SERVER: app.url,
       DOPBASE_TOKEN: created.plaintextToken,
       DOPBASE_DATA_DIR: await tempDir(app, "audit-token"),
     };

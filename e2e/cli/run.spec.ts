@@ -33,7 +33,7 @@ async function runnerEnv(
 ): Promise<Record<string, string>> {
   return {
     HOME: app.server.root,
-    DOPBASE_URL: url,
+    DOPBASE_SERVER: url,
     DOPBASE_TOKEN: token,
     DOPBASE_DATA_DIR: await tempDir(app, "runner"),
   };

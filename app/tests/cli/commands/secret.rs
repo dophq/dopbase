@@ -828,7 +828,7 @@ mod canned {
     let server = ResolvedServer {
       url: url.into(),
       source: ServerSource::Argument,
-      config_path: directory.path().join("config.toml"),
+      config_path: directory.path().join("dopbase.toml"),
       config: ClientConfig::default(),
     };
     session::save(&server, "dbc_canned-session", Some("admin@dopbase.com")).unwrap();

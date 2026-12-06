@@ -306,7 +306,7 @@ async function main(): Promise<void> {
   row("Server log", server.logPath);
 
   const cli = [
-    `export DOPBASE_URL=${server.url}`,
+    `export DOPBASE_SERVER=${server.url}`,
     `export DOPBASE_DATA_DIR=${join(root, "client-sandbox")}`,
     ...(token ? [`export DOPBASE_TOKEN=${token}`] : []),
     `alias dopbase=${bin}`,

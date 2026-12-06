@@ -206,7 +206,7 @@ async fn set_default(
 ) -> Result<i32> {
   if clear {
     let cleared = local_config::clear_default_environment(server)?;
-    let data = json!({"server_url":server.url,"environment":Value::Null,"cleared":cleared});
+    let data = json!({"server":server.url,"environment":Value::Null,"cleared":cleared});
     if json_output {
       output::print_json(&data)?;
     } else if cleared {
@@ -220,12 +220,23 @@ async fn set_default(
   let api = client::human_client(server).await?;
   let environment = resolve_environment(&api, &reference).await?;
   let id = env_id(&environment)?;
-  local_config::save_default_environment(server, id)?;
-  let data = json!({"server_url":server.url,"environment":environment,"default":true});
+  let server_saved = local_config::save_default_environment(server, id)?;
+  let data = json!({
+    "server": server.url,
+    "environment": environment,
+    "default": true,
+    "server_saved": server_saved,
+  });
   if json_output {
     output::print_json(&data)?;
   } else {
     output::print_success(&format!("Set {reference} as the default environment."));
+    if server_saved {
+      output::print_text(&format!(
+        "Also saved {} as the server, because the default belongs to it.",
+        server.url
+      ));
+    }
   }
   Ok(0)
 }

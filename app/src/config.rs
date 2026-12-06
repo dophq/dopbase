@@ -479,7 +479,14 @@ impl ServerConfig {
       reference.push('\n');
     }
     crate::utils::private_file::write_if_missing(&self.config_path, reference.as_bytes())?;
-    crate::cli::local_config::ensure_reference_file(&self.data_dir.join(CLIENT_CONFIG_FILENAME))?;
+    let client_config = self.data_dir.join(CLIENT_CONFIG_FILENAME);
+    // The client file belongs to the CLI, which stops on the same error and
+    // says what to fix, so it never keeps the server from starting.
+    match crate::cli::local_config::ensure_reference_file(&client_config) {
+      Ok(Some(migration)) => tracing::info!("{migration}"),
+      Ok(None) => {}
+      Err(error) => tracing::warn!("{error:#}"),
+    }
     Ok(())
   }
 

@@ -1,28 +1,57 @@
 use crate::{
   config::{client_config_path, ensure_data_dir},
-  constants::config::{DEFAULT_PUBLIC_URL, ENV_SERVER_URL},
+  constants::config::{
+    DEFAULT_PUBLIC_URL, ENV_LEGACY_SERVER_URL, ENV_SERVER, LEGACY_CLIENT_CONFIG_FILENAME,
+  },
 };
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use std::{
-  env, fs,
+  env, fmt, fs,
+  io::ErrorKind,
   path::{Path, PathBuf},
 };
 use url::{Host, ParseError, Url};
 
-#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+const CLIENT_CONFIG_VERSION: u32 = 2;
+const LEGACY_CLIENT_CONFIG_VERSION: u32 = 1;
+
+/// The client settings in `dopbase.toml`. Unknown keys are refused, so a key
+/// from the old `config.toml` can't be ignored without anyone noticing.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct ClientConfig {
   #[serde(default = "version")]
   pub version: u32,
   #[serde(skip_serializing_if = "Option::is_none")]
-  pub server_url: Option<String>,
+  pub server: Option<String>,
+  /// The environment commands use when none is given. It belongs to
+  /// `server` (the localhost default when that is unset) and is ignored
+  /// while any other server is active.
   #[serde(skip_serializing_if = "Option::is_none")]
-  pub default_environment: Option<DefaultEnvironment>,
+  pub environment: Option<String>,
 }
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
-pub struct DefaultEnvironment {
-  pub server_url: String,
-  pub environment_id: String,
+impl Default for ClientConfig {
+  fn default() -> Self {
+    Self {
+      version: CLIENT_CONFIG_VERSION,
+      server: None,
+      environment: None,
+    }
+  }
+}
+impl ClientConfig {
+  fn has_settings(&self) -> bool {
+    self.server.is_some() || self.environment.is_some()
+  }
+
+  /// The server this file saves, which its `environment` belongs to.
+  fn saved_server(&self) -> Result<String> {
+    self
+      .server
+      .as_deref()
+      .map_or_else(|| Ok(DEFAULT_PUBLIC_URL.to_owned()), normalize)
+  }
 }
 #[derive(Clone, Copy, Debug)]
 pub enum ServerSource {
@@ -51,29 +80,44 @@ impl ResolvedServer {
   pub fn default_environment(&self) -> Option<&str> {
     self
       .config
-      .default_environment
-      .as_ref()
-      .filter(|default| default.server_url == self.url)
-      .map(|default| default.environment_id.as_str())
+      .environment
+      .as_deref()
+      .filter(|_| self.uses_saved_server())
+  }
+
+  fn uses_saved_server(&self) -> bool {
+    self
+      .config
+      .saved_server()
+      .is_ok_and(|saved| saved == self.url)
   }
 }
 pub fn resolve(
   argument: Option<&str>,
   data_dir: Option<&Path>,
 ) -> Result<ResolvedServer> {
-  let path = client_config_path(data_dir)?;
-  let config = read(&path)?;
-  if config.version != 1 {
+  if env::var_os(ENV_LEGACY_SERVER_URL).is_some() {
     bail!(
-      "unsupported client configuration version {}",
-      config.version
+      "{ENV_LEGACY_SERVER_URL} was renamed to {ENV_SERVER}. Set {ENV_SERVER} instead and unset {ENV_LEGACY_SERVER_URL}"
+    );
+  }
+  let path = client_config_path(data_dir)?;
+  if let Some(migration) = migrate_legacy(&path)? {
+    eprintln!("Dopbase: {migration}");
+  }
+  let config = read(&path)?;
+  if config.version != CLIENT_CONFIG_VERSION {
+    bail!(
+      "unsupported client configuration version {} in {}",
+      config.version,
+      path.display()
     );
   }
   let (url, source) = if let Some(value) = argument {
     (normalize(value)?, ServerSource::Argument)
-  } else if let Ok(value) = env::var(ENV_SERVER_URL) {
+  } else if let Ok(value) = env::var(ENV_SERVER) {
     (normalize(&value)?, ServerSource::Environment)
-  } else if let Some(value) = &config.server_url {
+  } else if let Some(value) = &config.server {
     (normalize(value)?, ServerSource::Config)
   } else {
     (DEFAULT_PUBLIC_URL.into(), ServerSource::Default)
@@ -86,49 +130,171 @@ pub fn resolve(
   })
 }
 pub fn read(path: &Path) -> Result<ClientConfig> {
-  if !path.exists() {
-    return Ok(ClientConfig {
-      version: 1,
-      server_url: None,
-      default_environment: None,
-    });
-  }
-  let text =
-    fs::read_to_string(path).with_context(|| format!("failed to read {}", path.display()))?;
-  toml::from_str(&text).context("failed to parse client configuration")
+  let text = match fs::read_to_string(path) {
+    Ok(text) => text,
+    Err(error) if error.kind() == ErrorKind::NotFound => return Ok(ClientConfig::default()),
+    Err(error) => return Err(error).with_context(|| format!("failed to read {}", path.display())),
+  };
+  toml::from_str(&text).with_context(|| format!("failed to parse {}", path.display()))
 }
+
+/// `config.toml` as Dopbase wrote it before the file became `dopbase.toml`.
+#[derive(Deserialize)]
+struct LegacyConfig {
+  #[serde(default = "legacy_version")]
+  version: u32,
+  server_url: Option<String>,
+  default_environment: Option<LegacyDefaultEnvironment>,
+}
+#[derive(Debug, Deserialize)]
+struct LegacyDefaultEnvironment {
+  server_url: String,
+  environment_id: String,
+}
+
+/// What moving `config.toml` to `dopbase.toml` did, for a one-line notice.
+#[derive(Debug)]
+pub struct Migration {
+  from: PathBuf,
+  to: PathBuf,
+  /// A default saved for a server other than the saved one. The new file
+  /// keeps one environment, tied to its own server, so it can't follow.
+  dropped: Option<LegacyDefaultEnvironment>,
+}
+impl fmt::Display for Migration {
+  fn fmt(
+    &self,
+    formatter: &mut fmt::Formatter<'_>,
+  ) -> fmt::Result {
+    write!(
+      formatter,
+      "moved {} to {}.",
+      self.from.display(),
+      self.to.display()
+    )?;
+    if let Some(dropped) = &self.dropped {
+      write!(
+        formatter,
+        " Dropped default environment {} saved for {}. Set it again with `dopbase env default` while connected to that server.",
+        dropped.environment_id, dropped.server_url
+      )?;
+    }
+    Ok(())
+  }
+}
+
+/// Moves the old `config.toml` beside `path` into `path`, once. The new file
+/// is written before the old one is deleted, so a failure leaves the old
+/// settings in place to try again.
+pub fn migrate_legacy(path: &Path) -> Result<Option<Migration>> {
+  let legacy_path = path.with_file_name(LEGACY_CLIENT_CONFIG_FILENAME);
+  let text = match fs::read_to_string(&legacy_path) {
+    Ok(text) => text,
+    Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+    Err(error) => {
+      return Err(error).with_context(|| format!("failed to read {}", legacy_path.display()));
+    }
+  };
+  let legacy: LegacyConfig =
+    toml::from_str(&text).with_context(|| format!("failed to parse {}", legacy_path.display()))?;
+  if legacy.version != LEGACY_CLIENT_CONFIG_VERSION {
+    bail!(
+      "unsupported client configuration version {} in {}",
+      legacy.version,
+      legacy_path.display()
+    );
+  }
+  let holds_settings = legacy.server_url.is_some() || legacy.default_environment.is_some();
+  // An old file with only examples in it, such as the reference an older
+  // server wrote again after a downgrade, has nothing to move.
+  if holds_settings && read(path)?.has_settings() {
+    bail!(
+      "Both {} and {} hold client settings. Copy what you need into {} and delete {}",
+      legacy_path.display(),
+      path.display(),
+      path.display(),
+      legacy_path.display()
+    );
+  }
+  let mut config = ClientConfig {
+    server: legacy.server_url,
+    ..ClientConfig::default()
+  };
+  let saved_server = config.saved_server().ok();
+  let mut dropped = None;
+  if let Some(default) = legacy.default_environment {
+    let belongs_here = normalize(&default.server_url).ok() == saved_server;
+    if belongs_here && saved_server.is_some() {
+      config.environment = Some(default.environment_id);
+    } else {
+      dropped = Some(default);
+    }
+  }
+  if config.has_settings() {
+    write(path, &config)?;
+  } else if !path.exists() {
+    write_reference(path)?;
+  }
+  fs::remove_file(&legacy_path)
+    .with_context(|| format!("failed to remove {}", legacy_path.display()))?;
+  Ok(Some(Migration {
+    from: legacy_path,
+    to: path.to_path_buf(),
+    dropped,
+  }))
+}
+
+/// Saves `environment` as the default for the active server. The file keeps
+/// one default, tied to its `server`, so a default for a server that came
+/// from `--server` or `DOPBASE_SERVER` saves that server too. Returns
+/// whether the saved server changed. `client connect` can't do it instead:
+/// it refuses while `DOPBASE_SERVER` is set.
 pub fn save_default_environment(
   server: &ResolvedServer,
-  environment_id: &str,
-) -> Result<()> {
-  let mut config = server.config.clone();
-  config.default_environment = Some(DefaultEnvironment {
-    server_url: server.url.clone(),
-    environment_id: environment_id.into(),
-  });
-  write(&server.config_path, &config)
+  environment: &str,
+) -> Result<bool> {
+  let saved = server.config.saved_server().ok();
+  let moves_server = saved.as_deref() != Some(server.url.as_str());
+  let config = ClientConfig {
+    server: if moves_server {
+      Some(server.url.clone())
+    } else {
+      server.config.server.clone()
+    },
+    environment: Some(environment.into()),
+    ..server.config.clone()
+  };
+  write(&server.config_path, &config)?;
+  Ok(moves_server)
 }
 pub fn clear_default_environment(server: &ResolvedServer) -> Result<bool> {
-  let matches_server = server
-    .config
-    .default_environment
-    .as_ref()
-    .is_some_and(|default| default.server_url == server.url);
-  if !matches_server {
+  if server.default_environment().is_none() {
     return Ok(false);
   }
-  let mut config = server.config.clone();
-  config.default_environment = None;
+  let config = ClientConfig {
+    environment: None,
+    ..server.config.clone()
+  };
   write(&server.config_path, &config)?;
   Ok(true)
 }
 fn reference() -> String {
-  include_str!("config.toml").replace("{{PUBLIC_URL}}", DEFAULT_PUBLIC_URL)
+  include_str!("dopbase.toml").replace("{{PUBLIC_URL}}", DEFAULT_PUBLIC_URL)
 }
 
-pub(crate) fn ensure_reference_file(path: &Path) -> Result<()> {
+fn write_reference(path: &Path) -> Result<()> {
+  if let Some(parent) = path.parent() {
+    ensure_data_dir(parent)?;
+  }
+  crate::utils::private_file::write(path, reference().as_bytes(), true)
+}
+
+/// Writes the commented reference when `path` is missing, after moving an
+/// old `config.toml` into it.
+pub(crate) fn ensure_reference_file(path: &Path) -> Result<Option<Migration>> {
+  let migration = migrate_legacy(path)?;
   crate::utils::private_file::write_if_missing(path, reference().as_bytes())?;
-  Ok(())
+  Ok(migration)
 }
 
 pub fn write(
@@ -278,5 +444,9 @@ fn invalid_server_port() -> anyhow::Error {
   anyhow::anyhow!("The server port must be between 1 and 65535. For example: 192.168.1.20:8840")
 }
 fn version() -> u32 {
-  1
+  CLIENT_CONFIG_VERSION
+}
+
+fn legacy_version() -> u32 {
+  LEGACY_CLIENT_CONFIG_VERSION
 }

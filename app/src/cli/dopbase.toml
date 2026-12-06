@@ -1,0 +1,23 @@
+# Dopbase client configuration
+#
+# Uncomment a setting to change it.
+# Priority: --server > DOPBASE_SERVER > server > localhost default.
+# Server settings belong in server.toml.
+# When saved settings appear below, edit those instead of uncommenting examples.
+
+# Configuration schema version. Supported value: 2.
+# version = 2
+
+# Server used by client commands.
+# Default when omitted: "{{PUBLIC_URL}}".
+# Examples: "http://localhost:9000", "https://dopbase.example.com".
+# Save a connection with: dopbase client connect <SERVER>
+# server = "{{PUBLIC_URL}}"
+
+# Optional default environment for dopbase run.
+# It belongs to the server above and is ignored while another server is active.
+# No environment is selected by default.
+# Save it with: dopbase env default <ENVIRONMENT_REF>
+# Clear it with: dopbase env default --clear
+# This value is an example.
+# environment = "env_482731"

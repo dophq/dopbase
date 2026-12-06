@@ -52,9 +52,9 @@ pub struct Cli {
     action = ArgAction::Version
   )]
   version: Option<bool>,
-  /// Client endpoint for this invocation, overriding the saved server and
-  /// DOPBASE_URL. This does not apply to local server commands.
-  #[arg(long, global = true, value_name = "URL")]
+  /// Server for this invocation, overriding the saved server and
+  /// DOPBASE_SERVER. This does not apply to local server commands.
+  #[arg(long, global = true, value_name = "SERVER")]
   pub server: Option<String>,
   /// Directory for Dopbase state and configuration.
   #[arg(long, global = true, value_name = "DIR")]
@@ -144,7 +144,7 @@ pub enum Command {
     #[command(subcommand)]
     command: ServerCommand,
   },
-  /// Connect the CLI to a Dopbase server (`client connect <url>`).
+  /// Connect the CLI to a Dopbase server (`client connect <SERVER>`).
   ///
   /// Without a saved server, client commands use http://localhost:8840.
   #[command(after_help = client::HELP)]

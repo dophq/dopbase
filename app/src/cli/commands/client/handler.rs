@@ -7,7 +7,7 @@ use crate::{
   config::{ServerConfig, ServerOverrides},
   constants::{
     api as api_paths,
-    config::{DEFAULT_PUBLIC_URL, ENV_SERVER_URL},
+    config::{DEFAULT_PUBLIC_URL, ENV_SERVER},
     tokens::{
       ADMIN_SESSION_PREFIX, AGENT_TOKEN_PREFIX, PERSONAL_TOKEN_PREFIX, RUNNER_TOKEN_PREFIX,
     },
@@ -23,9 +23,9 @@ pub(crate) async fn connect(
   data_dir: Option<&Path>,
   json_output: bool,
 ) -> Result<()> {
-  if env::var_os(ENV_SERVER_URL).is_some() {
+  if env::var_os(ENV_SERVER).is_some() {
     bail!(
-      "DOPBASE_URL is set and would override the saved server. Unset DOPBASE_URL before changing the active server"
+      "{ENV_SERVER} is set and would override the saved server. Unset {ENV_SERVER} before changing the active server"
     );
   }
   let current = local_config::resolve(None, data_dir)?;
@@ -72,7 +72,7 @@ pub(crate) async fn connect(
       if health.get("product").and_then(Value::as_str) != Some("dopbase")
         || health.get("apiVersion").and_then(Value::as_str) != Some("v1")
       {
-        bail!("the endpoint is not a compatible Dopbase v1 server");
+        bail!("the server is not a compatible Dopbase v1 server");
       }
       true
     }
@@ -84,16 +84,15 @@ pub(crate) async fn connect(
 
   if current.url == target {
     let config = ClientConfig {
-      version: 1,
-      server_url: saved_url,
-      default_environment: current.config.default_environment.clone(),
+      server: saved_url,
+      ..current.config.clone()
     };
     local_config::write(&current.config_path, &config)?;
     print_connection_result(
       json_output,
       &ConnectionResult {
-        previous_server_url: &current.url,
-        server_url: &target,
+        previous_server: &current.url,
+        server: &target,
         reachable,
         changed: false,
         session_removed: false,
@@ -127,18 +126,18 @@ pub(crate) async fn connect(
   confirm_server_switch(&current.url, &target).await?;
 
   let session_removed = client::remove_credential(&current)?;
-  let default_environment_cleared = current.config.default_environment.is_some();
+  let default_environment_cleared = current.config.environment.is_some();
   let config = ClientConfig {
-    version: 1,
-    server_url: saved_url,
-    default_environment: None,
+    server: saved_url,
+    environment: None,
+    ..current.config.clone()
   };
   local_config::write(&current.config_path, &config)?;
   print_connection_result(
     json_output,
     &ConnectionResult {
-      previous_server_url: &current.url,
-      server_url: &target,
+      previous_server: &current.url,
+      server: &target,
       reachable,
       changed: true,
       session_removed,
@@ -165,9 +164,9 @@ fn is_own_instance(
     )
 }
 
-pub fn insecure_transport_warning(server_url: &str) -> String {
+pub fn insecure_transport_warning(server: &str) -> String {
   format!(
-    "Plain HTTP does not encrypt traffic to {server_url}. Credentials and secrets could be exposed. Use HTTPS whenever possible."
+    "Plain HTTP does not encrypt traffic to {server}. Credentials and secrets could be exposed. Use HTTPS whenever possible."
   )
 }
 
@@ -186,8 +185,8 @@ pub fn server_switch_confirmed(answer: &str) -> bool {
 }
 
 struct ConnectionResult<'a> {
-  previous_server_url: &'a str,
-  server_url: &'a str,
+  previous_server: &'a str,
+  server: &'a str,
   /// False when nothing answered at our own instance, which was accepted
   /// because it simply has not been started.
   reachable: bool,
@@ -200,10 +199,10 @@ fn print_connection_result(
   json_output: bool,
   result: &ConnectionResult<'_>,
 ) {
-  let server_url = result.server_url;
+  let server = result.server;
   let value = json!({
-    "server_url": server_url,
-    "previous_server_url": result.previous_server_url,
+    "server": server,
+    "previous_server": result.previous_server,
     "connected": true,
     "server_reachable": result.reachable,
     "changed": result.changed,
@@ -215,9 +214,9 @@ fn print_connection_result(
     return;
   }
   if result.changed {
-    output::print_success(&format!("Connected to {server_url}."));
+    output::print_success(&format!("Connected to {server}."));
     output::print_fields(&[
-      ("Previous server:", result.previous_server_url.to_owned()),
+      ("Previous server:", result.previous_server.to_owned()),
       (
         "CLI session removed:",
         yes_no(result.session_removed).into(),
@@ -228,11 +227,11 @@ fn print_connection_result(
       ),
     ]);
   } else {
-    output::print_text(&format!("Already connected to {server_url}."));
+    output::print_text(&format!("Already connected to {server}."));
   }
   if !result.reachable {
     output::print_text(&format!(
-      "No server is running at {server_url} yet. Start it with `dopbase server start`, then run `dopbase login`."
+      "No server is running at {server} yet. Start it with `dopbase server start`, then run `dopbase login`."
     ));
   } else if result.changed {
     output::print_text("Run `dopbase login` to authenticate with the new server.");
@@ -386,7 +385,7 @@ pub(crate) async fn ensure_server_is_connected(
   if !server_is_connected(server).await {
     bail!(
       "Cannot perform {operation}: Dopbase server at {} is not connected or offline (live status required).\n\
-       Check that the server is running with `dopbase server start` and verify the endpoint with `dopbase client status`.",
+       Check that the server is running with `dopbase server start` and verify the server with `dopbase client status`.",
       server.url
     );
   }
@@ -401,7 +400,7 @@ pub fn status_document(
 ) -> Value {
   json!({
     "config_file": server.config_path,
-    "server_url": server.url,
+    "server": server.url,
     "server_source": server.source.as_str(),
     "authentication": credential.source.as_str(),
     "identity": credential_identity(credential),

@@ -6,7 +6,10 @@ pub const DEFAULT_PUBLIC_URL: &str = "http://localhost:8840";
 pub const SERVER_HOST_PLACEHOLDER: &str = "SERVER_HOST";
 pub const DATA_DIRECTORY_NAME: &str = ".dopbase";
 pub const DATABASE_FILENAME: &str = "dopbase.db";
-pub const CLIENT_CONFIG_FILENAME: &str = "config.toml";
+pub const CLIENT_CONFIG_FILENAME: &str = "dopbase.toml";
+/// The client file's old name. The CLI and the server move it to
+/// `CLIENT_CONFIG_FILENAME` the first time they find it.
+pub const LEGACY_CLIENT_CONFIG_FILENAME: &str = "config.toml";
 pub const MASTER_KEY_FILENAME: &str = "master.key";
 pub const SERVER_CONFIG_FILENAME: &str = "server.toml";
 /// The PID file a background server wrote in Dopbase 0.2.1 and earlier.
@@ -60,7 +63,10 @@ pub const ENV_PORT: &str = "DOPBASE_PORT";
 pub const ENV_PUBLIC_URL: &str = "DOPBASE_PUBLIC_URL";
 pub const ENV_ROOT_EMAIL: &str = "DOPBASE_ROOT_EMAIL";
 pub const ENV_RUN_ENVIRONMENT: &str = "DOPBASE_ENV";
-pub const ENV_SERVER_URL: &str = "DOPBASE_URL";
+pub const ENV_SERVER: &str = "DOPBASE_SERVER";
+/// The old name of `ENV_SERVER`. It is refused, never read, so a shell that
+/// still sets it fails loudly instead of quietly using another server.
+pub const ENV_LEGACY_SERVER_URL: &str = "DOPBASE_URL";
 pub const ENV_SHUTDOWN_GRACE_SECONDS: &str = "DOPBASE_SHUTDOWN_GRACE_SECONDS";
 pub const ENV_TOKEN: &str = "DOPBASE_TOKEN";
 /// Not read yet; reserved so a future file-mount mode cannot be spoofed by a
@@ -68,9 +74,10 @@ pub const ENV_TOKEN: &str = "DOPBASE_TOKEN";
 pub const ENV_SECRETS_PATH: &str = "DOPBASE_SECRETS_PATH";
 
 /// Control variables `dopbase run` never injects from stored secrets.
-pub const RUN_RESERVED_NAMES: [&str; 5] = [
+pub const RUN_RESERVED_NAMES: [&str; 6] = [
   ENV_TOKEN,
-  ENV_SERVER_URL,
+  ENV_SERVER,
+  ENV_LEGACY_SERVER_URL,
   ENV_RUN_ENVIRONMENT,
   ENV_DATA_DIR,
   ENV_SECRETS_PATH,
@@ -138,10 +145,11 @@ pub const RUN_SENSITIVE_NAMES: [&str; 5] = [
 ];
 
 /// Every environment variable read by the Dopbase executable.
-pub const fn executable_environment_names() -> [&'static str; 25] {
+pub const fn executable_environment_names() -> [&'static str; 26] {
   [
     ENV_TOKEN,
-    ENV_SERVER_URL,
+    ENV_SERVER,
+    ENV_LEGACY_SERVER_URL,
     ENV_RUN_ENVIRONMENT,
     ENV_ROOT_EMAIL,
     ENV_DATA_DIR,

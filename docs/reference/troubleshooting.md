@@ -50,6 +50,9 @@ with:
 curl -fsSL https://dopbase.com/install.sh | sh
 ```
 
+On Windows, follow the [Windows steps](/guide/quick-start) in the
+quick-start guide instead.
+
 ## Authentication fails
 
 Connecting and logging in are separate. Run `dopbase client status` to verify the

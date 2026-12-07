@@ -64,6 +64,7 @@ Done so far:
 - `dopbase run --command` for shell strings with pipes and `&&`
 - Secret references such as `${DB_PASS}`, off by default
 - A password check before sensitive actions, at an interval you set
+- Native Windows builds for x64, shipped as a zip with each release
 
 Still to come:
 

@@ -152,12 +152,8 @@ test(
           expect(human).toMatch(/Server status:\s+connected \(live\)/);
           expect(human).toMatch(/Role:\s+Root/);
           expect(human).toMatch(new RegExp(`Email:\\s+${ROOT_EMAIL}`));
-          // Saved by name, and the line says which file it came from.
-          expect(human).toMatch(
-            new RegExp(
-              `Environment:\\s+${env.ref} \\(from \\S+dopbase\\.toml\\)`,
-            ),
-          );
+          // Saved by name, so the line reads the way you'd type it.
+          expect(human).toMatch(new RegExp(`Environment:\\s+${env.ref}$`, "m"));
         },
       );
     } finally {

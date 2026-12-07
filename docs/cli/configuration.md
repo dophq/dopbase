@@ -35,10 +35,9 @@ macOS and Linux: ~/.dopbase/dopbase.toml
 Windows:         %USERPROFILE%\.dopbase\dopbase.toml
 ```
 
-The file was called `config.toml` before. The first CLI command or server
-start after an upgrade moves it to `dopbase.toml` and prints a note. If
-both files hold settings, the CLI stops and asks you to keep one. The server
-logs a warning and starts anyway.
+Releases up to 0.2.3 called this file `config.toml`. Dopbase no longer reads
+it, so after upgrading run `dopbase client connect <URL>` and
+`dopbase env default` again. You can delete the old file.
 
 Use the global `--data-dir <dir>` option or `DOPBASE_DATA_DIR` to relocate this
 file together with the default server data. The CLI option takes precedence

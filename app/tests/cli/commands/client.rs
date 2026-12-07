@@ -181,6 +181,25 @@ async fn dopbase_server_picks_the_server() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_leftover_config_toml_is_ignored() {
+  use super::support::{command, output, success};
+  let directory = TempDir::new().unwrap();
+  // An older Dopbase writes `config.toml` again when it runs after a newer one.
+  let leftover = directory.path().join("config.toml");
+  std::fs::write(&leftover, "version = 1\nserver_url = 'http://127.0.0.1:8'\n").unwrap();
+  std::fs::write(
+    directory.path().join("dopbase.toml"),
+    "server = 'http://127.0.0.1:9'\n",
+  )
+  .unwrap();
+  let mut status = command(directory.path());
+  status.args(["--json", "client", "status"]);
+  let value = success(&output(status, None).await);
+  assert_eq!(value["server"], "http://127.0.0.1:9");
+  assert!(leftover.exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_old_server_variable_is_refused_with_its_new_name() {
   use super::support::{command, failure, output};
   let directory = TempDir::new().unwrap();

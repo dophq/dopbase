@@ -4,7 +4,6 @@ use crate::{
   constants::{
     config::{
       DEFAULT_PUBLIC_URL, ENV_LEGACY_SERVER_URL, ENV_RUN_ENVIRONMENT, ENV_SERVER,
-      LEGACY_CLIENT_CONFIG_FILENAME,
     },
     tokens::ENVIRONMENT_ID_PREFIX,
   },
@@ -19,10 +18,10 @@ use std::{
 use url::{Host, ParseError, Url};
 
 const CLIENT_CONFIG_VERSION: u32 = 2;
-const LEGACY_CLIENT_CONFIG_VERSION: u32 = 1;
 
-/// The client settings in `dopbase.toml`. Unknown keys are refused, so a key
-/// from the old `config.toml` can't be ignored without anyone noticing.
+/// The client settings in `dopbase.toml`. Unknown keys are refused, so a
+/// typo, or `server_url` pasted from the old `config.toml`, fails with its
+/// name instead of being ignored.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ClientConfig {
@@ -51,10 +50,6 @@ impl Default for ClientConfig {
   }
 }
 impl ClientConfig {
-  fn has_settings(&self) -> bool {
-    self.server.is_some() || self.project.is_some() || self.environment.is_some()
-  }
-
   /// The server this file saves, which its `environment` belongs to.
   fn saved_server(&self) -> Result<String> {
     self
@@ -289,9 +284,6 @@ pub fn resolve_in(
     );
   }
   let path = client_config_path(data_dir)?;
-  if let Some(migration) = migrate_legacy(&path)? {
-    eprintln!("Dopbase: {migration}");
-  }
   let config = read(&path)?;
   if config.version != CLIENT_CONFIG_VERSION {
     bail!(
@@ -353,112 +345,6 @@ pub fn read(path: &Path) -> Result<ClientConfig> {
   toml::from_str(&text).with_context(|| format!("failed to parse {}", path.display()))
 }
 
-/// `config.toml` as Dopbase wrote it before the file became `dopbase.toml`.
-#[derive(Deserialize)]
-struct LegacyConfig {
-  #[serde(default = "legacy_version")]
-  version: u32,
-  server_url: Option<String>,
-  default_environment: Option<LegacyDefaultEnvironment>,
-}
-#[derive(Debug, Deserialize)]
-struct LegacyDefaultEnvironment {
-  server_url: String,
-  environment_id: String,
-}
-
-/// What moving `config.toml` to `dopbase.toml` did, for a one-line notice.
-#[derive(Debug)]
-pub struct Migration {
-  from: PathBuf,
-  to: PathBuf,
-  /// A default saved for a server other than the saved one. The new file
-  /// keeps one environment, tied to its own server, so it can't follow.
-  dropped: Option<LegacyDefaultEnvironment>,
-}
-impl fmt::Display for Migration {
-  fn fmt(
-    &self,
-    formatter: &mut fmt::Formatter<'_>,
-  ) -> fmt::Result {
-    write!(
-      formatter,
-      "moved {} to {}.",
-      self.from.display(),
-      self.to.display()
-    )?;
-    if let Some(dropped) = &self.dropped {
-      write!(
-        formatter,
-        " Dropped default environment {} saved for {}. Set it again with `dopbase env default` while connected to that server.",
-        dropped.environment_id, dropped.server_url
-      )?;
-    }
-    Ok(())
-  }
-}
-
-/// Moves the old `config.toml` beside `path` into `path`, once. The new file
-/// is written before the old one is deleted, so a failure leaves the old
-/// settings in place to try again.
-pub fn migrate_legacy(path: &Path) -> Result<Option<Migration>> {
-  let legacy_path = path.with_file_name(LEGACY_CLIENT_CONFIG_FILENAME);
-  let text = match fs::read_to_string(&legacy_path) {
-    Ok(text) => text,
-    Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
-    Err(error) => {
-      return Err(error).with_context(|| format!("failed to read {}", legacy_path.display()));
-    }
-  };
-  let legacy: LegacyConfig =
-    toml::from_str(&text).with_context(|| format!("failed to parse {}", legacy_path.display()))?;
-  if legacy.version != LEGACY_CLIENT_CONFIG_VERSION {
-    bail!(
-      "unsupported client configuration version {} in {}",
-      legacy.version,
-      legacy_path.display()
-    );
-  }
-  let holds_settings = legacy.server_url.is_some() || legacy.default_environment.is_some();
-  // An old file with only examples in it, such as the reference an older
-  // server wrote again after a downgrade, has nothing to move.
-  if holds_settings && read(path)?.has_settings() {
-    bail!(
-      "Both {} and {} hold client settings. Copy what you need into {} and delete {}",
-      legacy_path.display(),
-      path.display(),
-      path.display(),
-      legacy_path.display()
-    );
-  }
-  let mut config = ClientConfig {
-    server: legacy.server_url,
-    ..ClientConfig::default()
-  };
-  let saved_server = config.saved_server().ok();
-  let mut dropped = None;
-  if let Some(default) = legacy.default_environment {
-    let belongs_here = normalize(&default.server_url).ok() == saved_server;
-    if belongs_here && saved_server.is_some() {
-      config.environment = Some(default.environment_id);
-    } else {
-      dropped = Some(default);
-    }
-  }
-  if config.has_settings() {
-    write(path, &config)?;
-  } else if !path.exists() {
-    write_reference(path)?;
-  }
-  fs::remove_file(&legacy_path)
-    .with_context(|| format!("failed to remove {}", legacy_path.display()))?;
-  Ok(Some(Migration {
-    from: legacy_path,
-    to: path.to_path_buf(),
-    dropped,
-  }))
-}
-
 /// Saves `environment` as the default for the active server. The file keeps
 /// one default, tied to its `server`, so a default for a server that came
 /// from `--server` or `DOPBASE_SERVER` saves that server too. Returns
@@ -501,19 +387,10 @@ fn reference() -> String {
   include_str!("dopbase.toml").replace("{{PUBLIC_URL}}", DEFAULT_PUBLIC_URL)
 }
 
-fn write_reference(path: &Path) -> Result<()> {
-  if let Some(parent) = path.parent() {
-    ensure_data_dir(parent)?;
-  }
-  crate::utils::private_file::write(path, reference().as_bytes(), true)
-}
-
-/// Writes the commented reference when `path` is missing, after moving an
-/// old `config.toml` into it.
-pub(crate) fn ensure_reference_file(path: &Path) -> Result<Option<Migration>> {
-  let migration = migrate_legacy(path)?;
+/// Writes the commented reference when `path` is missing.
+pub(crate) fn ensure_reference_file(path: &Path) -> Result<()> {
   crate::utils::private_file::write_if_missing(path, reference().as_bytes())?;
-  Ok(migration)
+  Ok(())
 }
 
 pub fn write(
@@ -664,8 +541,4 @@ fn invalid_server_port() -> anyhow::Error {
 }
 fn version() -> u32 {
   CLIENT_CONFIG_VERSION
-}
-
-fn legacy_version() -> u32 {
-  LEGACY_CLIENT_CONFIG_VERSION
 }

@@ -227,9 +227,11 @@ async function main(): Promise<number> {
   ]
     .filter(Boolean)
     .join(" ");
+  // Through node rather than the .bin shim: on Windows that shim has an
+  // extension and can't be spawned without a shell.
   const testExit = spawnSync(
-    join(ROOT, "e2e/node_modules/.bin/playwright"),
-    playwrightArgs,
+    "node",
+    [join(ROOT, "e2e/node_modules/@playwright/test/cli.js"), ...playwrightArgs],
     {
       cwd: join(ROOT, "e2e"),
       stdio: "inherit",

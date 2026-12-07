@@ -3,7 +3,7 @@
 // summary all read that one file, so they can't disagree.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, extname, join, relative, resolve } from "node:path";
+import { dirname, extname, join, relative, resolve, sep } from "node:path";
 import type {
   FullConfig,
   FullResult,
@@ -14,6 +14,7 @@ import type {
   TestStep,
 } from "@playwright/test/reporter";
 import { DESCRIPTION_ANNOTATION, HIT_ANNOTATION } from "./record.ts";
+import { RELEASE_BINARY } from "./server.ts";
 
 export type StepData = {
   title: string;
@@ -74,6 +75,12 @@ export type RunData = {
 };
 
 const REPO_ROOT = resolve(import.meta.dirname, "../..");
+
+// With forward slashes on every OS: the report, the coverage check and the
+// agent summary match on `e2e/...` and build links from these paths.
+function repoPath(path: string): string {
+  return relative(REPO_ROOT, path).split(sep).join("/");
+}
 const TEXT_LIMIT = 20_000;
 
 function git(args: string[], fallback: string): string {
@@ -171,7 +178,7 @@ export default class E2eReporter implements Reporter {
     this.tests.set(test.id, {
       id: test.id,
       project,
-      file: relative(REPO_ROOT, test.location.file),
+      file: repoPath(test.location.file),
       line: test.location.line,
       title: test.title,
       titlePath: test.titlePath().filter(Boolean).slice(2),
@@ -194,7 +201,7 @@ export default class E2eReporter implements Reporter {
             message: stripAnsi(error.message ?? String(error.value ?? "")),
             stack: error.stack ? stripAnsi(error.stack) : undefined,
             location: error.location
-              ? `${relative(REPO_ROOT, error.location.file)}:${error.location.line}`
+              ? `${repoPath(error.location.file)}:${error.location.line}`
               : undefined,
           }
         : undefined,
@@ -243,7 +250,7 @@ export default class E2eReporter implements Reporter {
         contentType: attachment.contentType,
       };
       if (attachment.path) {
-        data.path = relative(REPO_ROOT, attachment.path);
+        data.path = repoPath(attachment.path);
       } else if (attachment.body) {
         const isText =
           attachment.contentType.startsWith("text/") ||
@@ -261,7 +268,7 @@ export default class E2eReporter implements Reporter {
             `${index}-${slug(attachment.name) || "attachment"}${EXT[attachment.contentType] ?? extname(attachment.name)}`,
           );
           writeFileSync(file, new Uint8Array(attachment.body));
-          data.path = relative(REPO_ROOT, file);
+          data.path = repoPath(file);
         }
       }
       saved.push(data);
@@ -292,7 +299,7 @@ export default class E2eReporter implements Reporter {
         commit:
           process.env.GIT_COMMIT ??
           git(["rev-parse", "--short", "HEAD"], "unknown"),
-        binary: process.env.DOPBASE_BIN ?? "app/target/release/dopbase",
+        binary: process.env.DOPBASE_BIN ?? RELEASE_BINARY,
         projects: this.projects,
         grep: process.env.E2E_GREP,
         workers: this.config?.workers ?? 1,

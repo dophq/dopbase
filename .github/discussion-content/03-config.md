@@ -175,7 +175,7 @@ dopbase connect http://localhost:19999
 ```text
 Warning: Plain HTTP does not encrypt traffic to http://localhost:19999. Credentials and secrets could be exposed. Use HTTPS whenever possible.
 Error: Could not connect to Dopbase at http://localhost:19999.
-Check that the server is running and verify the active endpoint with `dopbase status`.
+Check that the server is running and verify the active endpoint with `dopbase client status`.
 ```
 
 Check the saved endpoint afterward:

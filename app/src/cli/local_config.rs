@@ -2,9 +2,7 @@ use super::project_config::{self, ProjectFile};
 use crate::{
   config::{client_config_path, ensure_data_dir},
   constants::{
-    config::{
-      DEFAULT_PUBLIC_URL, ENV_LEGACY_SERVER_URL, ENV_RUN_ENVIRONMENT, ENV_SERVER,
-    },
+    config::{DEFAULT_PUBLIC_URL, ENV_LEGACY_SERVER_URL, ENV_RUN_ENVIRONMENT, ENV_SERVER},
     tokens::ENVIRONMENT_ID_PREFIX,
   },
 };

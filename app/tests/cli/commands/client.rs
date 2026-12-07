@@ -186,7 +186,11 @@ async fn a_leftover_config_toml_is_ignored() {
   let directory = TempDir::new().unwrap();
   // An older Dopbase writes `config.toml` again when it runs after a newer one.
   let leftover = directory.path().join("config.toml");
-  std::fs::write(&leftover, "version = 1\nserver_url = 'http://127.0.0.1:8'\n").unwrap();
+  std::fs::write(
+    &leftover,
+    "version = 1\nserver_url = 'http://127.0.0.1:8'\n",
+  )
+  .unwrap();
   std::fs::write(
     directory.path().join("dopbase.toml"),
     "server = 'http://127.0.0.1:9'\n",

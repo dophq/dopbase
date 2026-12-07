@@ -498,7 +498,7 @@ async fn connect_local_stays_put_when_the_default_already_reaches_it() {
   assert_eq!(config.server, None);
 }
 
-/// What `dopbase client status` prints for a client directory pointed at
+/// What `dopbase status` prints for a client directory pointed at
 /// `url`, with `token` saved as its session and `environment_token` in
 /// `DOPBASE_TOKEN`.
 async fn human_status(

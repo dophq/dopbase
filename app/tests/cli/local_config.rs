@@ -371,7 +371,7 @@ impl Layout {
     app::cli::project_config::canonical(&path)
   }
 
-  /// `client status --json` run in the checkout. Nothing listens on the
+  /// `status --json` run in the checkout. Nothing listens on the
   /// servers these tests name, so status reports them offline.
   fn status(
     &self,

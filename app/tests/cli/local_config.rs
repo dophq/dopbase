@@ -381,7 +381,7 @@ impl Layout {
     command
       .current_dir(&self.repo)
       .args(arguments)
-      .args(["--json", "client", "status"]);
+      .args(["--json", "status"]);
     command.output().unwrap()
   }
 

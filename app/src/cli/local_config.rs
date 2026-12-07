@@ -346,7 +346,7 @@ pub fn read(path: &Path) -> Result<ClientConfig> {
 /// Saves `environment` as the default for the active server. The file keeps
 /// one default, tied to its `server`, so a default for a server that came
 /// from `--server` or `DOPBASE_SERVER` saves that server too. Returns
-/// whether the saved server changed. `client connect` can't do it instead:
+/// whether the saved server changed. `connect` can't do it instead:
 /// it refuses while `DOPBASE_SERVER` is set.
 pub fn save_default_environment(
   server: &ResolvedServer,

@@ -1,6 +1,6 @@
 use app::cli::args::{
-  AdminCommand, AuditCommand, AuditFilters, Cli, ClientCommand, Command, ExportArgs, ImportArgs,
-  InitArgs, RunArgs, SecretCommand, ServerCommand,
+  AdminCommand, AuditCommand, AuditFilters, Cli, Command, ExportArgs, ImportArgs, InitArgs,
+  RunArgs, SecretCommand, ServerCommand,
 };
 use app::cli::secret_format::{ExportFormat, SecretFormat};
 use clap::{CommandFactory, Parser, error::ErrorKind};
@@ -650,7 +650,6 @@ fn missing_subcommands_show_contextual_help() {
   let cases: &[(&[&str], &str)] = &[
     (&["dopbase"], "Quickstart:"),
     (&["dopbase", "server"], "dopbase server start --port 9000"),
-    (&["dopbase", "client"], "dopbase client connect local"),
     (
       &["dopbase", "project"],
       "dopbase project create payment-service",
@@ -1139,20 +1138,13 @@ fn resource_parameters_use_consistent_value_names() {
 }
 
 #[test]
-fn client_connect_takes_its_server_without_setting_the_global_one() {
-  let cli = Cli::try_parse_from([
-    "dopbase",
-    "client",
-    "connect",
-    "https://dopbase.example.com",
-  ])
-  .unwrap();
+fn connect_takes_its_server_without_setting_the_global_one() {
+  let cli = Cli::try_parse_from(["dopbase", "connect", "https://dopbase.example.com"]).unwrap();
   assert_eq!(cli.server, None);
   assert!(
     matches!(
       &cli.command,
-      Command::Client { command: ClientCommand::Connect { target } }
-        if target == "https://dopbase.example.com"
+      Command::Connect { target } if target == "https://dopbase.example.com"
     ),
     "{:?}",
     cli.command
@@ -1162,7 +1154,7 @@ fn client_connect_takes_its_server_without_setting_the_global_one() {
 #[test]
 fn other_incomplete_commands_show_full_help() {
   let cases: &[&[&str]] = &[
-    &["dopbase", "client", "connect"],
+    &["dopbase", "connect"],
     &["dopbase", "project", "rename", "payment-service"],
     &["dopbase", "env", "clone", "payment-service/local"],
     &["dopbase", "import"],
@@ -1287,13 +1279,7 @@ fn parses_each_public_command_and_detects_missing_cases() {
     &["dopbase", "server", "setup"],
     &["dopbase", "server", "start"],
     &["dopbase", "server", "status"],
-    &[
-      "dopbase",
-      "client",
-      "connect",
-      "https://dopbase.example.com",
-    ],
-    &["dopbase", "client", "status"],
+    &["dopbase", "connect", "https://dopbase.example.com"],
     &["dopbase", "login"],
     &["dopbase", "logout"],
     &["dopbase", "status"],

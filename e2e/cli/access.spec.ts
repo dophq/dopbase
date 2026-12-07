@@ -127,7 +127,7 @@ test(
       async () => app.cliRaw(["--json", "status"], { env }).json(),
     );
     await step(
-      "client status calls it a personal token from the environment",
+      "status calls it a personal token from the environment",
       async () => {
         expect(status.identity).toBe("personal_token");
         expect(status.authentication).toBe("environment");

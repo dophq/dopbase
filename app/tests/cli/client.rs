@@ -356,7 +356,7 @@ async fn connection_failure_is_concise_and_actionable() {
   assert_eq!(
     message,
     "Could not connect to Dopbase at http://127.0.0.1:1.\n\
-Check that the server is running and verify the active server with `dopbase client status`."
+Check that the server is running and verify the active server with `dopbase status`."
   );
   assert!(!message.contains("GET /api/v1/environments"));
   assert!(!message.contains("Request:"));
@@ -833,7 +833,7 @@ async fn a_connect_timeout_is_reported_as_a_failed_connection() {
   assert_eq!(
     format!("{error:#}"),
     "Could not connect to Dopbase at http://10.255.255.1:9.\n\
-Check that the server is running and verify the active server with `dopbase client status`."
+Check that the server is running and verify the active server with `dopbase status`."
   );
 }
 

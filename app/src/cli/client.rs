@@ -757,7 +757,7 @@ fn transport_error(
   let message = if error.is_connect() {
     format!(
       "Could not connect to Dopbase at {base_url}.\n\
-Check that the server is running and verify the active server with `dopbase client status`."
+Check that the server is running and verify the active server with `dopbase status`."
     )
   } else if error.is_timeout() {
     format!(

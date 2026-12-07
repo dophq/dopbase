@@ -322,13 +322,12 @@ pub fn startup_banner(
     rows.push(format!("API Specs:  {public_url}/api/docs"));
   }
   // Operators should learn from the server itself that it sends data out.
-  rows.push(if error_reporting {
-    format!(
+  // With reporting off nothing leaves, so there is nothing to say.
+  if error_reporting {
+    rows.push(format!(
       "Reporting:  errors and traces go to Dopbase ({ENV_ERROR_REPORTING}=false turns this off)"
-    )
-  } else {
-    "Reporting:  off".to_string()
-  });
+    ));
+  }
   rows.join("\n")
 }
 

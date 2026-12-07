@@ -105,7 +105,8 @@ Config:     ~/.dopbase
 Reporting:  errors and traces go to Dopbase (DOPBASE_ERROR_REPORTING=false turns this off)
 ```
 
-A build from source shows `Reporting:  off` instead.
+A build from source leaves the `Reporting:` line out, because it never sends
+anything.
 
 The same address serves the Admin UI in a browser. If root was created from an
 email supplied at startup, sign in with the generated credentials. The [Admin UI guide](/ui/) covers every screen.

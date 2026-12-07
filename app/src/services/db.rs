@@ -324,7 +324,8 @@ async fn create(
   #[cfg(unix)]
   {
     use std::os::unix::fs::PermissionsExt;
-    fs::set_permissions(path, fs::Permissions::from_mode(0o600))
+    tokio::fs::set_permissions(path, fs::Permissions::from_mode(0o600))
+      .await
       .with_context(|| format!("failed to secure database file {}", path.display()))?;
   }
   Ok(())

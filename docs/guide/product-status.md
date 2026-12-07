@@ -72,6 +72,7 @@ Windows has no Unix file modes, so Dopbase's files there are only as private
 as your user profile folder, which other standard users can't open.
 `dopbase run --command` runs its string with `cmd /C`, and Ctrl+C or
 Ctrl+Break stops the server where macOS and Linux use signals.
+`dopbase env edit` isn't available on Windows yet.
 
 The source is public so anyone can inspect the implementation and report
 security problems privately. Public source makes review possible, but it is not

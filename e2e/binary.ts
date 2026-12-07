@@ -3,6 +3,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { RELEASE_BINARY } from "./harness/server.ts";
 
 const ROOT = resolve(import.meta.dirname, "..");
 
@@ -46,7 +47,7 @@ function run(command: string, args: string[], quiet: boolean): number {
  */
 export function ensureBinary(quiet: boolean): void {
   if (process.env.DOPBASE_BIN) return;
-  const binary = join(ROOT, "app/target/release/dopbase");
+  const binary = join(ROOT, RELEASE_BINARY);
   const uiIndex = join(ROOT, "ui/dist/index.html");
   const uiSources = Math.max(
     newestMtime(join(ROOT, "ui/src")),

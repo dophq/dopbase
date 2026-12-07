@@ -54,6 +54,12 @@ async function ptyIn(
   args: string[],
   opts: PtyOptions,
 ): Promise<PtyResult> {
+  // Skips the whole test, not only this call: the steps after a prompt
+  // check what the prompt did.
+  test.skip(
+    process.platform === "win32",
+    "Needs a pseudo-terminal through script(1), which Windows lacks; a ConPTY driver isn't written yet.",
+  );
   // script(1) refuses a socket or a FIFO as its input on macOS, and Node's
   // stdio is a socket, so keystrokes reach it through `cat |`. cat only ends
   // when its input closes, so script's exit code comes back as a marker

@@ -346,8 +346,8 @@ test(
   },
   async () => {
     test.skip(
-      process.platform === "darwin",
-      "macOS opens links through LaunchServices and ignores $BROWSER",
+      process.platform === "darwin" || process.platform === "win32",
+      "macOS and Windows open links through the system (LaunchServices, ShellExecute) and ignore $BROWSER",
     );
     const opened = join(await tempDir(app, "browser"), "opened.txt");
     const browser = await script(
@@ -412,7 +412,11 @@ test(
       "It refuses and says how to log out without the token",
       async () => {
         expect(refused.stderr).toContain("DOPBASE_TOKEN is set");
-        expect(refused.stderr).toContain("env -u DOPBASE_TOKEN dopbase");
+        expect(refused.stderr).toContain(
+          process.platform === "win32"
+            ? "Remove-Item Env:DOPBASE_TOKEN; dopbase logout"
+            : "env -u DOPBASE_TOKEN dopbase",
+        );
       },
     );
     const out = await step("dopbase logout", async () =>

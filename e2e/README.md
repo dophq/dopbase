@@ -28,6 +28,12 @@ bun run clean:test                   # delete test output and leftover servers
 `app/migrations` or `ui/src` changed. Set `DOPBASE_BIN` to test another build,
 or pass `--skip-build`.
 
+On Windows the `cli` and `api` suites run from Git Bash, which puts `sh`, `cmp`
+and `tar` on PATH, against `dopbase.exe`. Tests that drive a terminal through
+`pty()` skip themselves there, since `script(1)` doesn't exist on Windows, and
+so do a few that test Unix-only behavior. Wherever CI runs the e2e suites, it
+also runs these two on `windows-2025`; `ui` and `journeys` run on Linux only.
+
 Journeys keep a video of every run, passed or failed, and the report plays it
 next to the steps. The other suites keep video, a trace and screenshots only
 when a test fails.

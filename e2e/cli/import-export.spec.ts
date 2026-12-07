@@ -275,7 +275,9 @@ test(
           API_KEY: apiKey,
           DATABASE_URL: dbUrl,
         });
-        expect((await stat(output)).mode & 0o077).toBe(0);
+        // Windows has no mode bits: the file keeps the ACL of its folder.
+        if (process.platform !== "win32")
+          expect((await stat(output)).mode & 0o077).toBe(0);
       },
     );
     const exists = await step(

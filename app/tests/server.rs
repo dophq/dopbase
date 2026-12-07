@@ -175,6 +175,74 @@ fn start_creates_references_in_the_selected_locations() {
   }
 }
 
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn the_server_stops_with_an_error_when_its_data_folder_is_deleted() {
+  use std::{
+    process::{Command, Stdio},
+    time::{Duration, Instant},
+  };
+  let directory = tempfile::TempDir::new().unwrap();
+  let data_dir = directory.path().join("data");
+  let command = || {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_dopbase"));
+    for name in app::constants::config::executable_environment_names() {
+      command.env_remove(name);
+    }
+    command.arg("--data-dir").arg(&data_dir);
+    command
+  };
+  assert!(
+    command()
+      .args(["server", "setup", "--email", "root@dopbase.com"])
+      .stdout(Stdio::null())
+      .stderr(Stdio::null())
+      .status()
+      .unwrap()
+      .success()
+  );
+  let port = std::net::TcpListener::bind("127.0.0.1:0")
+    .unwrap()
+    .local_addr()
+    .unwrap()
+    .port();
+  let mut server = command()
+    .args(["server", "start", "--port", &port.to_string()])
+    .stdout(Stdio::null())
+    .stderr(Stdio::piped())
+    .spawn()
+    .unwrap();
+  let status_url = format!(
+    "http://127.0.0.1:{port}{}",
+    app::constants::api::bootstrap::STATUS
+  );
+  let client = reqwest::Client::new();
+  let deadline = Instant::now() + Duration::from_secs(10);
+  while client.get(&status_url).send().await.is_err() {
+    assert!(Instant::now() < deadline, "the server did not start");
+    tokio::time::sleep(Duration::from_millis(20)).await;
+  }
+
+  std::fs::remove_dir_all(&data_dir).unwrap();
+  let _ = client.get(&status_url).send().await;
+
+  let deadline = Instant::now() + Duration::from_secs(10);
+  let exit = loop {
+    if let Some(exit) = server.try_wait().unwrap() {
+      break exit;
+    }
+    if Instant::now() > deadline {
+      server.kill().unwrap();
+      panic!("the server kept running after its data folder was deleted");
+    }
+    tokio::time::sleep(Duration::from_millis(20)).await;
+  };
+  let mut stderr = String::new();
+  std::io::Read::read_to_string(&mut server.stderr.take().unwrap(), &mut stderr).unwrap();
+  assert_eq!(exit.code(), Some(1), "{stderr}");
+  assert!(stderr.contains("was deleted or replaced"), "{stderr}");
+}
+
 #[test]
 fn startup_banner_reports_web_ui_state_independently_of_docs() {
   for web_ui_enabled in [false, true] {

@@ -117,6 +117,23 @@ async fn hold_all_but_one_connection(
   held
 }
 
+/// After the pool closed its idle connections, a deleted database fails
+/// the next connection before any pool hook runs.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_request_that_fails_on_a_deleted_database_reports_it_gone() {
+  let (directory, state, router) = test_app().await;
+  let pool = state.db.pool();
+  while pool.num_idle() > 0 {
+    pool.acquire().await.unwrap().detach();
+  }
+  std::fs::remove_file(directory.path().join("dopbase.db")).unwrap();
+
+  let response = get(&router, app::constants::api::bootstrap::STATUS).await;
+  assert_eq!(response.status(), 500);
+  assert!(state.db.is_gone());
+}
+
 async fn admin_environment() -> (TempDir, app::state::AppState, Router, String, String) {
   let (directory, state, router) = test_app().await;
   let setup = state.setup.read().await.token.clone().unwrap();

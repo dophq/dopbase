@@ -56,6 +56,57 @@ async fn creates_owner_only_database_file() {
   db.close().await;
 }
 
+async fn file_database(directory: &tempfile::TempDir) -> (DbClient, std::path::PathBuf) {
+  let path = directory.path().join("dopbase.db");
+  let db = DbClient::connect(&format!("sqlite://{}", path.display()))
+    .await
+    .unwrap();
+  (db, path)
+}
+
+#[tokio::test]
+async fn a_database_in_place_is_not_gone() {
+  let directory = tempfile::TempDir::new().unwrap();
+  let (db, _) = file_database(&directory).await;
+  db.ping().await.unwrap();
+  assert!(db.check_file());
+  assert!(!db.is_gone());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn the_next_query_after_the_file_is_deleted_ends_gone() {
+  let directory = tempfile::TempDir::new().unwrap();
+  let (db, path) = file_database(&directory).await;
+  let gone = db.gone();
+  std::fs::remove_file(&path).unwrap();
+  let _ = db.ping().await;
+  tokio::time::timeout(std::time::Duration::from_secs(1), gone)
+    .await
+    .expect("gone() should end once a query finds the file deleted");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn the_pool_does_not_create_a_deleted_database_again() {
+  let directory = tempfile::TempDir::new().unwrap();
+  let (db, path) = file_database(&directory).await;
+  std::fs::remove_file(&path).unwrap();
+  let _ = db.ping().await;
+  assert!(!path.exists());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_database_created_again_at_its_path_counts_as_gone() {
+  let directory = tempfile::TempDir::new().unwrap();
+  let (db, path) = file_database(&directory).await;
+  std::fs::remove_file(&path).unwrap();
+  let (other, _) = file_database(&directory).await;
+  assert!(!db.check_file());
+  other.close().await;
+}
+
 #[tokio::test]
 async fn migrations_apply_rollback_and_reapply() {
   const TABLES: [&str; 23] = [

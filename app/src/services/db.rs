@@ -1,7 +1,14 @@
 use anyhow::{Context, Result};
 use sqlx::SqlitePool;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
-use std::{fs, str::FromStr, time::Duration};
+use std::{
+  fs, io,
+  path::{Path, PathBuf},
+  str::FromStr,
+  sync::Arc,
+  time::Duration,
+};
+use tokio::sync::watch;
 
 use crate::config::database_path;
 
@@ -109,6 +116,84 @@ pub async fn refuse_legacy(url: &str) -> Result<()> {
 #[derive(Clone, Debug)]
 pub struct DbClient {
   pool: SqlitePool,
+  /// `None` for an in-memory database, which has no file to lose.
+  file: Option<DatabaseFile>,
+}
+
+/// Which file a path names. Comparing it tells a deleted database apart
+/// from one created again at the same path, such as by a fresh
+/// `server start` after the data folder was removed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct FileIdentity {
+  #[cfg(unix)]
+  device: u64,
+  #[cfg(unix)]
+  inode: u64,
+}
+
+/// Windows refuses to delete a file SQLite holds open, so there being a
+/// file at the path is enough.
+#[cfg(not(unix))]
+fn identity(_: &fs::Metadata) -> FileIdentity {
+  FileIdentity {}
+}
+
+#[cfg(unix)]
+fn identity(metadata: &fs::Metadata) -> FileIdentity {
+  use std::os::unix::fs::MetadataExt;
+  FileIdentity {
+    device: metadata.dev(),
+    inode: metadata.ino(),
+  }
+}
+
+/// The database file the pool opened, and whether it is gone.
+///
+/// Connections already open keep reading and writing a deleted file, and
+/// what they write is lost when the server exits, so its being gone has to
+/// be noticed and the server stopped.
+#[derive(Clone, Debug)]
+struct DatabaseFile {
+  path: PathBuf,
+  identity: FileIdentity,
+  /// Shared with the pool's hook and every clone of the client, so one
+  /// check that finds the file gone tells all of them.
+  gone: Arc<watch::Sender<bool>>,
+}
+
+impl DatabaseFile {
+  fn open(path: &Path) -> Result<Self> {
+    let metadata = fs::metadata(path)
+      .with_context(|| format!("failed to read database file {}", path.display()))?;
+    Ok(Self {
+      path: path.to_owned(),
+      identity: identity(&metadata),
+      gone: Arc::new(watch::Sender::new(false)),
+    })
+  }
+
+  /// Whether the path still names the file opened at startup. Once it
+  /// doesn't, it says so for good, even if someone puts a file back.
+  fn is_present(&self) -> bool {
+    if *self.gone.borrow() {
+      return false;
+    }
+    let present = match fs::metadata(&self.path) {
+      Ok(metadata) => identity(&metadata) == self.identity,
+      Err(error) if error.kind() == io::ErrorKind::NotFound => false,
+      // A stat that fails for another reason, such as a permission change,
+      // says nothing about the file being replaced.
+      Err(_) => true,
+    };
+    if !present {
+      tracing::error!(
+        path = %self.path.display(),
+        "the database file was deleted or replaced while the server was running"
+      );
+      self.gone.send_replace(true);
+    }
+    present
+  }
 }
 
 impl DbClient {
@@ -119,34 +204,71 @@ impl DbClient {
     let database = (!url.contains(":memory:"))
       .then(|| database_path(url))
       .transpose()?;
-    #[cfg(unix)]
-    let database_existed = database.as_ref().is_some_and(|path| path.exists());
     if let Some(parent) = database.as_ref().and_then(|path| path.parent()) {
       fs::create_dir_all(parent)
         .with_context(|| format!("failed to create database directory {}", parent.display()))?;
     }
     let options = SqliteConnectOptions::from_str(url)?
-      .create_if_missing(true)
       .journal_mode(SqliteJournalMode::Wal)
       .synchronous(SqliteSynchronous::Normal)
       .foreign_keys(true)
       .busy_timeout(Duration::from_secs(5));
+    if let Some(path) = &database
+      && !path.exists()
+    {
+      create(&options, path).await?;
+    }
+    let file = database.as_deref().map(DatabaseFile::open).transpose()?;
 
-    let pool = SqlitePoolOptions::new()
+    let mut pool_options = SqlitePoolOptions::new()
       .max_connections(10)
       .acquire_timeout(Duration::from_secs(5))
-      .idle_timeout(Duration::from_secs(60))
-      .connect_with(options)
-      .await?;
-
-    #[cfg(unix)]
-    if !database_existed && let Some(path) = database {
-      use std::os::unix::fs::PermissionsExt;
-      fs::set_permissions(&path, fs::Permissions::from_mode(0o600))
-        .with_context(|| format!("failed to secure database file {}", path.display()))?;
+      .idle_timeout(Duration::from_secs(60));
+    if let Some(file) = file.clone() {
+      // A connection on a deleted file would keep writing into it, so it
+      // is closed instead of handed out. One stat per acquire.
+      pool_options = pool_options.before_acquire(move |_, _| {
+        let present = file.is_present();
+        Box::pin(async move { Ok(present) })
+      });
     }
+    // Only `create` makes the file. A pool that made it again after it was
+    // deleted would leave an empty database without its 0600 mode, which
+    // the next start would fill with secrets.
+    let pool = pool_options
+      .connect_with(options.create_if_missing(false))
+      .await?;
+    Ok(Self { pool, file })
+  }
 
-    Ok(Self { pool })
+  /// Looks whether the database file the pool opened is still at its
+  /// path. Finding it gone ends [`Self::gone`]. Always true in memory.
+  pub fn check_file(&self) -> bool {
+    self.file.as_ref().is_none_or(DatabaseFile::is_present)
+  }
+
+  /// Whether a check already found the database file gone. Doesn't look
+  /// at the file itself.
+  pub fn is_gone(&self) -> bool {
+    self.file.as_ref().is_some_and(|file| *file.gone.borrow())
+  }
+
+  /// Ends once a check finds the database file deleted or replaced. Never
+  /// ends for an in-memory database.
+  pub fn gone(&self) -> impl Future<Output = ()> + Send + 'static {
+    let receiver = self.file.as_ref().map(|file| file.gone.subscribe());
+    async move {
+      match receiver {
+        // The sender lives as long as the pool's hook does, so an error
+        // means nothing can report the file gone anymore.
+        Some(mut receiver) => {
+          if receiver.wait_for(|gone| *gone).await.is_err() {
+            std::future::pending::<()>().await;
+          }
+        }
+        None => std::future::pending().await,
+      }
+    }
   }
 
   /// Run the migrations embedded in the Dopbase executable. A 0.1.x
@@ -188,6 +310,24 @@ impl DbClient {
   pub async fn close(&self) {
     self.pool.close().await;
   }
+}
+
+/// Creates the database file at `path`, readable only by its owner.
+async fn create(
+  options: &SqliteConnectOptions,
+  path: &Path,
+) -> Result<()> {
+  let connection = sqlx::ConnectOptions::connect(&options.clone().create_if_missing(true))
+    .await
+    .with_context(|| format!("failed to create database file {}", path.display()))?;
+  sqlx::Connection::close(connection).await?;
+  #[cfg(unix)]
+  {
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(path, fs::Permissions::from_mode(0o600))
+      .with_context(|| format!("failed to secure database file {}", path.display()))?;
+  }
+  Ok(())
 }
 
 /// Whether a write was refused by a UNIQUE or PRIMARY KEY constraint. sqlx

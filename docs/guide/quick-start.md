@@ -142,7 +142,7 @@ dopbase login
 ```
 
 `login` authenticates with the resolved server and saves the token in the
-encrypted local session file.
+encrypted login file for that server.
 
 ## 6. Initialize a project
 

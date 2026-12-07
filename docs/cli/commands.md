@@ -35,8 +35,9 @@ the [CLI cheat sheet](./cheat-sheet).
 
 When no server is configured, client commands use `http://localhost:8840`.
 `client connect` validates a new endpoint, asks for interactive confirmation,
-deletes the previous encrypted CLI session, clears the saved default
-environment, and then saves the new endpoint. It refuses to switch away from a
+clears the saved default project and environment, and then saves the new
+endpoint. Your login for each server stays saved, so switching back doesn't
+need a new login. It refuses to switch away from a
 local server that is running from the data directory, so stop that server
 first; connecting to one while it runs works. It does not select a project or
 environment, stop any server, or revoke browser sessions.

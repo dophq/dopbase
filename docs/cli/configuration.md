@@ -167,13 +167,14 @@ the address is a compatible server. The new server is saved only after
 validation succeeds. A failed connection leaves the previous configuration and
 credential unchanged.
 
-After validation, Dopbase asks for confirmation. A successful switch removes
-the previous encrypted CLI session and key, and clears the previous default
-environment. When the current server is a local server running from the same
+After validation, Dopbase asks for confirmation. A successful switch clears
+the saved default project and environment, which belong to the old server.
+Your login for the old server stays saved, so switching back doesn't need a
+new login. When the current server is a local server running from the same
 data directory, `connect` refuses to switch away from it until you stop that
 server. Connecting to a running local server needs no such step. `connect`
-never stops a server. Authenticate separately against the
-new server:
+never stops a server. If you have no login for the new server yet, sign in
+after switching:
 
 ```bash
 dopbase login
@@ -188,8 +189,8 @@ dopbase login
 
 The `local` alias resolves to the public URL of the instance in the same data
 directory, which is `http://localhost:8840` by default. On that default URL
-Dopbase removes the `server` setting; any other public URL is saved. The
-previous server's credential is removed either way. The local server can be
+Dopbase removes the `server` setting; any other public URL is saved. Your
+login for the previous server stays saved either way. The local server can be
 stopped when you switch: if nothing answers at its URL, Dopbase switches
 anyway and asks you to start it. Something that answers but isn't a
 compatible Dopbase server is still refused.
@@ -245,10 +246,12 @@ the server, removes it, and leaves the selected server unchanged. Both `login` a
 `DOPBASE_TOKEN` is set, because the variable takes priority over anything
 saved here.
 
-On macOS and Linux, the data directory is mode `0700` and both session files
-are mode `0600`. On Windows they inherit the access control of your user
-profile folder, which other standard users can't open. Separating the key protects a copied `session` file by itself,
-but an attacker that can read both files can decrypt the token. Use
+On macOS and Linux, the data directory, `logins/` and `folders/` are mode
+`0700`, and `session-key` and every saved login and folder token are mode
+`0600`. On Windows they inherit the access control of your user profile
+folder, which other standard users can't open. Keeping the key in its own file
+protects a copied login file by itself, but an attacker that can read both
+can decrypt the token. Use
 `DOPBASE_TOKEN` when a deployment platform or CI system manages the credential.
 
 ## Encrypted run cache

@@ -298,15 +298,14 @@ new document.
 `dopbase client status` displays safe connection status:
 
 ```text
-Config file:     /home/alex/.dopbase/dopbase.toml
+Global config:   /home/alex/.dopbase/dopbase.toml
 Server:          https://dopbase.example.com
 Server status:   connected (live)
 Server source:   config
 Authentication:  dopbase login (saved session)
 Role:            Member
 Email:           alex@dopbase.com
-Project:         payment-service
-Environment:     payment-service/development (from /home/alex/.dopbase/dopbase.toml)
+Environment:     payment-service/development
 ```
 
 It never displays a token or secret value. `dopbase --json client status` returns the

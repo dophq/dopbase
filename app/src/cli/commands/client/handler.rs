@@ -300,16 +300,16 @@ pub(crate) async fn show_status(
     };
     let environment = server.default_environment().map_or_else(
       || "none (set with `dopbase env default <ENVIRONMENT_REF>`)".to_owned(),
-      |selection| format!("{} (from {})", selection.reference, selection.origin),
+      |selection| selection.reference,
     );
     let server_status = if connected {
       "connected (live)"
     } else {
       "offline (cache)"
     };
-    let mut fields = vec![("Config file:", server.config_path.display().to_string())];
+    let mut fields = vec![("Global config:", server.config_path.display().to_string())];
     if let Some(file) = &server.project_file {
-      fields.push(("Project file:", file.path.display().to_string()));
+      fields.push(("Project config:", file.path.display().to_string()));
     }
     fields.extend([
       ("Server:", server.url.clone()),
@@ -336,9 +336,6 @@ pub(crate) async fn show_status(
     if let Some(owner) = &owner {
       fields.push(("Agent:", account.unwrap_or("unknown").to_owned()));
       fields.push(("Owner:", owner.clone()));
-    }
-    if let Some(project) = server.project() {
-      fields.push(("Project:", project.to_owned()));
     }
     fields.push(("Environment:", environment));
     output::print_fields(&fields);

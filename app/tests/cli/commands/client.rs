@@ -627,14 +627,9 @@ async fn human_status_names_the_default_environment() {
   let result = fixture.run(&["client", "status"]).await;
   assert!(result.status.success(), "{result:?}");
   let stdout = String::from_utf8(result.stdout).unwrap();
-  // The default is saved by name, so the line reads the way you'd type it.
-  assert_eq!(
-    field(&stdout, "Environment:"),
-    format!(
-      "fixture/local (from {})",
-      fixture.client_dir.join("dopbase.toml").display()
-    )
-  );
-  assert_eq!(field(&stdout, "Project:"), "fixture");
+  // The default is saved by name, so the line reads the way you'd type it,
+  // and the project in it needs no line of its own.
+  assert_eq!(field(&stdout, "Environment:"), "fixture/local");
+  assert!(!stdout.contains("Project:"), "{stdout}");
   fixture.stop().await;
 }

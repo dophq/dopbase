@@ -412,8 +412,8 @@ jobs:
   # don't run here yet.
   e2e-windows:
     name: E2E CLI and API suites on Windows
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.suites == 'true' }}
+    needs: [changes, repo, ui, app, app-windows, docs]
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && needs.changes.outputs.suites == 'true' }}
     runs-on: windows-2025
     timeout-minutes: 60
     defaults:

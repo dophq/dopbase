@@ -443,10 +443,12 @@ export function upgradeSuite(version: string): void {
     async () => {
       const root = await mkdtemp(join(tmpdir(), "dopbase-e2e-old-"));
       try {
+        // The archive is named relative to its folder: GNU tar, first on
+        // PATH in Git Bash on Windows, reads `D:\...` as a remote host.
         const untar = spawnSync(
           "tar",
-          ["-xzf", join(FIXTURE, "data-dir.tar.gz"), "-C", root],
-          { encoding: "utf8" },
+          ["-xzf", "data-dir.tar.gz", "-C", root],
+          { cwd: FIXTURE, encoding: "utf8" },
         );
         expect(untar.status, `tar failed: ${untar.stderr}`).toBe(0);
         const before = readFileSync(join(root, "data", "dopbase.db")).toString(

@@ -302,6 +302,10 @@ test(
     ),
   },
   async () => {
+    test.skip(
+      process.platform === "win32",
+      "env edit supports Linux and macOS only and refuses on Windows",
+    );
     test.setTimeout(60_000);
     const env = await app.make.environment();
     const kept = await app.make.secret(env, "API_KEY");

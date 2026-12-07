@@ -133,6 +133,10 @@ test(
     ),
   },
   async () => {
+    test.skip(
+      process.platform === "win32",
+      "On Windows --command runs the string in cmd and ignores SHELL; these strings are POSIX sh",
+    );
     const env = await app.make.environment();
     const apiKey = await app.make.secret(env, "API_KEY");
     const dbUrl = await app.make.secret(env, "DATABASE_URL");
@@ -302,6 +306,10 @@ test(
     ),
   },
   async () => {
+    test.skip(
+      process.platform === "win32",
+      "On Windows --command runs the string in cmd; this string is POSIX sh and checks Unix file modes",
+    );
     const env = await app.make.environment();
     const pasted = `-----BEGIN OPENSSH PRIVATE KEY-----\n${app.value()}\n-----END OPENSSH PRIVATE KEY-----`;
     await app.api.must(
@@ -362,6 +370,10 @@ test(
     ),
   },
   async () => {
+    test.skip(
+      process.platform === "win32",
+      "Stops the chain with SIGTERM to a process group; Windows has neither, and its --command shell is cmd",
+    );
     const env = await app.make.environment();
     await app.make.secret(env, "SSH_PRIVATE");
     const cliEnv = await signedInEnv(app);
@@ -808,8 +820,13 @@ test(
       '[ "$1" = "$SSH_PRIVATE" ] || exit 41',
       `cmp -s "$ANDROID_KEYSTORE" '${expectKeystore}' || exit 42`,
       `cmp -s "$SSH_PRIVATE" '${expectKey}' || exit 43`,
-      'case "$ANDROID_KEYSTORE" in */ANDROID_KEYSTORE/release.jks) ;; *) exit 44 ;; esac',
-      '[ "$(ls -l "$SSH_PRIVATE" | cut -c1-10)" = "-rw-------" ] || exit 45',
+      'case "$ANDROID_KEYSTORE" in */ANDROID_KEYSTORE/release.jks|*\\\\ANDROID_KEYSTORE\\\\release.jks) ;; *) exit 44 ;; esac',
+      // Windows has no mode bits: the file keeps the ACL of its folder.
+      ...(process.platform === "win32"
+        ? []
+        : [
+            '[ "$(ls -l "$SSH_PRIVATE" | cut -c1-10)" = "-rw-------" ] || exit 45',
+          ]),
       `[ "$API_KEY" = '${apiKey}' ] || exit 46`,
       'printf %s "$SSH_PRIVATE"',
     ].join("\n");

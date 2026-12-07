@@ -60,13 +60,33 @@ export type CliResult = {
   stderr: string;
 };
 
+const WINDOWS = process.platform === "win32";
+
+/** The release build's path, relative to the repository root. */
+export const RELEASE_BINARY = `app/target/release/dopbase${WINDOWS ? ".exe" : ""}`;
+
 /** The binary under test. Set DOPBASE_BIN to test a different build. */
 export function binaryPath(): string {
   return (
     process.env.DOPBASE_BIN ??
-    resolve(import.meta.dirname, "../../app/target/release/dopbase")
+    resolve(import.meta.dirname, "../..", RELEASE_BINARY)
   );
 }
+
+// Windows programs need these to start at all: without SystemRoot, Winsock
+// fails and neither the server nor the CLI can open a socket. None of them
+// carries Dopbase settings.
+const WINDOWS_SYSTEM_NAMES = [
+  "SystemRoot",
+  "SystemDrive",
+  "WINDIR",
+  "ComSpec",
+  "PATHEXT",
+  "TEMP",
+  "TMP",
+  "APPDATA",
+  "LOCALAPPDATA",
+];
 
 // Child processes get PATH and the values set here, nothing else. A
 // DOPBASE_TOKEN or DOPBASE_URL in your shell must never reach a test.
@@ -76,11 +96,23 @@ export function binaryPath(): string {
 export function cleanEnv(
   extra: Record<string, string>,
 ): Record<string, string> {
-  return {
+  const env: Record<string, string> = {
     PATH: process.env.PATH ?? "",
     DOPBASE_ERROR_REPORTING: "false",
-    ...extra,
   };
+  if (WINDOWS) {
+    for (const name of WINDOWS_SYSTEM_NAMES) {
+      const value = process.env[name];
+      if (value !== undefined) env[name] = value;
+    }
+  }
+  Object.assign(env, extra);
+  // Rust's home_dir() reads USERPROFILE on Windows and ignores HOME, so the
+  // temp HOME a test sets would not keep `~` and the default data dir in it.
+  if (WINDOWS && extra.HOME !== undefined && extra.USERPROFILE === undefined) {
+    env.USERPROFILE = extra.HOME;
+  }
+  return env;
 }
 
 export function freePort(): Promise<number> {

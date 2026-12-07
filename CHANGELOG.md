@@ -27,7 +27,8 @@ All notable changes to Dopbase are documented in this file.
 - Dopbase asks once before it sends credentials to a server that only a
   project file names. Without a terminal, the command stops instead.
 - In a project folder, `dopbase login` can save a login or token for that
-  folder only. When the server refuses it, Dopbase falls back to your login.
+  project only, the choice it offers first. It works only with the server it
+  was saved for. When the server refuses it, Dopbase falls back to your login.
 - `dopbase login --token` accepts personal tokens as well as runner tokens.
 - `secret`, `import`, `export`, `env edit` and `env show` can leave out
   `ENVIRONMENT_REF`, and `dopbase secret rollback API_KEY 3` works too.

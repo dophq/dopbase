@@ -155,9 +155,7 @@ fn an_unconfirmed_project_server_gets_no_request_without_a_terminal() {
   assert!(!output.status.success());
   let stderr = String::from_utf8_lossy(&output.stderr);
   assert!(
-    stderr.contains(&format!(
-      "names the server {url}, which this computer hasn't used"
-    )),
+    stderr.contains(&format!("{url} isn't trusted yet")),
     "{stderr}"
   );
   assert!(

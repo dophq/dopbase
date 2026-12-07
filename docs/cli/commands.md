@@ -144,8 +144,8 @@ only when it matches the resolved server. An invalid environment credential
 never falls back to a saved one.
 
 Inside a folder with a project file, `login` asks whether to save the login
-for your account or for this folder only, and saves it for the folder when
-there is no terminal to ask. `logout` there removes the folder's token first.
+for this project only or for all projects on that server, and saves it for
+the project folder when there is no terminal to ask. `logout` there removes the folder's token first.
 Before either sends anything to a server that only the project file names,
 Dopbase asks you to confirm that server once. See
 [Tokens for one folder](./configuration#tokens-for-one-folder).

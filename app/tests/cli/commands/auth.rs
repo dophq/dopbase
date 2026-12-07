@@ -635,10 +635,7 @@ async fn login_to_a_project_server_nobody_confirmed_is_refused_without_a_termina
   let mut cmd = command(&data);
   cmd.current_dir(&repo).args(["login", "--token"]);
   let result = output(cmd, Some(RUNNER.as_bytes())).await;
-  failure(
-    &result,
-    &format!("names the server {PROJECT_URL}, which this computer hasn't used"),
-  );
+  failure(&result, &format!("{PROJECT_URL} isn't trusted yet"));
   assert!(!session::is_saved(&resolved(&data, PROJECT_URL)).unwrap());
 }
 

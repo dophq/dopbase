@@ -137,7 +137,7 @@ is a leaked token. So the first time a project file points at a server this
 computer hasn't used, Dopbase asks before it sends any credential:
 
 ```text
-/home/alex/src/payments/dopbase.json names the server https://dopbase.example.com, which this computer hasn't used. Send your credentials to it?
+? Trust this server https://dopbase.example.com and continue? (y/N)
 ```
 
 A yes adds the server to `trusted-servers` beside `dopbase.toml`, and Dopbase
@@ -212,8 +212,8 @@ file. The first command that needs it moves it into `logins/`.
 ### Tokens for one folder
 
 Inside a folder with a project file, `login` asks whether to save the login
-for your account, used in every folder that talks to that server, or for
-this folder only. Without a terminal it saves it for the folder, the
+for this project only, or for all projects on that server. The project is
+picked first. Without a terminal it saves it for the project folder, the
 narrower choice. A folder token is stored under `folders/` and is used only
 in that folder and the folders below it.
 

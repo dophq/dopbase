@@ -74,11 +74,11 @@ pub(crate) async fn login(
   if json_output {
     output::print_json(&data)?;
   } else {
-    let message = match (token, &folder) {
-      (true, Some(folder)) => format!("Saved a {saved_kind} for {folder} on {}.", server.url),
-      (true, None) => format!("Saved a {saved_kind} for {}.", server.url),
-      (false, Some(folder)) => format!("Logged in to {} for {folder}.", server.url),
-      (false, None) => format!("Logged in to {}.", server.url),
+    let message = match (token, folder.is_some()) {
+      (true, true) => format!("Saved a {saved_kind} for this project."),
+      (true, false) => format!("Saved a {saved_kind} for {}.", server.url),
+      (false, true) => format!("Logged in to {} for this project.", server.url),
+      (false, false) => format!("Logged in to {}.", server.url),
     };
     output::print_success(&message);
   }
@@ -86,27 +86,27 @@ pub(crate) async fn login(
 }
 
 /// Where a login is saved. Outside a project folder it is your login. In
-/// one you choose; without a terminal to ask, it goes to the folder, the
-/// narrower of the two.
+/// one you choose, starting on the folder; without a terminal to ask, it
+/// goes to the folder, the narrower of the two.
 fn destination(server: &ResolvedServer) -> Result<SaveTo> {
-  let Some(file) = &server.project_file else {
+  if server.project_file.is_none() {
     return Ok(SaveTo::Login);
-  };
+  }
   if !io::stdin().is_terminal() {
     return Ok(SaveTo::Folder);
   }
   let choice = prompt::select(
     "Save this login for",
     vec![
-      format!("your account, in every folder that uses {}", server.url),
-      format!("this folder only ({})", file.folder.display()),
+      "this project only".to_owned(),
+      format!("all projects on {} (global)", server.url),
     ],
     client::CliCancelled::Login,
   )?;
   Ok(if choice == 0 {
-    SaveTo::Login
-  } else {
     SaveTo::Folder
+  } else {
+    SaveTo::Login
   })
 }
 
@@ -212,7 +212,7 @@ pub(crate) async fn logout(
   }
   let url = &server.url;
   let message = match (folder, server_session) {
-    (Some(folder), _) => format!("Removed the token saved for {} on {url}.", folder.display()),
+    (Some(_), _) => "Removed this project's token.".to_owned(),
     (None, ServerSession::Revoked) => {
       format!("Logged out from {url} and ended the session on the server.")
     }

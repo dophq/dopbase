@@ -49,8 +49,7 @@ pub(crate) async fn execute(
     && client::is_authentication_error(error)
   {
     eprintln!(
-      "Dopbase warning: {} refused the token saved for this folder. Using your login instead. Run `dopbase login` here to save a new token, or `dopbase logout` to remove it.",
-      server.url
+      "Dopbase warning: this project's token was refused, so your login is used instead. Run `dopbase login` to replace it."
     );
     let api = ApiClient::for_credential(
       server,

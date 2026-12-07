@@ -687,6 +687,24 @@ async fn logout_in_a_project_folder_removes_its_token_before_your_login() {
 }
 
 #[tokio::test]
+async fn logout_in_a_project_folder_keeps_a_token_saved_for_another_server() {
+  let directory = TempDir::new().unwrap();
+  let data = directory.path().join("data");
+  let repo = project_checkout(&directory, PROJECT_URL);
+  let server = resolved(&data, PROJECT_URL);
+  let before = resolved(&data, "https://old.example.com");
+  session::save(&server, RUNNER, None).unwrap();
+  session::save_slot(&before, session::Slot::Folder(&repo), RUNNER, None).unwrap();
+
+  let mut cmd = command(&data);
+  cmd.current_dir(&repo).args(["--json", "logout"]);
+  let removed = success(&output(cmd, None).await);
+  assert_eq!(removed["removed"], "encrypted_session");
+  assert!(!session::is_saved(&server).unwrap());
+  assert!(session::is_slot_saved(&before, session::Slot::Folder(&repo)).unwrap());
+}
+
+#[tokio::test]
 async fn login_token_names_the_kind_of_token_it_saved() {
   for (token, kind) in [
     (

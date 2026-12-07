@@ -193,9 +193,11 @@ fn data_directory(server: &ResolvedServer) -> Result<&Path> {
     .context("client configuration path has no parent directory")
 }
 
-/// A login is named by its server and a folder token by its folder. The
-/// names are hashes, so the paths don't show which servers or folders you
-/// use.
+/// A login is named by its server and a folder token by its server and its
+/// folder. The server is in both names because the trust check and logout
+/// only look for the file: a token saved before a project file switched
+/// servers must not count as saved for the new one. The names are hashes,
+/// so the paths don't show which servers or folders you use.
 fn slot_path(
   directory: &Path,
   server: &str,
@@ -205,9 +207,15 @@ fn slot_path(
     Slot::Login => directory
       .join(LOGINS_DIRECTORY)
       .join(format!("{:x}", Sha256::digest(server.as_bytes()))),
+    // The NUL byte can't appear in a URL, so no other server and folder
+    // pair hashes the same bytes.
     Slot::Folder(folder) => directory.join(FOLDERS_DIRECTORY).join(format!(
       "{:x}",
-      Sha256::digest(folder.as_os_str().as_encoded_bytes())
+      Sha256::new()
+        .chain_update(server.as_bytes())
+        .chain_update([0])
+        .chain_update(folder.as_os_str().as_encoded_bytes())
+        .finalize()
     )),
   }
 }

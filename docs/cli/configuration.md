@@ -217,6 +217,11 @@ picked first. Without a terminal it saves it for the project folder, the
 narrower choice. A folder token is stored under `folders/` and is used only
 in that folder and the folders below it.
 
+A folder token belongs to the server it was saved for. If the project file
+later names another server, for example after a `git pull`, Dopbase doesn't
+use the token there, and it doesn't count as you confirming the new server.
+You're asked before anything goes to it.
+
 A runner token saved for a folder locks it to the token's environment, which
 is handy for a checkout that should only ever see `development`. When a
 folder token is refused, Dopbase falls back to your login for that server:

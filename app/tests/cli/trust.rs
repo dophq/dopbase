@@ -71,6 +71,21 @@ fn a_token_saved_for_the_folder_trusts_its_server() {
   assert!(trust::is_trusted(&server).unwrap());
 }
 
+/// A pulled change to the project file can point the folder at a new server.
+#[test]
+fn a_token_saved_for_the_folder_does_not_trust_a_server_it_was_not_saved_for() {
+  let directory = TempDir::new().unwrap();
+  let server = from_project_file(&directory);
+  let folder = server.project_file.as_ref().unwrap().folder.clone();
+  let before = ResolvedServer {
+    url: "https://old.example.com".into(),
+    ..from_project_file(&directory)
+  };
+  session::save_slot(&before, session::Slot::Folder(&folder), "dpp_folder", None).unwrap();
+
+  assert!(!trust::is_trusted(&server).unwrap());
+}
+
 #[test]
 fn trusting_one_server_does_not_trust_another() {
   let directory = TempDir::new().unwrap();

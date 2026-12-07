@@ -34,12 +34,15 @@ All notable changes to Dopbase are documented in this file.
 
 ### Changed
 
-- **Breaking:** `dopbase client connect` keeps your login for each server
+- **Breaking:** `dopbase client connect` is now `dopbase connect`, and
+  `dopbase status` replaces `dopbase client status`. The old forms print the
+  new name and exit with 1. See [Connect](docs/cli/connect.md).
+- **Breaking:** `dopbase connect` keeps your login for each server
   instead of deleting it. Its `--json` output has `logged_in` in place of
   `session_removed`.
 - **Breaking:** `~/.dopbase/config.toml` is now `~/.dopbase/dopbase.toml`, with
   `server` and `environment` keys. The old file isn't read, so run
-  `dopbase client connect` and `dopbase env default` again after upgrading.
+  `dopbase connect` and `dopbase env default` again after upgrading.
 - The CLI now calls the server it talks to `server` everywhere. `DOPBASE_URL`
   is now `DOPBASE_SERVER`, and while the old name is set every client command
   stops and asks you to rename it. `--json` output uses `server`,
@@ -547,7 +550,7 @@ are listed under **Note**.
   `sso_login.failed` audit event carry `account_disabled`.
 - `dopbase client connect local` no longer needs the local server running, and
   follows the instance's public URL. See
-  [client connect](docs/cli/client-connect.md#return-to-the-local-server).
+  [client connect](docs/cli/connect.md#return-to-the-local-server).
 - `dopbase admin reset-password` works with the server running or stopped,
   and prints the data directory it changed.
 - Timestamps in API responses look like `2026-11-08T09:30:00.000Z`, with
@@ -667,7 +670,7 @@ are listed under **Note**.
 ### Fixed
 
 - `dopbase client connect local` works while `dopbase server start` runs in
-  the foreground. See [client connect](docs/cli/client-connect.md).
+  the foreground. See [client connect](docs/cli/connect.md).
 - `dopbase admin reset-password` and `dopbase admin factory-reset` refuse
   while the CLI is connected to a different server, instead of changing the
   local instance.

@@ -704,6 +704,60 @@ async fn logout_in_a_project_folder_keeps_a_token_saved_for_another_server() {
   assert!(session::is_slot_saved(&before, session::Slot::Folder(&repo)).unwrap());
 }
 
+#[cfg(unix)]
+#[test]
+fn login_in_a_project_folder_in_a_terminal_trusts_the_server_then_saves_for_the_folder() {
+  use super::support::terminal::Terminal;
+  let directory = TempDir::new().unwrap();
+  let data = directory.path().join("data");
+  let repo = project_checkout(&directory, PROJECT_URL);
+
+  let mut cmd = command(&data);
+  cmd.current_dir(&repo).args(["login", "--token"]);
+  let mut terminal = Terminal::new(cmd);
+  terminal.reply("Trust this server", "y\r");
+  // The first choice, this project only.
+  terminal.reply("Save this login for", "\r");
+  terminal.reply("Token:", &format!("{RUNNER}\r"));
+  assert!(terminal.finish().success(), "{}", terminal.transcript);
+
+  assert!(
+    terminal
+      .transcript
+      .contains("Saved a runner token for this project."),
+    "{}",
+    terminal.transcript
+  );
+  let server = resolved(&data, PROJECT_URL);
+  assert_eq!(
+    session::load_slot(&server, session::Slot::Folder(&repo))
+      .unwrap()
+      .unwrap()
+      .token,
+    RUNNER
+  );
+  assert!(!session::is_saved(&server).unwrap());
+}
+
+#[tokio::test]
+async fn logout_in_a_project_folder_says_it_removed_the_project_token() {
+  let directory = TempDir::new().unwrap();
+  let data = directory.path().join("data");
+  let repo = project_checkout(&directory, PROJECT_URL);
+  let server = resolved(&data, PROJECT_URL);
+  session::save(&server, RUNNER, None).unwrap();
+  session::save_slot(&server, session::Slot::Folder(&repo), RUNNER, None).unwrap();
+
+  let mut cmd = command(&data);
+  cmd.current_dir(&repo).arg("logout");
+  let result = output(cmd, None).await;
+  assert_eq!(result.status.code(), Some(0), "{result:?}");
+  assert_eq!(
+    String::from_utf8_lossy(&result.stdout).lines().next(),
+    Some("Removed this project's token.")
+  );
+}
+
 #[tokio::test]
 async fn login_token_names_the_kind_of_token_it_saved() {
   for (token, kind) in [

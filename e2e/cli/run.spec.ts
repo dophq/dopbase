@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
 import { readFile, readdir, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { printVar, tempDir } from "../harness/helpers.ts";
 import {
   about,
@@ -815,12 +815,11 @@ test(
     await writeFile(expectKeystore, new Uint8Array(keystore));
     await writeFile(expectKey, `${pasted}\n`);
     // Exits 0 only when every file is exactly right, then prints where the
-    // key was mounted.
+    // key and the keystore were mounted, one per line.
     const check = [
       '[ "$1" = "$SSH_PRIVATE" ] || exit 41',
       `cmp -s "$ANDROID_KEYSTORE" '${expectKeystore}' || exit 42`,
       `cmp -s "$SSH_PRIVATE" '${expectKey}' || exit 43`,
-      'case "$ANDROID_KEYSTORE" in */ANDROID_KEYSTORE/release.jks|*\\\\ANDROID_KEYSTORE\\\\release.jks) ;; *) exit 44 ;; esac',
       // Windows has no mode bits: the file keeps the ACL of its folder.
       ...(process.platform === "win32"
         ? []
@@ -828,7 +827,8 @@ test(
             '[ "$(ls -l "$SSH_PRIVATE" | cut -c1-10)" = "-rw-------" ] || exit 45',
           ]),
       `[ "$API_KEY" = '${apiKey}' ] || exit 46`,
-      'printf %s "$SSH_PRIVATE"',
+      'echo "$SSH_PRIVATE"',
+      'printf %s "$ANDROID_KEYSTORE"',
     ].join("\n");
     const mountArgs = [
       "--mount",
@@ -845,14 +845,18 @@ test(
       `dopbase run ${env.ref} --mount ANDROID_KEYSTORE,SSH_PRIVATE -- sh check.sh {SSH_PRIVATE}`,
       async () => app.cli(["run", env.ref, ...mountArgs]),
     );
+    const [keyPath = "", keystorePath = ""] = result.stdout.split("\n");
     await step("The command saw both files, exactly right", async () => {
       expect(result.code, result.stderr).toBe(0);
       expect(result.stderr).toContain("3 key(s), 2 as files");
+      // Checked here, not in sh: Windows paths use backslashes.
+      expect(basename(keystorePath)).toBe("release.jks");
+      expect(basename(dirname(keystorePath))).toBe("ANDROID_KEYSTORE");
     });
     await step("The files are gone once the command ended", async () => {
-      expect(result.stdout).toContain("SSH_PRIVATE");
-      expect(existsSync(result.stdout)).toBe(false);
-      expect(existsSync(dirname(result.stdout))).toBe(false);
+      expect(keyPath).toContain("SSH_PRIVATE");
+      expect(existsSync(keyPath)).toBe(false);
+      expect(existsSync(dirname(keyPath))).toBe(false);
     });
 
     const token = await runnerToken(env);
@@ -864,7 +868,7 @@ test(
     await step("A runner token mounts the same files", async () => {
       expect(ci.code, ci.stderr).toBe(0);
       expect(ci.stderr).toContain("2 as files");
-      expect(existsSync(ci.stdout)).toBe(false);
+      expect(existsSync(ci.stdout.split("\n")[0]!)).toBe(false);
     });
 
     const missing = await step(

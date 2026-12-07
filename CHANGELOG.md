@@ -37,20 +37,21 @@ All notable changes to Dopbase are documented in this file.
 - **Breaking:** `dopbase client connect` keeps your login for each server
   instead of deleting it. Its `--json` output has `logged_in` in place of
   `session_removed`.
+- **Breaking:** `~/.dopbase/config.toml` is now `~/.dopbase/dopbase.toml`, with
+  `server` and `environment` keys. The old file isn't read, so run
+  `dopbase client connect` and `dopbase env default` again after upgrading.
 - The CLI now calls the server it talks to `server` everywhere. `DOPBASE_URL`
   is now `DOPBASE_SERVER`, and while the old name is set every client command
   stops and asks you to rename it. `--json` output uses `server`,
   `previous_server` and `session_server` instead of `server_url`,
   `previous_server_url` and `session_server_url`.
-- `~/.dopbase/config.toml` is now `~/.dopbase/dopbase.toml`, with `server` and
-  `environment` keys. The CLI or the server moves it on first run and prints a
-  note. A default environment saved for a server other than the saved one
-  can't move with it, and the note names it.
 - `dopbase env default` run against `--server` or `DOPBASE_SERVER` also saves
   that server, because the default belongs to it. It saves the project and
   environment by name, and refuses where a project file picks the server.
 - `dopbase run` names the server and where its environment came from, such as
   `from argument` or the project file's path.
+- `dopbase status` shows the default environment as `project/environment` and
+  labels its files `Global config` and `Project config`.
 
 ## 0.2.3 - 2026-12-05
 

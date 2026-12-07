@@ -1,7 +1,7 @@
 // Post-build step for static hosts (e.g. Bunny Storage) that don't rewrite
 // extensionless URLs to .html files. Restructures the VitePress output from
-// `cli/client-connect.html` to `cli/client-connect/index.html`, so that
-// cleanUrls-style links (`/cli/client-connect`) resolve natively on the host.
+// `cli/connect.html` to `cli/connect/index.html`, so that
+// cleanUrls-style links (`/cli/connect`) resolve natively on the host.
 import { copyFileSync, mkdirSync, readdirSync, renameSync } from "node:fs";
 import { join, dirname, relative } from "node:path";
 

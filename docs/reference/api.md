@@ -486,7 +486,7 @@ user's link with `DELETE /api/v1/users/{id}/sso`.
 ## Compatibility
 
 `GET /api/v1/health` identifies the product, binary version, and API version.
-`dopbase client connect` validates this response before changing local client
+`dopbase connect` validates this response before changing local client
 configuration.
 
 Every API response also carries `X-Dopbase-Version` with the server's version.

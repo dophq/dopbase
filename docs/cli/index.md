@@ -15,7 +15,7 @@ Both server and client commands ship in the same `dopbase` executable:
 dopbase server start
 
 # Client role
-dopbase client status
+dopbase status
 dopbase login
 dopbase init
 dopbase env create payment-service/staging
@@ -52,7 +52,7 @@ See [environment variables](./environment-variables) for every supported
 ## Typical sequence
 
 1. Run `dopbase server start` and complete first-run setup, or obtain another Dopbase endpoint.
-2. Use implicit localhost or select another server with `dopbase client connect`.
+2. Use implicit localhost or select another server with `dopbase connect`.
 3. Authenticate with `dopbase login` or a scoped runner token.
 4. Run `dopbase init` from a directory with a `.env`, or pass a target and file explicitly.
 5. Pass an environment reference to secret, import, export, or run commands.

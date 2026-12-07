@@ -44,7 +44,7 @@ Without `--data-dir` or `DOPBASE_DATA_DIR`, the default data directory is `~/.do
 Inspect the current endpoint:
 
 ```bash
-dopbase client status
+dopbase status
 ```
 
 ```text
@@ -71,7 +71,7 @@ Set discussion-demo/development as the default environment.
 ```
 
 ```bash
-dopbase client status
+dopbase status
 ```
 
 ```text
@@ -150,7 +150,7 @@ Cleared the default environment.
 ```
 
 ```bash
-dopbase client status
+dopbase status
 ```
 
 ```text
@@ -169,19 +169,19 @@ Environment:     none (set with `dopbase env default <ENVIRONMENT_REF>`)
 The following failure was captured with no service listening on port 19999:
 
 ```bash
-dopbase client connect http://localhost:19999
+dopbase connect http://localhost:19999
 ```
 
 ```text
 Warning: Plain HTTP does not encrypt traffic to http://localhost:19999. Credentials and secrets could be exposed. Use HTTPS whenever possible.
 Error: Could not connect to Dopbase at http://localhost:19999.
-Check that the server is running and verify the active endpoint with `dopbase client status`.
+Check that the server is running and verify the active endpoint with `dopbase status`.
 ```
 
 Check the saved endpoint afterward:
 
 ```bash
-dopbase client status
+dopbase status
 ```
 
 ```text
@@ -227,7 +227,7 @@ Open `http://localhost:19000` and claim this new instance using its own setup to
 Switch in the client terminal:
 
 ```bash
-dopbase client connect http://localhost:19000
+dopbase connect http://localhost:19000
 ```
 
 Captured interaction, with redraws removed:
@@ -253,7 +253,7 @@ Run `dopbase login` to authenticate with the new server.
 The client uses a different data directory from both servers, so neither foreground server is stopped. If a foreground server shares your client data directory, stop it before switching. Releases after 0.2.1 leave out the `Background server stopped` line.
 
 ```bash
-dopbase client status
+dopbase status
 ```
 
 ```text
@@ -285,7 +285,7 @@ Logged in to http://localhost:19000.
 ```
 
 ```bash
-dopbase client status
+dopbase status
 ```
 
 ```text
@@ -301,7 +301,7 @@ Environment:     none (set with `dopbase env default <ENVIRONMENT_REF>`)
 
 ## Connect to a remote instance
 
-For an existing reachable HTTPS deployment, the command is `dopbase client connect https://dopbase.example.com`, followed by `dopbase login`. Replace that example URL with your endpoint. This remote example was not replayed; the URL is illustrative.
+For an existing reachable HTTPS deployment, the command is `dopbase connect https://dopbase.example.com`, followed by `dopbase login`. Replace that example URL with your endpoint. This remote example was not replayed; the URL is illustrative.
 
 The same confirmation and login steps apply. Select the final endpoint rather than a redirect. `DOPBASE_URL` must be unset before changing the saved connection.
 

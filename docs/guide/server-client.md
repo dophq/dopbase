@@ -72,7 +72,7 @@ Authenticate directly when using that default:
 dopbase login
 ```
 
-For another endpoint, `dopbase client connect` validates and saves the server in
+For another endpoint, `dopbase connect` validates and saves the server in
 `~/.dopbase/dopbase.toml`, then `login` stores its token in an encrypted login
 file for that server. Client state does not become a second source of truth for
 project secrets.
@@ -96,15 +96,15 @@ The same client and API model apply to both deployment types:
 
 ```bash
 # Another self-hosted instance
-dopbase client connect https://dopbase.internal.example
+dopbase connect https://dopbase.internal.example
 
 # Dopbase Cloud
-dopbase client connect <dopbase-cloud-url>
+dopbase connect <dopbase-cloud-url>
 ```
 
 Dopbase Cloud is planned as a managed server endpoint. It will not control or
 depend on an independent self-hosted installation. See [Dopbase Cloud](/cloud/)
-for its status, and [`dopbase client connect`](/cli/client-connect) for how the
+for its status, and [`dopbase connect`](/cli/connect) for how the
 client validates and saves a server.
 
 ## Connection failures

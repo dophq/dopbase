@@ -1,11 +1,11 @@
 ---
 title: "Connect the CLI to a server"
-description: "Select the Dopbase server used by later client commands with dopbase client connect, including the localhost default."
+description: "Select the Dopbase server used by later client commands with dopbase connect, including the localhost default."
 ---
 
-# `dopbase client connect`
+# `dopbase connect`
 
-`dopbase client connect` selects the server used by later client commands.
+`dopbase connect` selects the server used by later client commands.
 
 When no server has been selected, Dopbase uses the local default automatically:
 
@@ -26,9 +26,9 @@ dopbase login
 Select a self-hosted or Cloud endpoint:
 
 ```bash
-dopbase client connect https://dopbase.example.com
-dopbase client connect http://dopbase.internal.example
-dopbase client connect 192.168.1.20:8840
+dopbase connect https://dopbase.example.com
+dopbase connect http://dopbase.internal.example
+dopbase connect 192.168.1.20:8840
 ```
 
 The command normalizes the URL and verifies that it is a compatible Dopbase
@@ -61,7 +61,7 @@ again. There is no non-interactive bypass.
 If the current endpoint is a local server running from the same data
 directory, `connect` refuses to switch away from it and tells you to stop that
 server first. Stop it, then run `connect` again. Connecting to that server, for
-example with `client connect local` after using a remote server, works while it
+example with `connect local` after using a remote server, works while it
 runs. `connect` never stops a server or revokes browser sessions.
 
 Connecting does not authenticate. If you have no login saved for the new
@@ -76,7 +76,7 @@ dopbase login
 Use the `local` alias:
 
 ```bash
-dopbase client connect local
+dopbase connect local
 dopbase login
 ```
 
@@ -94,7 +94,7 @@ it. A DNS or TLS failure still stops the switch, since it doesn't mean the
 server is stopped:
 
 ```bash
-dopbase client connect local
+dopbase connect local
 dopbase server start
 dopbase login
 ```
@@ -110,7 +110,7 @@ environment override would remain active instead of the newly selected server.
 ## Cloud uses the same command
 
 ```bash
-dopbase client connect <dopbase-cloud-url>
+dopbase connect <dopbase-cloud-url>
 dopbase login
 ```
 
@@ -127,7 +127,7 @@ A repository can pick its own server with a project file, and that wins over
 the one saved here while you work inside it. See
 [Project file](./configuration#project-file).
 
-Use `dopbase client status` to inspect the effective endpoint and authentication
+Use `dopbase status` to inspect the effective endpoint and authentication
 status without displaying token contents. Read [client configuration](./configuration)
 for the file format, precedence rules, and multi-instance behavior.
 

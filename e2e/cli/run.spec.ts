@@ -270,8 +270,11 @@ test(
       expect(empty.stderr).toContain(
         "--command needs a command, such as --command 'npm start'.",
       );
+      // --command runs in cmd on Windows, which reads %NAME%.
+      const variable =
+        process.platform === "win32" ? '"%SSH_PRIVATE%"' : '"$SSH_PRIVATE"';
       expect(bare.stderr).toContain(
-        `--command doesn't replace {SSH_PRIVATE}. Write "$SSH_PRIVATE" instead; it holds the file's path.`,
+        `--command doesn't replace {SSH_PRIVATE}. Write ${variable} instead; it holds the file's path.`,
       );
       expect(bare.stderr).not.toContain("Dopbase:");
     });

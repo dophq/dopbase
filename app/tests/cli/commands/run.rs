@@ -704,6 +704,17 @@ fn a_runner_reference_is_optional_and_comes_from_the_argument_or_variable() {
   );
 }
 
+#[test]
+fn cmd_reads_a_variable_with_percent_signs_and_other_shells_with_a_dollar() {
+  use app::cli::commands::run::launch::Shell;
+  let shell = |name: &str| Shell {
+    program: name.into(),
+    name: name.into(),
+  };
+  assert_eq!(shell("cmd").variable("SSH_KEY"), r#""%SSH_KEY%""#);
+  assert_eq!(shell("sh").variable("SSH_KEY"), r#""$SSH_KEY""#);
+}
+
 fn launch_error(
   command: &[&str],
   script: Option<&str>,
@@ -792,13 +803,21 @@ fn launch_picks_a_known_shell_and_falls_back_to_sh() {
 #[test]
 fn launch_refuses_a_bare_mounted_placeholder_and_keeps_shell_braces() {
   use app::cli::commands::run::launch::{self, Launch};
+  // The hint is written for the shell that runs --command here.
+  let variable = if cfg!(windows) {
+    r#""%SSH_KEY%""#
+  } else {
+    r#""$SSH_KEY""#
+  };
   assert_eq!(
     launch_error(
       &[],
       Some("ssh -i {SSH_KEY} root@203.0.113.10"),
       &["TLS_CERT", "SSH_KEY"]
     ),
-    r#"--command doesn't replace {SSH_KEY}. Write "$SSH_KEY" instead; it holds the file's path."#
+    format!(
+      "--command doesn't replace {{SSH_KEY}}. Write {variable} instead; it holds the file's path."
+    )
   );
   // The first bare key in --mount order is the one named.
   assert!(

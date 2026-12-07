@@ -83,8 +83,21 @@ resets still require explicit setup.
 The [quick-start guide](./docs/guide/quick-start.md)
 covers sign-in, importing a `.env` file, and running an application with its secrets.
 
-Native release archives are available for macOS and Linux on AMD64 and ARM64,
-and for Windows on AMD64. The quick-start guide has the Windows install steps.
+## Supported platforms
+
+Every release ships a native build for each of these:
+
+| Platform | Architectures | Release archive                          |
+| -------- | ------------- | ---------------------------------------- |
+| macOS    | AMD64, ARM64  | `dopbase_<version>_darwin_<arch>.tar.gz` |
+| Linux    | AMD64, ARM64  | `dopbase_<version>_linux_<arch>.tar.gz`  |
+| Windows  | AMD64         | `dopbase_<version>_windows_amd64.zip`    |
+
+The install script covers macOS and Linux. On Windows, download the zip and
+follow the [Windows steps](./docs/guide/quick-start.md) in the quick-start
+guide. There, `dopbase run --command` runs its string with `cmd /C`, so
+variables are written `%NAME%`, and `dopbase env edit` isn't available yet.
+Anything else can run the Docker image.
 
 ## CLI reference
 

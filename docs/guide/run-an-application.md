@@ -333,8 +333,15 @@ as the parent, passes the terminal through, forwards a stop signal to the
 command, and exits with the command's exit code. With no terminal, the signal
 goes to the command's whole process group, as for `--command`. On Windows,
 Ctrl+C and Ctrl+Break reach the command straight from the console, and Dopbase
-waits for it to exit before deleting the files. If Dopbase itself is killed
-before it can clean up, the next `dopbase run` removes what was left.
+waits for it to exit before deleting the files. When the console window closes
+or the session ends, Dopbase ends the command first so it can still delete them.
+If Dopbase itself is killed before it can clean up, the next `dopbase run`
+removes what was left. On Windows the command and everything it started end
+with Dopbase, so they can't keep reading the secrets after that.
+
+On Windows a key named after a device, such as `CON`, `NUL`, `AUX` or `COM1`,
+can't be mounted, because Windows would open the device instead of a file.
+Store that secret under another name.
 
 ### How `--only` and `--preserve-env` differ
 

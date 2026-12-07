@@ -109,6 +109,9 @@ the release with:
 curl -fsSL https://dopbase.com/install.sh | sh
 ```
 
+On Windows, download `dopbase_<version>_windows_amd64.zip` from the release
+page and replace `dopbase.exe` with the one inside.
+
 The command exits with status 0 whether or not an update is available, and with
 status 1 when the release cannot be queried. Run it with `--json` for
 automation. No other command contacts GitHub.
@@ -362,7 +365,8 @@ symlinks, hard links, and documents larger than 8 MiB are rejected.
 Dopbase removes session files after success, cancellation, errors, Ctrl+C,
 and handled termination signals. A later `env edit` invocation removes
 abandoned sessions while preserving active sessions. Cleanup failures report
-the remaining directory. Linux and macOS are supported.
+the remaining directory. `env edit` runs on Linux and macOS; on Windows it
+stops with an error.
 
 External editors receive plaintext. Forced termination, power loss, disk
 snapshots, a compromised editor, or terminal recording can expose it. File

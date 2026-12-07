@@ -16,7 +16,10 @@ All notable changes to Dopbase are documented in this file.
   PowerShell steps to check and install it. There, `dopbase run` finds
   `.cmd` programs such as `npm`, `--command` runs its string with `cmd /C`,
   suggested commands are PowerShell, and Ctrl+C or Ctrl+Break stops the
-  server.
+  server. A command started by `dopbase run` ends with Dopbase, also when the
+  console window closes, and `--mount` refuses keys named after a Windows
+  device such as `CON` or `NUL`. `dopbase env edit` isn't available on Windows
+  yet.
 
 ### Changed
 

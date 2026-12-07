@@ -700,6 +700,17 @@ fn a_runner_reference_is_optional_and_comes_from_the_argument_or_variable() {
   );
 }
 
+#[test]
+fn cmd_reads_a_variable_with_percent_signs_and_other_shells_with_a_dollar() {
+  use app::cli::commands::run::launch::Shell;
+  let shell = |name: &str| Shell {
+    program: name.into(),
+    name: name.into(),
+  };
+  assert_eq!(shell("cmd").variable("SSH_KEY"), r#""%SSH_KEY%""#);
+  assert_eq!(shell("sh").variable("SSH_KEY"), r#""$SSH_KEY""#);
+}
+
 fn launch_error(
   command: &[&str],
   script: Option<&str>,
@@ -788,13 +799,21 @@ fn launch_picks_a_known_shell_and_falls_back_to_sh() {
 #[test]
 fn launch_refuses_a_bare_mounted_placeholder_and_keeps_shell_braces() {
   use app::cli::commands::run::launch::{self, Launch};
+  // The hint is written for the shell that runs --command here.
+  let variable = if cfg!(windows) {
+    r#""%SSH_KEY%""#
+  } else {
+    r#""$SSH_KEY""#
+  };
   assert_eq!(
     launch_error(
       &[],
       Some("ssh -i {SSH_KEY} root@203.0.113.10"),
       &["TLS_CERT", "SSH_KEY"]
     ),
-    r#"--command doesn't replace {SSH_KEY}. Write "$SSH_KEY" instead; it holds the file's path."#
+    format!(
+      "--command doesn't replace {{SSH_KEY}}. Write {variable} instead; it holds the file's path."
+    )
   );
   // The first bare key in --mount order is the one named.
   assert!(
@@ -1669,9 +1688,17 @@ fn a_mount_folder_is_private_and_a_new_run_sweeps_what_dead_runs_left() {
   assert_ne!(twin, path);
 
   // A name that isn't one plain file name can't steer the path. On Windows
-  // that includes a drive, a backslash and a `:` stream suffix.
+  // that includes a drive, a backslash, a `:` stream suffix and a device.
   #[cfg(windows)]
-  let windows_only = ["..\\escape", "a\\b", "C:escape", "key.pem:hidden", "a?b"].as_slice();
+  let windows_only = [
+    "..\\escape",
+    "a\\b",
+    "C:escape",
+    "key.pem:hidden",
+    "a?b",
+    "NUL.pem",
+  ]
+  .as_slice();
   #[cfg(not(windows))]
   let windows_only: &[&str] = &[];
   let odd_names = ["../escape", "a/b", "..", ""].iter().chain(windows_only);
@@ -1684,6 +1711,12 @@ fn a_mount_folder_is_private_and_a_new_run_sweeps_what_dead_runs_left() {
     let key = format!("ODD_{index}");
     let written = first.write(&key, Some(&odd), "x").unwrap();
     assert_eq!(written, first.path().join(&key), "{name}");
+  }
+  // A key that is a device name can't name the file or its folder there.
+  #[cfg(windows)]
+  {
+    let error = first.write("NUL", None, "x").unwrap_err().to_string();
+    assert!(error.contains("NUL is a device name"), "{error}");
   }
 
   // A run that died left a folder nobody holds. The next run removes it

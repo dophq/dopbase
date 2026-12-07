@@ -163,6 +163,7 @@ dependencies = [
  "utoipa",
  "utoipa-swagger-ui",
  "webbrowser",
+ "windows-sys 0.61.2",
  "zeroize",
  "zip",
 ]

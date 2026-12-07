@@ -22,13 +22,15 @@ use std::{
   path::{Component, Path, PathBuf},
 };
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use tempfile::TempDir;
 use zeroize::Zeroizing;
 
 use super::launch::Launch;
 use super::supervise::{self, Signals};
-use crate::{cli::secret_file, models::SecretInput, modules::secrets::model::SecretFile};
+use crate::{
+  cli::secret_file, models::SecretInput, modules::secrets::model::SecretFile, utils::file_name,
+};
 
 const SESSION_PREFIX: &str = "session-";
 const LOCK_NAME: &str = ".lock";
@@ -104,6 +106,14 @@ impl Session {
     file: Option<&SecretFile>,
     value: &str,
   ) -> Result<PathBuf> {
+    // The key names the file or its folder, and `NUL` there would send the
+    // secret to a device. Keys are letters, digits and `_`, so only the
+    // device names can trip this.
+    if cfg!(windows) && !file_name::windows_keeps(key) {
+      bail!(
+        "can't mount {key} on Windows, where {key} is a device name. Store the secret under another name."
+      );
+    }
     let bytes = file_contents(value, file)?;
     let path = match file.and_then(|file| plain_file_name(&file.name)) {
       Some(name) => {
@@ -222,14 +232,9 @@ pub(super) async fn run(
 }
 
 /// A file name that is one plain path part: no folders, no `.` or `..`.
-/// On Windows it also has none of the characters Windows forbids in a
-/// name: `a.pem:x` would write to a hidden stream of `a.pem` instead.
+/// On Windows it is also a name Windows keeps as an ordinary file.
 fn plain_file_name(name: &str) -> Option<&str> {
-  #[cfg(windows)]
-  if name
-    .chars()
-    .any(|character| character.is_control() || "<>:\"|?*".contains(character))
-  {
+  if cfg!(windows) && !file_name::windows_keeps(name) {
     return None;
   }
   let mut parts = Path::new(name).components();
@@ -245,7 +250,6 @@ fn plain_file_name(name: &str) -> Option<&str> {
 fn secure_root(root: &Path) -> Result<()> {
   #[cfg(unix)]
   {
-    use anyhow::bail;
     use std::io::ErrorKind;
     use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
     match fs::DirBuilder::new().mode(0o700).create(root) {

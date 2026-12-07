@@ -177,9 +177,11 @@ pub(super) async fn execute(
   let mut termination = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
   #[cfg(unix)]
   let mut interrupt = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())?;
-  #[cfg(not(unix))]
+  // `execute` refuses to run on Windows above; these only keep the select!
+  // below one piece of code for both platforms.
+  #[cfg(windows)]
   let mut termination = tokio::signal::windows::ctrl_break()?;
-  #[cfg(not(unix))]
+  #[cfg(windows)]
   let mut interrupt = tokio::signal::windows::ctrl_c()?;
   let mut session = Session::new(&root)?;
   let written = session.write(&text);

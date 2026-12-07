@@ -95,6 +95,8 @@ longer see them. 0.2.3 doesn't migrate the database.
 
 ### Fixed
 
+- `dopbase server start` stops with exit code 1 when its database file is
+  deleted or replaced while it runs. Before, it kept answering with errors.
 - **Show references** says why a reference stays as written, such as two
   secrets that refer to each other in a loop, and reveal returns it as
   `unfilled`. Before, every case read "Nothing fills in".

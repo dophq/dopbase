@@ -283,7 +283,7 @@ fn startup_banner_says_whether_errors_leave_the_server() {
     )
   };
   assert!(banner(true).contains(
-    "Reporting:  errors and traces go to Dopbase (DOPBASE_ERROR_REPORTING=false turns this off)"
+    "Reporting:  errors, traces and logs go to Dopbase (DOPBASE_ERROR_REPORTING=false turns this off)"
   ));
   assert!(!banner(false).contains("Reporting:"), "{}", banner(false));
 }

@@ -344,7 +344,7 @@ pub fn startup_banner(
   // With reporting off nothing leaves, so there is nothing to say.
   if error_reporting {
     rows.push(format!(
-      "Reporting:  errors and traces go to Dopbase ({ENV_ERROR_REPORTING}=false turns this off)"
+      "Reporting:  errors, traces and logs go to Dopbase ({ENV_ERROR_REPORTING}=false turns this off)"
     ));
   }
   rows.join("\n")

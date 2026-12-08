@@ -102,7 +102,7 @@ Bind:       127.0.0.1:8840
 Admin UI:   http://localhost:8840
 API:        http://localhost:8840/api/v1
 Config:     ~/.dopbase
-Reporting:  errors and traces go to Dopbase (DOPBASE_ERROR_REPORTING=false turns this off)
+Reporting:  errors, traces and logs go to Dopbase (DOPBASE_ERROR_REPORTING=false turns this off)
 ```
 
 A build from source leaves the `Reporting:` line out, because it never sends

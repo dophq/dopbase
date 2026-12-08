@@ -58,26 +58,60 @@ pub(super) async fn run(
   program: &str,
   signals: Signals,
 ) -> Result<ExitStatus> {
+  run_then(command, program, signals, || ()).await.0
+}
+
+/// [`run`], then `cleanup`, which runs whether the command ran, failed or
+/// never started. The listeners stay until `cleanup` is done: on Windows a
+/// Ctrl+C that no listener takes ends Dopbase, so a second press would stop
+/// it halfway through deleting mounted files.
+pub(super) async fn run_then<T>(
+  command: tokio::process::Command,
+  program: &str,
+  signals: Signals,
+  cleanup: impl FnOnce() -> T,
+) -> (Result<ExitStatus>, T) {
+  // Listening starts before the command does, so a signal that arrives
+  // while it starts is passed on instead of ending Dopbase.
   #[cfg(unix)]
-  {
-    // Listening starts before the command does, so a signal that arrives
-    // while it starts is passed on instead of ending Dopbase.
-    let listener = unix::Listener::new()?;
-    let mut command = command;
-    if signals == Signals::Group {
-      use std::os::unix::process::CommandExt;
-      command.as_std_mut().process_group(0);
-    }
-    let child = spawn(command, program)?;
-    listener.wait(child, signals).await
-  }
+  let listener = unix::Listener::new();
   #[cfg(windows)]
-  {
-    debug_assert_eq!(signals, Signals::Terminal);
-    let listener = windows::Listener::new()?;
-    let child = spawn(command, program)?;
-    listener.wait(child).await
+  let listener = windows::Listener::new();
+  let mut listener = match listener {
+    Ok(listener) => listener,
+    Err(error) => return (Err(error), cleanup()),
+  };
+  let status = start_and_wait(&mut listener, command, program, signals).await;
+  let cleaned = cleanup();
+  drop(listener);
+  (status, cleaned)
+}
+
+#[cfg(unix)]
+async fn start_and_wait(
+  listener: &mut unix::Listener,
+  mut command: tokio::process::Command,
+  program: &str,
+  signals: Signals,
+) -> Result<ExitStatus> {
+  if signals == Signals::Group {
+    use std::os::unix::process::CommandExt;
+    command.as_std_mut().process_group(0);
   }
+  let child = spawn(command, program)?;
+  listener.wait(child, signals).await
+}
+
+#[cfg(windows)]
+async fn start_and_wait(
+  listener: &mut windows::Listener,
+  command: tokio::process::Command,
+  program: &str,
+  signals: Signals,
+) -> Result<ExitStatus> {
+  debug_assert_eq!(signals, Signals::Terminal);
+  let child = spawn(command, program)?;
+  listener.wait(child).await
 }
 
 /// Starts the command. The `Command`, which holds the secrets as its
@@ -118,7 +152,7 @@ mod unix {
     }
 
     pub(super) async fn wait(
-      mut self,
+      &mut self,
       mut child: tokio::process::Child,
       signals: Signals,
     ) -> Result<ExitStatus> {
@@ -199,7 +233,7 @@ mod windows {
     }
 
     pub(super) async fn wait(
-      mut self,
+      &mut self,
       mut child: tokio::process::Child,
     ) -> Result<ExitStatus> {
       let job = Job::holding(&child)

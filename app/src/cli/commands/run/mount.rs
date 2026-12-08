@@ -223,9 +223,8 @@ pub(super) async fn run(
   for (key, path) in &paths {
     child.env(key, path);
   }
-  let status = supervise::run(child, &program, signals).await;
   // The files go whether the command ran, failed or never started.
-  let removed = session.remove();
+  let (status, removed) = supervise::run_then(child, &program, signals, || session.remove()).await;
   let status = status?;
   removed?;
   Ok(supervise::exit_code(status))

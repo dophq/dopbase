@@ -71,9 +71,7 @@ async function checkout(dir: string, head: string): Promise<void> {
 }
 
 /** A project with these environments, each holding its own WHERE value. */
-async function environments(
-  names: string[],
-): Promise<{
+async function environments(names: string[]): Promise<{
   project: Project;
   env: Record<string, Environment>;
   where: Record<string, string>;

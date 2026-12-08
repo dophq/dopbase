@@ -19,8 +19,9 @@ pub async fn transaction(
   request: Request,
   next: Next,
 ) -> Response {
-  // Fallback requests are web UI pages and assets; their paths can name
-  // projects, environments and secrets.
+  // Requests no route matched are web UI pages and assets, plus API paths
+  // that don't exist, which land here too. Their paths can name projects,
+  // environments and secrets, so none of them is recorded.
   let route = request
     .extensions()
     .get::<MatchedPath>()

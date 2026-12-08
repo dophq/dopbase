@@ -238,13 +238,15 @@ test(
       await expect(page).toHaveURL(/\/login\/help$/);
       await expect(footer()).toHaveText(/^Self-hosted, Dopbase \d/);
     });
-    await step("CLI approval keeps its note beside it", async () => {
-      await app.signIn(page);
-      await page.goto("/cli/approve");
-      await expect(page.getByTestId("auth-footer")).toContainText(
-        "Didn't run dopbase login?",
-      );
-      await expect(footer()).toHaveText(/^Self-hosted, Dopbase \d/);
-    });
+    await step(
+      "CLI approval shows the same footer, with nothing before it",
+      async () => {
+        await app.signIn(page);
+        await page.goto("/cli/approve");
+        await expect(page.getByTestId("auth-footer")).toHaveText(
+          /^Self-hosted, Dopbase \d/,
+        );
+      },
+    );
   },
 );

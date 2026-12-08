@@ -327,11 +327,13 @@ describe("useCliApproveController", () => {
     expect(c.closingIn.value).toBeNull();
   });
 
-  it("goes back to the dashboard without deciding anything", async () => {
+  it("closes the tab on request without deciding anything", async () => {
+    const close = vi.spyOn(window, "close").mockImplementation(() => {});
+    onTestFinished(() => close.mockRestore());
     const { controller: c } = mountController(useCliApproveController);
     await settle();
-    await c.goBack();
-    expect(routerPush).toHaveBeenCalledWith({ path: "/" });
+    c.closeTab();
+    expect(close).toHaveBeenCalledOnce();
     expect(authApi.denyCliLogin).not.toHaveBeenCalled();
     expect(authApi.logout).not.toHaveBeenCalled();
   });

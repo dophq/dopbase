@@ -33,9 +33,20 @@ export interface BootstrapAdminResponse {
 
 const BASE = "/api/v1/bootstrap";
 
-export async function fetchBootstrapStatus(): Promise<BootstrapStatus> {
-  const { data } = await apiRequest<BootstrapStatus>(`${BASE}/status`);
-  return data;
+let pendingStatus: Promise<BootstrapStatus> | undefined;
+
+/**
+ * Callers that ask while a request is in flight share it: main.ts and the
+ * auth store both ask on every page load. Once it settles the next call
+ * asks again, so the state after setup or a restore is current.
+ */
+export function fetchBootstrapStatus(): Promise<BootstrapStatus> {
+  pendingStatus ??= apiRequest<BootstrapStatus>(`${BASE}/status`)
+    .then(({ data }) => data)
+    .finally(() => {
+      pendingStatus = undefined;
+    });
+  return pendingStatus;
 }
 
 /** Claims an uninitialized server. Starts the returned browser session. */

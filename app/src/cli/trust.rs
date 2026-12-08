@@ -4,7 +4,7 @@
 
 use super::{
   client::CliCancelled,
-  local_config::{ResolvedServer, ServerSource},
+  local_config::{self, ResolvedServer, ServerSource},
   prompt, session,
 };
 use crate::constants::config::ENV_SERVER;
@@ -46,6 +46,17 @@ pub fn ensure(server: &ResolvedServer) -> Result<()> {
 /// Whether credentials may go to the active server without asking.
 pub fn is_trusted(server: &ResolvedServer) -> Result<bool> {
   if !matches!(server.source, ServerSource::Project) {
+    return Ok(true);
+  }
+  // A project file naming the server your global file saves picks nothing
+  // you didn't pick yourself.
+  if server
+    .config
+    .server
+    .as_deref()
+    .and_then(|saved| local_config::normalize(saved).ok())
+    .is_some_and(|saved| saved == server.url)
+  {
     return Ok(true);
   }
   // A saved credential counts only once it decrypts and names this server.

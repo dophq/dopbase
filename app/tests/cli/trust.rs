@@ -53,6 +53,20 @@ fn a_server_you_picked_yourself_is_trusted() {
 }
 
 #[test]
+fn a_project_file_naming_the_server_your_global_file_saves_is_trusted() {
+  let directory = TempDir::new().unwrap();
+  let server = ResolvedServer {
+    config: ClientConfig {
+      server: Some(format!("{URL}/")),
+      ..ClientConfig::default()
+    },
+    ..from_project_file(&directory)
+  };
+
+  assert!(trust::is_trusted(&server).unwrap());
+}
+
+#[test]
 fn a_saved_login_for_the_server_trusts_it() {
   let directory = TempDir::new().unwrap();
   let server = from_project_file(&directory);

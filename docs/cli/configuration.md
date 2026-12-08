@@ -141,8 +141,9 @@ computer hasn't used, Dopbase asks before it sends any credential:
 ```
 
 A yes adds the server to `trusted-servers` beside `dopbase.toml`, and Dopbase
-doesn't ask again. A server you already have a login or a folder token for
-counts as confirmed. Without a terminal the command stops and tells you to
+doesn't ask again. A server you already have a login or a folder token for,
+or the one your global file saves, counts as confirmed, and so does the
+server `dopbase init` writes into the project file. Without a terminal the command stops and tells you to
 confirm it in a terminal or set `DOPBASE_SERVER`. A server from `--server`,
 `DOPBASE_SERVER` or the global file is your own choice, so Dopbase never asks
 about it.

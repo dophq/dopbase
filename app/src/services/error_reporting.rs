@@ -53,6 +53,13 @@ pub const ENVIRONMENT: &str = if cfg!(debug_assertions) {
 
 pub const TRACES_SAMPLE_RATE: f32 = if cfg!(debug_assertions) { 1.0 } else { 0.1 };
 
+/// Whether an ERROR log opens a Sentry issue. tower-http also logs every
+/// 5xx response as "response failed", with no detail and grouped across
+/// all routes, so it would be a second issue for one failure.
+pub fn opens_issue(metadata: &tracing::Metadata<'_>) -> bool {
+  *metadata.level() == tracing::Level::ERROR && metadata.target() != "tower_http::trace::on_failure"
+}
+
 /// Starts the Sentry client when reporting is on and returns the guard that
 /// flushes queued events when dropped.
 ///

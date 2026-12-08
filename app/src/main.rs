@@ -1,5 +1,9 @@
 use sentry::integrations::tracing::{ErrorLayer, LogLayer, SpanLayer};
-use tracing_subscriber::{EnvFilter, filter::LevelFilter, prelude::*};
+use tracing_subscriber::{
+  EnvFilter,
+  filter::{LevelFilter, filter_fn},
+  prelude::*,
+};
 
 // No `#[tokio::main]`: Sentry has to start before the runtime does.
 fn main() {
@@ -15,7 +19,9 @@ fn main() {
     .with(tracing_subscriber::fmt::layer().with_writer(std::io::stderr))
     .with(reporting.then(|| SpanLayer::new().with_filter(LevelFilter::INFO)))
     .with(reporting.then(|| LogLayer::new().with_filter(LevelFilter::INFO)))
-    .with(reporting.then(|| ErrorLayer::new().with_filter(LevelFilter::ERROR)))
+    .with(reporting.then(|| {
+      ErrorLayer::new().with_filter(filter_fn(app::services::error_reporting::opens_issue))
+    }))
     .init();
   let json = cli.json;
   // The runtime stays alive until `process::exit`, as it did under

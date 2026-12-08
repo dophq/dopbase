@@ -132,6 +132,8 @@ windows-sys = { version = "0.61", features = [
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
+# Captures what would reach Sentry, for the tests that check what leaves.
+sentry = { version = "0.49.6", default-features = false, features = ["test"] }
 # Signs ID tokens for the mock identity provider in the SSO tests.
 p256 = { version = "0.13", features = ["ecdsa"] }
 

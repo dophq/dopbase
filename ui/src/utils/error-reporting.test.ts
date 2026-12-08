@@ -50,6 +50,30 @@ describe("scrubText", () => {
     );
   });
 
+  it("cuts a quoted URL down to its route", () => {
+    expect(
+      scrubText(
+        `blocked “${ORIGIN}/projects/payments/prod/secrets”`,
+        router,
+        ORIGIN,
+      ),
+    ).toBe("blocked “/projects/:projectRef/:environmentName/secrets”");
+  });
+
+  it("drops the attributes that can name a secret from an element selector", () => {
+    expect(
+      scrubText(
+        'td.px-2 > button.inline-flex[aria-label="Reveal STRIPE_KEY"][type="button"][title="Copy STRIPE_KEY"]',
+        router,
+        ORIGIN,
+      ),
+    ).toBe('td.px-2 > button.inline-flex[type="button"]');
+  });
+
+  it("replaces this server's hostname", () => {
+    expect(scrubText("GET vault.acme.test", router, ORIGIN)).toBe("GET [host]");
+  });
+
   it("leaves slashes inside words alone", () => {
     expect(scrubText("Mozilla/5.0 and/or 1/2", router, ORIGIN)).toBe(
       "Mozilla/5.0 and/or 1/2",
@@ -155,5 +179,45 @@ describe("startErrorReporting", () => {
       "http.query": { value: "/api/v1/agents/*" },
       "http.response.status_code": 200,
     });
+  });
+
+  it("keeps this server's hostname out of a streamed fetch span", () => {
+    const host = location.hostname;
+    const span = start().beforeSendSpan!({
+      trace_id: "t",
+      span_id: "s",
+      name: `GET ${host}`,
+      start_timestamp: 0,
+      status: "ok",
+      is_segment: false,
+      attributes: {
+        "url.full": `${location.origin}/api/v1/agents/a1/tokens`,
+        "url.domain": host,
+        "server.address": host,
+      },
+    });
+
+    expect(JSON.stringify(span)).not.toContain(host);
+  });
+
+  it("sends nothing from a span it fails to scrub", () => {
+    const span = start().beforeSendSpan!({
+      trace_id: "t",
+      span_id: "s",
+      name: "GET /api/v1/agents/a1/tokens",
+      start_timestamp: 0,
+      status: "ok",
+      is_segment: false,
+      attributes: {
+        "url.full": `${location.origin}/api/v1/agents/a1/tokens`,
+        get broken(): string {
+          throw new Error("unreadable");
+        },
+      },
+    });
+
+    expect(
+      JSON.stringify({ name: span.name, attributes: span.attributes }),
+    ).not.toContain("a1");
   });
 });

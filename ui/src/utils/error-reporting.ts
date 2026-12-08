@@ -40,26 +40,49 @@ export function startErrorReporting(
 }
 
 /**
- * A URL or path, at the start of the text or after whitespace. Requiring
- * the whitespace keeps tokens such as `Mozilla/5.0` intact.
+ * A URL or path, at the start of the text or after whitespace, a quote, a
+ * bracket or `=`. The lead can't be a letter, which keeps tokens such as
+ * `Mozilla/5.0` intact.
  */
-const URL_OR_PATH = /(^|\s)(https?:\/\/[^\s"'<>]+|\/[^\s"'<>]*)/g;
+const URL_OR_PATH =
+  /(^|[\s"'“‘(=])(https?:\/\/[^\s"'”’<>()]+|\/[^\s"'”’<>()]*)/g;
 
 /**
- * Replaces every URL and path in `text` with its route. Page paths become
- * the router's pattern (`/projects/:projectRef`), API paths keep only their
- * resource (`/api/v1/environments/*`), and other sites keep only their
- * origin. Hostnames, ids, names and query strings never survive.
+ * An attribute the SDK copies into element selectors for click breadcrumbs
+ * and web vitals spans. The UI puts secret, project and environment names
+ * and the CLI approval code into these. Values aren't escaped, so the match
+ * runs to the `"]` that ends the attribute rather than the first quote.
+ */
+const SELECTOR_ATTRIBUTE =
+  /\[(?:aria-label|name|title|alt)="[\s\S]*?"\](?=\[|\s>\s|$)/g;
+
+/**
+ * Cuts `text` down to what can leave the browser. Same-origin URLs and
+ * paths become their route: page paths the router's pattern
+ * (`/projects/:projectRef`), API paths their resource
+ * (`/api/v1/environments/*`). Other sites keep only their origin. Element
+ * selectors lose the attributes that can hold names, and this server's
+ * hostname becomes `[host]`.
  */
 export function scrubText(
   text: string,
   router: Router,
   origin: string,
 ): string {
-  return text.replace(
-    URL_OR_PATH,
-    (_, lead: string, url: string) => lead + routeOf(url, router, origin),
-  );
+  const { hostname } = new URL(origin);
+  return text
+    .replace(
+      URL_OR_PATH,
+      (_, lead: string, url: string) => lead + routeOf(url, router, origin),
+    )
+    .replace(SELECTOR_ATTRIBUTE, "")
+    .replace(hostPattern(hostname), "[host]");
+}
+
+/** The hostname as a whole token, not as part of a longer name. */
+function hostPattern(hostname: string): RegExp {
+  const escaped = hostname.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?<![\\w.-])${escaped}(?![\\w.-])`, "g");
 }
 
 function routeOf(url: string, router: Router, origin: string): string {
@@ -118,8 +141,15 @@ function scrubBreadcrumb(
 type Span = Parameters<NonNullable<Sentry.BrowserOptions["beforeSendSpan"]>>[0];
 
 function scrubSpan(span: Span, scrub: Scrub): Span {
-  span.name = scrub(span.name);
-  scrubValues(span.attributes, scrub);
+  try {
+    span.name = scrub(span.name);
+    scrubValues(span.attributes, scrub);
+  } catch {
+    // The SDK sends the span unmodified when this callback throws, so a
+    // failure has to clear it here.
+    span.name = "/*";
+    span.attributes = {};
+  }
   return span;
 }
 

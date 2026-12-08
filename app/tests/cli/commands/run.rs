@@ -206,6 +206,8 @@ async fn live_fetch_refreshes_encrypted_cache_and_falls_back_only_on_availabilit
   assert!(matches!(live.source, RuntimeSource::Live { .. }));
   assert_eq!(live.files["API_TOKEN"].name, "token.pem");
 
+  // Only the Unix mode checks read the key and lock paths.
+  #[cfg_attr(not(unix), allow(unused_variables))]
   let (key_path, cache_path, lock_path) = cache_paths(&server);
   let stored = fs::read(&cache_path).unwrap();
   for marker in [
@@ -702,6 +704,17 @@ fn a_runner_reference_is_optional_and_comes_from_the_argument_or_variable() {
   );
 }
 
+#[test]
+fn cmd_reads_a_variable_with_percent_signs_and_other_shells_with_a_dollar() {
+  use app::cli::commands::run::launch::Shell;
+  let shell = |name: &str| Shell {
+    program: name.into(),
+    name: name.into(),
+  };
+  assert_eq!(shell("cmd").variable("SSH_KEY"), r#""%SSH_KEY%""#);
+  assert_eq!(shell("sh").variable("SSH_KEY"), r#""$SSH_KEY""#);
+}
+
 fn launch_error(
   command: &[&str],
   script: Option<&str>,
@@ -733,7 +746,10 @@ fn launch_takes_one_form_of_command() {
     panic!("expected a shell launch, got {shell:?}");
   };
   assert_eq!(kept, script);
-  assert_eq!(shell.shell_name(), Some("sh"));
+  assert_eq!(
+    shell.shell_name(),
+    Some(if cfg!(windows) { "cmd" } else { "sh" })
+  );
 
   assert_eq!(
     launch_error(&["npm", "start"], Some("npm start"), &[]),
@@ -787,13 +803,21 @@ fn launch_picks_a_known_shell_and_falls_back_to_sh() {
 #[test]
 fn launch_refuses_a_bare_mounted_placeholder_and_keeps_shell_braces() {
   use app::cli::commands::run::launch::{self, Launch};
+  // The hint is written for the shell that runs --command here.
+  let variable = if cfg!(windows) {
+    r#""%SSH_KEY%""#
+  } else {
+    r#""$SSH_KEY""#
+  };
   assert_eq!(
     launch_error(
       &[],
       Some("ssh -i {SSH_KEY} root@203.0.113.10"),
       &["TLS_CERT", "SSH_KEY"]
     ),
-    r#"--command doesn't replace {SSH_KEY}. Write "$SSH_KEY" instead; it holds the file's path."#
+    format!(
+      "--command doesn't replace {{SSH_KEY}}. Write {variable} instead; it holds the file's path."
+    )
   );
   // The first bare key in --mount order is the one named.
   assert!(
@@ -1079,6 +1103,66 @@ printf ok | tr a-z A-Z && exit 23"#;
   assert!(result.status.success(), "{stderr}");
   assert!(stderr.contains("source=live\n"), "{stderr}");
   assert!(!stderr.contains("shell="), "{stderr}");
+}
+
+/// An environment holding `API_KEY`, for the Windows run tests.
+#[cfg(windows)]
+async fn windows_fixture() -> (super::support::Fixture, String) {
+  let fixture = super::support::Fixture::new().await;
+  let id = fixture.environment().await;
+  fixture
+    .request(
+      reqwest::Method::PUT,
+      &format!("/api/v1/environments/{id}/secrets/API_KEY"),
+      Some(json!({ "value": "runtime-private-marker" })),
+    )
+    .await;
+  (fixture, id)
+}
+
+// Node installs `npm`, `npx` and `yarn` as `.cmd` scripts, which Windows
+// only finds through PATHEXT.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread")]
+async fn run_on_windows_starts_a_cmd_script_by_name_and_returns_its_exit_code() {
+  use super::support::output;
+  let (fixture, id) = windows_fixture().await;
+  let bin = fixture.directory.path().join("bin");
+  fs::create_dir(&bin).unwrap();
+  fs::write(bin.join("tool.cmd"), "@echo %API_KEY%\r\n@exit /b 23\r\n").unwrap();
+  let inherited = std::env::var_os("PATH").unwrap_or_default();
+  let path =
+    std::env::join_paths(std::iter::once(bin).chain(std::env::split_paths(&inherited))).unwrap();
+
+  let mut command = fixture.command();
+  command.env("PATH", path).args(["run", &id, "--", "tool"]);
+  let result = output(command, None).await;
+
+  let stderr = String::from_utf8_lossy(&result.stderr);
+  assert_eq!(result.status.code(), Some(23), "{stderr}");
+  assert_eq!(
+    String::from_utf8_lossy(&result.stdout).trim(),
+    "runtime-private-marker"
+  );
+}
+
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread")]
+async fn run_command_on_windows_runs_the_string_with_cmd() {
+  use super::support::output;
+  let (fixture, id) = windows_fixture().await;
+
+  let mut command = fixture.command();
+  command.args(["run", &id, "-c", "echo %API_KEY%& exit /b 24"]);
+  let result = output(command, None).await;
+
+  let stderr = String::from_utf8_lossy(&result.stderr);
+  assert_eq!(result.status.code(), Some(24), "{stderr}");
+  assert_eq!(
+    String::from_utf8_lossy(&result.stdout).trim(),
+    "runtime-private-marker"
+  );
+  assert!(stderr.contains("shell=cmd"), "{stderr}");
 }
 
 #[cfg(unix)]
@@ -1556,24 +1640,31 @@ fn mount_swaps_placeholders_and_writes_the_original_bytes() {
   );
 }
 
-#[cfg(unix)]
+// Windows has no file modes: there the folder inherits the ACL of the
+// user's temporary directory, and only the mode asserts are left out.
 #[test]
 fn a_mount_folder_is_private_and_a_new_run_sweeps_what_dead_runs_left() {
   use app::cli::commands::run::mount::Session;
   use app::modules::secrets::model::{FileEncoding, SecretFile};
   use base64::{Engine, engine::general_purpose::STANDARD};
+  #[cfg(unix)]
   use std::os::unix::fs::PermissionsExt;
 
+  #[cfg(unix)]
   let mode = |path: &std::path::Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
   let base = TempDir::new().unwrap();
   let root = base.path().join("dopbase-run-test");
   let first = Session::create(&root).unwrap();
-  assert_eq!(mode(&root), 0o700);
-  assert_eq!(mode(first.path()), 0o700);
+  #[cfg(unix)]
+  {
+    assert_eq!(mode(&root), 0o700);
+    assert_eq!(mode(first.path()), 0o700);
+  }
 
   // A plain secret is a file named after its key.
   let plain = first.write("SSH_PRIVATE", None, "value").unwrap();
   assert_eq!(plain, first.path().join("SSH_PRIVATE"));
+  #[cfg(unix)]
   assert_eq!(mode(&plain), 0o600);
   assert_eq!(fs::read(&plain).unwrap(), b"value");
 
@@ -1587,8 +1678,11 @@ fn a_mount_folder_is_private_and_a_new_run_sweeps_what_dead_runs_left() {
     .write("KEYSTORE", Some(&keystore), &STANDARD.encode([1, 0, 255]))
     .unwrap();
   assert_eq!(path, first.path().join("KEYSTORE").join("release.jks"));
-  assert_eq!(mode(&path), 0o600);
-  assert_eq!(mode(path.parent().unwrap()), 0o700);
+  #[cfg(unix)]
+  {
+    assert_eq!(mode(&path), 0o600);
+    assert_eq!(mode(path.parent().unwrap()), 0o700);
+  }
   assert_eq!(fs::read(&path).unwrap(), [1, 0, 255]);
   // The same file name under another key lands somewhere else.
   let twin = first
@@ -1596,16 +1690,36 @@ fn a_mount_folder_is_private_and_a_new_run_sweeps_what_dead_runs_left() {
     .unwrap();
   assert_ne!(twin, path);
 
-  // A name that isn't one plain file name can't steer the path.
-  for name in ["../escape", "a/b", "..", ""] {
+  // A name that isn't one plain file name can't steer the path. On Windows
+  // that includes a drive, a backslash, a `:` stream suffix and a device.
+  #[cfg(windows)]
+  let windows_only = [
+    "..\\escape",
+    "a\\b",
+    "C:escape",
+    "key.pem:hidden",
+    "a?b",
+    "NUL.pem",
+  ]
+  .as_slice();
+  #[cfg(not(windows))]
+  let windows_only: &[&str] = &[];
+  let odd_names = ["../escape", "a/b", "..", ""].iter().chain(windows_only);
+  for (index, &name) in odd_names.enumerate() {
     let odd = SecretFile {
       name: name.into(),
       encoding: FileEncoding::Text,
       size: 1,
     };
-    let key = format!("ODD_{}", name.len());
+    let key = format!("ODD_{index}");
     let written = first.write(&key, Some(&odd), "x").unwrap();
     assert_eq!(written, first.path().join(&key), "{name}");
+  }
+  // A key that is a device name can't name the file or its folder there.
+  #[cfg(windows)]
+  {
+    let error = first.write("NUL", None, "x").unwrap_err().to_string();
+    assert!(error.contains("NUL is a device name"), "{error}");
   }
 
   // A run that died left a folder nobody holds. The next run removes it
@@ -1628,10 +1742,13 @@ fn a_mount_folder_is_private_and_a_new_run_sweeps_what_dead_runs_left() {
   );
 
   // A folder other users could open is refused.
-  let open = base.path().join("open");
-  fs::create_dir(&open).unwrap();
-  fs::set_permissions(&open, fs::Permissions::from_mode(0o755)).unwrap();
-  assert!(Session::create(&open).is_err());
+  #[cfg(unix)]
+  {
+    let open = base.path().join("open");
+    fs::create_dir(&open).unwrap();
+    fs::set_permissions(&open, fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(Session::create(&open).is_err());
+  }
   let file = base.path().join("not-a-folder");
   fs::write(&file, "").unwrap();
   assert!(Session::create(&file).is_err());

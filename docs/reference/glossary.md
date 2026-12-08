@@ -18,7 +18,7 @@ of an email, an owner who answers for it, and never reaches more than its owner.
 ## Client configuration
 
 Per-user machine-global state stored in `~/.dopbase/config.toml` on macOS and
-Linux. It contains the selected server but no token, project, environment, or
+Linux, or `%USERPROFILE%\.dopbase\config.toml` on Windows. It contains the selected server but no token, project, environment, or
 secret value.
 
 ## Audit event

@@ -49,6 +49,9 @@ the shell, as in `shell=zsh`. A stored secret called `SHELL` reaches the
 command like any other secret but never picks the shell. Dopbase never prints
 the string, because it can hold a token you typed in.
 
+On Windows the string always runs with `cmd /C`, so a variable is written
+`%API_TOKEN%` instead of `$API_TOKEN`.
+
 The shell isn't interactive, so it skips `.zshrc` and `.bashrc`, and aliases or
 functions defined there don't exist in the string. zsh still reads `~/.zshenv`.
 Programs on your `PATH` work, including interactive ones such as `ssh` or
@@ -322,14 +325,23 @@ code](#names-that-load-code) must be named in `--only` as well.
 The files live in a folder only you can open. On Linux that is under
 `$XDG_RUNTIME_DIR` when it is set, which is memory only. Otherwise, and on
 macOS, it is your temporary directory, so the file is on disk while the
-command runs.
+command runs. On Windows it is the temporary folder in your user profile.
 
 A plain `dopbase run` replaces itself with your command. A mounted run can't,
 because something has to delete the files afterwards, so Dopbase stays running
 as the parent, passes the terminal through, forwards a stop signal to the
 command, and exits with the command's exit code. With no terminal, the signal
-goes to the command's whole process group, as for `--command`. If Dopbase itself is killed
-before it can clean up, the next `dopbase run` removes what was left.
+goes to the command's whole process group, as for `--command`. On Windows,
+Ctrl+C and Ctrl+Break reach the command straight from the console, and Dopbase
+waits for it to exit before deleting the files. When the console window closes
+or the session ends, Dopbase ends the command first so it can still delete them.
+If Dopbase itself is killed before it can clean up, the next `dopbase run`
+removes what was left. On Windows the command and everything it started end
+with Dopbase, so they can't keep reading the secrets after that.
+
+On Windows a key named after a device, such as `CON`, `NUL`, `AUX` or `COM1`,
+can't be mounted, because Windows would open the device instead of a file.
+Store that secret under another name.
 
 ### How `--only` and `--preserve-env` differ
 

@@ -18,7 +18,7 @@
 use std::{
   collections::{BTreeMap, HashMap},
   fs::{self, File, OpenOptions},
-  io::{ErrorKind, Write},
+  io::Write,
   path::{Component, Path, PathBuf},
 };
 
@@ -28,7 +28,9 @@ use zeroize::Zeroizing;
 
 use super::launch::Launch;
 use super::supervise::{self, Signals};
-use crate::{cli::secret_file, models::SecretInput, modules::secrets::model::SecretFile};
+use crate::{
+  cli::secret_file, models::SecretInput, modules::secrets::model::SecretFile, utils::file_name,
+};
 
 const SESSION_PREFIX: &str = "session-";
 const LOCK_NAME: &str = ".lock";
@@ -104,6 +106,14 @@ impl Session {
     file: Option<&SecretFile>,
     value: &str,
   ) -> Result<PathBuf> {
+    // The key names the file or its folder, and `NUL` there would send the
+    // secret to a device. Keys are letters, digits and `_`, so only the
+    // device names can trip this.
+    if cfg!(windows) && !file_name::windows_keeps(key) {
+      bail!(
+        "can't mount {key} on Windows, where {key} is a device name. Store the secret under another name."
+      );
+    }
     let bytes = file_contents(value, file)?;
     let path = match file.and_then(|file| plain_file_name(&file.name)) {
       Some(name) => {
@@ -222,7 +232,11 @@ pub(super) async fn run(
 }
 
 /// A file name that is one plain path part: no folders, no `.` or `..`.
+/// On Windows it is also a name Windows keeps as an ordinary file.
 fn plain_file_name(name: &str) -> Option<&str> {
+  if cfg!(windows) && !file_name::windows_keeps(name) {
+    return None;
+  }
   let mut parts = Path::new(name).components();
   match (parts.next(), parts.next()) {
     (Some(Component::Normal(part)), None) if part == name => Some(name),
@@ -236,6 +250,7 @@ fn plain_file_name(name: &str) -> Option<&str> {
 fn secure_root(root: &Path) -> Result<()> {
   #[cfg(unix)]
   {
+    use std::io::ErrorKind;
     use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
     match fs::DirBuilder::new().mode(0o700).create(root) {
       Ok(()) => {}
@@ -262,15 +277,14 @@ fn secure_root(root: &Path) -> Result<()> {
 }
 
 fn create_private_dir(path: &Path) -> Result<()> {
-  let mut builder = fs::DirBuilder::new();
   #[cfg(unix)]
-  {
+  let created = {
     use std::os::unix::fs::DirBuilderExt;
-    builder.mode(0o700);
-  }
-  builder
-    .create(path)
-    .with_context(|| format!("could not create {}", path.display()))
+    fs::DirBuilder::new().mode(0o700).create(path)
+  };
+  #[cfg(not(unix))]
+  let created = fs::create_dir(path);
+  created.with_context(|| format!("could not create {}", path.display()))
 }
 
 fn open_lock(path: &Path) -> Result<File> {

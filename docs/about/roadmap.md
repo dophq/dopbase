@@ -64,6 +64,7 @@ Done so far:
 - `dopbase run --command` for shell strings with pipes and `&&`
 - Secret references such as `${DB_PASS}`, off by default
 - A password check before sensitive actions, at an interval you set
+- Native Windows builds for x64, shipped as a zip with each release
 
 Still to come:
 
@@ -126,6 +127,6 @@ changing without notice, and Dopbase Cloud opens to teams around the world.
 - High availability
 - Enterprise policies and SCIM
 - Dedicated or regional deployments
-- Native Windows binaries
+- Windows ARM64 binaries and a PowerShell installer
 
 See [product status](/guide/product-status) for current capabilities and operational boundaries.

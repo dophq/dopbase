@@ -193,7 +193,9 @@ test(
       async () => {
         const lines = (await readFile(path, "utf8")).trim().split("\n");
         expect(written.exported).toBe(lines.length);
-        expect((await stat(path)).mode & 0o077).toBe(0);
+        // Windows has no mode bits: the file keeps the ACL of its folder.
+        if (process.platform !== "win32")
+          expect((await stat(path)).mode & 0o077).toBe(0);
       },
     );
     const exists = await step(

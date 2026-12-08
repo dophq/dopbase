@@ -17,7 +17,7 @@
   <a href="https://sonarcloud.io/component_measures?id=dophq_dopbase&metric=coverage"><img src="https://img.shields.io/sonar/coverage/dophq_dopbase?server=https%3A%2F%2Fsonarcloud.io&style=flat-square" alt="Test coverage on SonarQube Cloud" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/github/license/dopbase/dopbase?style=flat-square&color=863BFF" alt="Apache 2.0 license" /></a>
   <a href="https://dopbase.com"><img src="https://img.shields.io/badge/website-dopbase.com-863BFF?style=flat-square" alt="Dopbase website" /></a>
-  <a href="./docs/guide/quick-start.md"><img src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux-863BFF?style=flat-square" alt="Supported platforms: macOS and Linux" /></a>
+  <a href="./docs/guide/quick-start.md"><img src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-863BFF?style=flat-square" alt="Supported platforms: macOS, Linux and Windows" /></a>
   <a href="./docs/guide/quick-start.md"><img src="https://img.shields.io/badge/arch-AMD64%20%7C%20ARM64-863BFF?style=flat-square" alt="Supported architectures: AMD64 and ARM64" /></a>
 </p>
 
@@ -83,7 +83,21 @@ resets still require explicit setup.
 The [quick-start guide](./docs/guide/quick-start.md)
 covers sign-in, importing a `.env` file, and running an application with its secrets.
 
-Native release archives are available for macOS and Linux on AMD64 and ARM64.
+## Supported platforms
+
+Every release ships a native build for each of these:
+
+| Platform | Architectures | Release archive                          |
+| -------- | ------------- | ---------------------------------------- |
+| macOS    | AMD64, ARM64  | `dopbase_<version>_darwin_<arch>.tar.gz` |
+| Linux    | AMD64, ARM64  | `dopbase_<version>_linux_<arch>.tar.gz`  |
+| Windows  | AMD64         | `dopbase_<version>_windows_amd64.zip`    |
+
+The install script covers macOS and Linux. On Windows, download the zip and
+follow the [Windows steps](./docs/guide/quick-start.md) in the quick-start
+guide. There, `dopbase run --command` runs its string with `cmd /C`, so
+variables are written `%NAME%`, and `dopbase env edit` isn't available yet.
+Anything else can run the Docker image.
 
 ## CLI reference
 

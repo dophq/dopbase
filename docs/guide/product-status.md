@@ -46,7 +46,8 @@ documentation, and SQLite storage in one executable.
 - Root-only full-instance encrypted backups with account-aware restore
 - Audit records in a hash chain, with `dopbase audit verify`, `list`, and
   `export`, and configurable retention
-- Self-hosted binaries for macOS and Linux on AMD64 and ARM64
+- Self-hosted binaries for macOS and Linux on AMD64 and ARM64, and for
+  Windows on AMD64
 
 ## Current boundaries
 
@@ -61,11 +62,17 @@ master key before you upgrade. Databases and `.dop` backups from releases before
 supported. Keep the matching master key with every backup, and test restores
 before relying on them for recovery.
 
-Dopbase Cloud is not available yet. The current release does not include
-native Windows binaries, automatic upgrades, or managed backups.
+Dopbase Cloud is not available yet. The current release does not include a
+Windows ARM64 binary, a Windows installer, automatic upgrades, or managed
+backups. Self-hosted operators remain responsible for TLS, network access,
+database backups, master-key storage, monitoring, upgrades, and incident
+response.
 
-Windows users must run Dopbase in a Linux container with Docker. Self-hosted operators remain responsible for TLS, network access, database backups, master-key storage,
-monitoring, upgrades, and incident response.
+Windows has no Unix file modes, so Dopbase's files there are only as private
+as your user profile folder, which other standard users can't open.
+`dopbase run --command` runs its string with `cmd /C`, and Ctrl+C or
+Ctrl+Break stops the server where macOS and Linux use signals.
+`dopbase env edit` isn't available on Windows yet.
 
 The source is public so anyone can inspect the implementation and report
 security problems privately. Public source makes review possible, but it is not

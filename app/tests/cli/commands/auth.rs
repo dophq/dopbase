@@ -287,11 +287,19 @@ async fn login_and_logout_stop_while_dopbase_token_is_set() {
     &result,
     "DOPBASE_TOKEN is set, so Dopbase signs in with that token",
   );
-  // The suggested command keeps the --data-dir this logout was given.
-  let hint = format!(
-    "env -u DOPBASE_TOKEN dopbase --data-dir {} logout",
-    directory.path().display()
+  // The suggested command keeps the --data-dir this logout was given. On
+  // Windows it is PowerShell, and a path, which always holds `\`, is quoted.
+  #[cfg(not(windows))]
+  let (unset, data_dir) = (
+    "env -u DOPBASE_TOKEN dopbase",
+    directory.path().display().to_string(),
   );
+  #[cfg(windows)]
+  let (unset, data_dir) = (
+    "Remove-Item Env:DOPBASE_TOKEN; dopbase",
+    format!("'{}'", directory.path().display()),
+  );
+  let hint = format!("{unset} --data-dir {data_dir} logout");
   failure(&result, &hint);
   assert!(String::from_utf8_lossy(&result.stdout).is_empty());
   assert_eq!(std::fs::read(&session_path).unwrap(), session_before);
@@ -353,10 +361,7 @@ async fn login_and_logout_stop_while_dopbase_token_is_set() {
     .args(["--server", "http://localhost:8840", "logout"]);
   failure(
     &output(cmd, None).await,
-    &format!(
-      "env -u DOPBASE_TOKEN dopbase --data-dir {} --server http://localhost:8840 logout",
-      directory.path().display()
-    ),
+    &format!("{unset} --data-dir {data_dir} --server http://localhost:8840 logout"),
   );
   let spaced = TempDir::new().unwrap();
   let spaced_dir = spaced.path().join("my data");
@@ -372,23 +377,29 @@ async fn login_and_logout_stop_while_dopbase_token_is_set() {
 
   // Running the suggested command, token still set in the shell, removes
   // the saved runner token and says how to revoke it.
+  #[cfg(not(windows))]
   let mut shell = std::process::Command::new("sh");
+  #[cfg(not(windows))]
+  shell.arg("-c");
+  #[cfg(windows)]
+  let mut shell = std::process::Command::new("powershell");
+  #[cfg(windows)]
+  shell.args(["-NoProfile", "-NonInteractive", "-Command"]);
   for name in app::constants::config::executable_environment_names() {
     shell.env_remove(name);
   }
   let binary = std::path::Path::new(env!("CARGO_BIN_EXE_dopbase"));
+  let path = std::env::join_paths(
+    std::iter::once(binary.parent().unwrap().to_path_buf()).chain(std::env::split_paths(
+      &std::env::var_os("PATH").unwrap_or_default(),
+    )),
+  )
+  .unwrap();
   shell
-    .env(
-      "PATH",
-      format!(
-        "{}:{}",
-        binary.parent().unwrap().display(),
-        std::env::var("PATH").unwrap_or_default()
-      ),
-    )
+    .env("PATH", path)
     .env("NO_COLOR", "1")
     .env("DOPBASE_TOKEN", environment)
-    .args(["-c", &hint]);
+    .arg(&hint);
   let result = output(shell, None).await;
   success_exit(&result);
   assert!(String::from_utf8_lossy(&result.stdout).contains("Logged out from"));
@@ -404,7 +415,7 @@ async fn login_and_logout_stop_while_dopbase_token_is_set() {
   cmd.env("DOPBASE_TOKEN", environment).arg("logout");
   let result = output(cmd, None).await;
   failure(&result, "Unset DOPBASE_TOKEN to stop using it");
-  assert!(!String::from_utf8_lossy(&result.stderr).contains("env -u"));
+  assert!(!String::from_utf8_lossy(&result.stderr).contains(unset));
 }
 
 fn success_exit(result: &std::process::Output) {

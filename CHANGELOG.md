@@ -11,6 +11,15 @@ All notable changes to Dopbase are documented in this file.
   builds from source never report. The web UI downloads the reporting code only
   when reporting is on. See
   [environment variables](docs/cli/environment-variables.md).
+- Windows x64 builds. Each release adds `dopbase_<version>_windows_amd64.zip`
+  with `dopbase.exe`; [Quick start](docs/guide/quick-start.md) has the
+  PowerShell steps to check and install it. There, `dopbase run` finds
+  `.cmd` programs such as `npm`, `--command` runs its string with `cmd /C`,
+  suggested commands are PowerShell, and Ctrl+C or Ctrl+Break stops the
+  server. A command started by `dopbase run` ends with Dopbase, also when the
+  console window closes, and `--mount` refuses keys named after a Windows
+  device such as `CON` or `NUL`. `dopbase env edit` isn't available on Windows
+  yet.
 
 ## 0.2.3 - 2026-12-05
 

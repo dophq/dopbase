@@ -42,6 +42,21 @@ pub struct Shell {
   pub name: String,
 }
 
+impl Shell {
+  /// How a `--command` string reads the variable `key` in this shell,
+  /// quoted because a mounted file's path can hold spaces.
+  pub fn variable(
+    &self,
+    key: &str,
+  ) -> String {
+    if self.name == "cmd" {
+      format!("\"%{key}%\"")
+    } else {
+      format!("\"${key}\"")
+    }
+  }
+}
+
 /// Checks the command flags and works out what to start. It runs before
 /// sign-in, so a mistake here costs no network call.
 ///
@@ -61,15 +76,14 @@ pub fn resolve(
   if script.trim().is_empty() {
     bail!("--command needs a command, such as --command 'npm start'.");
   }
+  let shell = shell_from(shell);
   if let Some(key) = bare_placeholder(&script, mount) {
     bail!(
-      "--command doesn't replace {{{key}}}. Write \"${key}\" instead; it holds the file's path."
+      "--command doesn't replace {{{key}}}. Write {} instead; it holds the file's path.",
+      shell.variable(key)
     );
   }
-  Ok(Launch::Shell {
-    shell: shell_from(shell),
-    script,
-  })
+  Ok(Launch::Shell { shell, script })
 }
 
 /// The shell for a `--command` string: the `SHELL` path when its file name
@@ -143,6 +157,18 @@ impl Launch {
         let (program, rest) = arguments
           .split_first()
           .context("run requires a child command")?;
+        // Dopbase's own PATH picks the program, as SHELL picks the shell,
+        // so a stored secret named PATH can't.
+        #[cfg(windows)]
+        let mut command = match crate::utils::executable::find_on_path(
+          program,
+          std::env::var_os("PATH").as_deref(),
+          std::env::var_os("PATHEXT").as_deref(),
+        ) {
+          Some(found) => tokio::process::Command::new(found),
+          None => tokio::process::Command::new(program),
+        };
+        #[cfg(not(windows))]
         let mut command = tokio::process::Command::new(program);
         command.args(rest);
         Ok((program.clone(), command))

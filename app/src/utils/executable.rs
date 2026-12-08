@@ -11,12 +11,34 @@
 
 use std::{
   env,
-  ffi::OsStr,
+  ffi::{OsStr, OsString},
   path::{Path, PathBuf},
 };
 
 /// What Windows uses when `PATHEXT` is unset.
 const DEFAULT_PATHEXT: &str = ".COM;.EXE;.BAT;.CMD";
+
+/// The extensions `Command` can start. `cmd` opens other `PATHEXT` entries
+/// such as `.js` or `.vbs` through their file association, which
+/// `CreateProcess` doesn't, so they fail with error 193.
+const STARTABLE: [&str; 4] = [".com", ".exe", ".bat", ".cmd"];
+
+/// `pathext` without the extensions `Command` can't start, in the same
+/// order. Without this, a `tool.js` in an early `PATH` folder would hide the
+/// `tool.exe` in a later one.
+pub fn startable_pathext(pathext: Option<&OsStr>) -> OsString {
+  let pathext = pathext.and_then(OsStr::to_str).unwrap_or(DEFAULT_PATHEXT);
+  pathext
+    .split(';')
+    .filter(|extension| {
+      STARTABLE
+        .iter()
+        .any(|startable| extension.eq_ignore_ascii_case(startable))
+    })
+    .collect::<Vec<_>>()
+    .join(";")
+    .into()
+}
 
 /// Each candidate with every `PATHEXT` extension appended, in order. A
 /// candidate that already has an extension is kept as it is.

@@ -163,7 +163,9 @@ impl Launch {
         let mut command = match crate::utils::executable::find_on_path(
           program,
           std::env::var_os("PATH").as_deref(),
-          std::env::var_os("PATHEXT").as_deref(),
+          Some(&crate::utils::executable::startable_pathext(
+            std::env::var_os("PATHEXT").as_deref(),
+          )),
         ) {
           Some(found) => tokio::process::Command::new(found),
           None => tokio::process::Command::new(program),

@@ -68,8 +68,9 @@ backups. Self-hosted operators remain responsible for TLS, network access,
 database backups, master-key storage, monitoring, upgrades, and incident
 response.
 
-Windows has no Unix file modes, so Dopbase's files there are only as private
-as your user profile folder, which other standard users can't open.
+Windows has no Unix file modes. A folder Dopbase creates there for its data or
+for mounted secrets can only be opened by you, SYSTEM and Administrators; a
+folder that already exists keeps the access it has.
 `dopbase run --command` runs its string with `cmd /C`, and Ctrl+C or
 Ctrl+Break stops the server where macOS and Linux use signals.
 `dopbase env edit` isn't available on Windows yet.

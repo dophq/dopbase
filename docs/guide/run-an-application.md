@@ -325,7 +325,9 @@ code](#names-that-load-code) must be named in `--only` as well.
 The files live in a folder only you can open. On Linux that is under
 `$XDG_RUNTIME_DIR` when it is set, which is memory only. Otherwise, and on
 macOS, it is your temporary directory, so the file is on disk while the
-command runs. On Windows it is the temporary folder in your user profile.
+command runs. On Windows it is the temporary folder in your user profile, and
+only you, SYSTEM and Administrators can open it. Dopbase refuses a folder there
+that someone else made.
 
 A plain `dopbase run` replaces itself with your command. A mounted run can't,
 because something has to delete the files afterwards, so Dopbase stays running

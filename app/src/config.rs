@@ -681,16 +681,35 @@ pub fn dopbase_home() -> PathBuf {
     .unwrap_or_else(|| PathBuf::from(DATA_DIRECTORY_NAME))
 }
 
+/// Creates the data directory when it is missing, readable only by you. A
+/// folder that already exists keeps its permissions, so one an operator
+/// shares with a service account on purpose stays shared.
 pub fn ensure_data_dir(path: &Path) -> Result<()> {
-  #[cfg(unix)]
   let existed = path.exists();
-  fs::create_dir_all(path)
-    .with_context(|| format!("failed to create data directory {}", path.display()))?;
   #[cfg(unix)]
+  {
+    fs::create_dir_all(path)
+      .with_context(|| format!("failed to create data directory {}", path.display()))?;
+    if !existed {
+      use std::os::unix::fs::PermissionsExt;
+      fs::set_permissions(path, fs::Permissions::from_mode(0o700))
+        .with_context(|| format!("failed to secure data directory {}", path.display()))?;
+    }
+  }
+  #[cfg(windows)]
   if !existed {
-    use std::os::unix::fs::PermissionsExt;
-    fs::set_permissions(path, fs::Permissions::from_mode(0o700))
-      .with_context(|| format!("failed to secure data directory {}", path.display()))?;
+    if let Some(parent) = path.parent() {
+      fs::create_dir_all(parent)
+        .with_context(|| format!("failed to create data directory {}", path.display()))?;
+    }
+    match crate::utils::private_file::create_dir(path) {
+      Ok(()) => {}
+      Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+      Err(error) => {
+        return Err(error)
+          .with_context(|| format!("failed to create data directory {}", path.display()));
+      }
+    }
   }
   Ok(())
 }

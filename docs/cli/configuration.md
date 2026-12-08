@@ -256,8 +256,10 @@ saved here.
 
 On macOS and Linux, the data directory, `logins/` and `folders/` are mode
 `0700`, and `session-key` and every saved login and folder token are mode
-`0600`. On Windows they inherit the access control of your user profile
-folder, which other standard users can't open. Keeping the key in its own file
+`0600`. On Windows, a data directory Dopbase creates can only be opened by
+you, SYSTEM and Administrators, and everything in it inherits that. A folder
+that already exists, such as one you made for `--data-dir`, keeps the access
+it has. Keeping the key in its own file
 protects a copied login file by itself, but an attacker that can read both
 can decrypt the token. Use
 `DOPBASE_TOKEN` when a deployment platform or CI system manages the credential.

@@ -29,7 +29,10 @@ use zeroize::Zeroizing;
 use super::launch::Launch;
 use super::supervise::{self, Signals};
 use crate::{
-  cli::secret_file, models::SecretInput, modules::secrets::model::SecretFile, utils::file_name,
+  cli::secret_file,
+  models::SecretInput,
+  modules::secrets::model::SecretFile,
+  utils::{file_name, private_file},
 };
 
 const SESSION_PREFIX: &str = "session-";
@@ -244,34 +247,24 @@ fn plain_file_name(name: &str) -> Option<&str> {
 }
 
 /// Makes sure `root` is a folder only the current user can open. Another
-/// user could have made a folder with this name in a shared `/tmp`, and
-/// files written there would be theirs to read.
+/// user could have made a folder with this name in a shared `/tmp` or
+/// `C:\\Temp`, and files written there would be theirs to read.
 fn secure_root(root: &Path) -> Result<()> {
-  #[cfg(unix)]
-  {
-    use std::io::ErrorKind;
-    use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
-    match fs::DirBuilder::new().mode(0o700).create(root) {
-      Ok(()) => {}
-      Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
-      Err(error) => {
-        return Err(error).with_context(|| format!("could not create {}", root.display()));
-      }
-    }
-    let metadata = fs::symlink_metadata(root)
-      .with_context(|| format!("could not inspect {}", root.display()))?;
-    if !metadata.is_dir()
-      || metadata.uid() != nix::unistd::geteuid().as_raw()
-      || metadata.permissions().mode() & 0o077 != 0
-    {
-      bail!(
-        "{} must be a folder that only you can open. Remove it and run the command again.",
-        root.display()
-      );
+  match private_file::create_dir(root) {
+    Ok(()) => {}
+    Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+    Err(error) => {
+      return Err(error).with_context(|| format!("could not create {}", root.display()));
     }
   }
-  #[cfg(not(unix))]
-  fs::create_dir_all(root).with_context(|| format!("could not create {}", root.display()))?;
+  if !private_file::is_private_dir(root)
+    .with_context(|| format!("could not inspect {}", root.display()))?
+  {
+    bail!(
+      "{} must be a folder that only you can open. Remove it and run the command again.",
+      root.display()
+    );
+  }
   Ok(())
 }
 

@@ -22,7 +22,7 @@ fn server(
 }
 
 /// Where `server`'s login is kept.
-fn login_path(server: &ResolvedServer) -> PathBuf {
+pub(crate) fn login_path(server: &ResolvedServer) -> PathBuf {
   session::path(server, Slot::Login).unwrap()
 }
 
@@ -229,7 +229,7 @@ fn a_key_of_the_wrong_length_fails_closed() {
 
 /// Writes `payload` encrypted with the saved key to `path`, laid out as
 /// `version` of the session file with its `aad`.
-fn write_encrypted(
+pub(crate) fn write_encrypted(
   directory: &TempDir,
   path: &std::path::Path,
   version: u8,
@@ -268,7 +268,7 @@ fn write_login(
 }
 
 /// Writes `payload` as the single `session` file older versions kept.
-fn write_legacy(
+pub(crate) fn write_legacy(
   directory: &TempDir,
   payload: &[u8],
 ) {

@@ -84,6 +84,42 @@ fn trusting_one_server_does_not_trust_another() {
   assert!(!trust::is_trusted(&server).unwrap());
 }
 
+#[test]
+fn an_old_login_for_another_server_does_not_trust_this_one() {
+  let directory = TempDir::new().unwrap();
+  let server = from_project_file(&directory);
+  let other = ResolvedServer {
+    url: "https://other.example.com".into(),
+    ..from_project_file(&directory)
+  };
+  // The key from a real save, then the old single file in its place.
+  session::save(&other, "dbs_placeholder", None).unwrap();
+  std::fs::remove_file(crate::session::login_path(&other)).unwrap();
+  crate::session::write_legacy(
+    &directory,
+    br#"{"server_url":"https://other.example.com","token":"dbs_legacy"}"#,
+  );
+
+  assert!(!trust::is_trusted(&server).unwrap());
+}
+
+#[cfg(unix)]
+#[test]
+fn remembering_a_server_creates_an_owner_only_data_directory() {
+  use std::os::unix::fs::PermissionsExt;
+  let directory = TempDir::new().unwrap();
+  let data = directory.path().join("data");
+  let server = ResolvedServer {
+    config_path: data.join("dopbase.toml"),
+    ..from_project_file(&directory)
+  };
+
+  trust::remember(&server).unwrap();
+
+  let mode = std::fs::metadata(&data).unwrap().permissions().mode();
+  assert_eq!(mode & 0o777, 0o700);
+}
+
 /// Runs `arguments` in `folder` with no terminal on standard input.
 fn run_in(
   data: &Path,

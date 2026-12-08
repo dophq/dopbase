@@ -50,11 +50,18 @@ pub fn is_trusted(server: &ResolvedServer) -> Result<bool> {
   if !matches!(server.source, ServerSource::Project) {
     return Ok(true);
   }
-  if session::is_saved(server)? {
+  // A saved credential counts only once it decrypts and names this server.
+  // A file merely being there isn't proof: the old single `session` file
+  // and a folder token can belong to another server. One that can't be read
+  // falls through to the list, so a damaged file asks instead of trusting.
+  if matches!(session::load(server), Ok(Some(_))) {
     return Ok(true);
   }
   if let Some(file) = &server.project_file
-    && session::is_slot_saved(server, session::Slot::Folder(&file.folder))?
+    && matches!(
+      session::load_slot(server, session::Slot::Folder(&file.folder)),
+      Ok(Some(_))
+    )
   {
     return Ok(true);
   }
@@ -64,6 +71,9 @@ pub fn is_trusted(server: &ResolvedServer) -> Result<bool> {
 /// Adds the active server to the trusted list.
 pub fn remember(server: &ResolvedServer) -> Result<()> {
   let directory = data_directory(server)?;
+  // The first command on a new machine can be one run in a cloned
+  // repository, which makes this the file that creates the data directory.
+  crate::config::ensure_data_dir(directory)?;
   let mut servers = read(directory)?;
   if servers.contains(&server.url) {
     return Ok(());

@@ -18,14 +18,19 @@ All notable changes to Dopbase are documented in this file.
   suggested commands are PowerShell, and Ctrl+C or Ctrl+Break stops the
   server. A command started by `dopbase run` ends with Dopbase, also when the
   console window closes, and `--mount` refuses keys named after a Windows
-  device such as `CON` or `NUL`. `dopbase env edit` isn't available on Windows
-  yet.
+  device such as `CON` or `NUL`. Ctrl+C can't end Dopbase before it deletes
+  the mounted files. The data folder and the `--mount` folder that Dopbase
+  creates are private to you, as on macOS and Linux. `dopbase env edit` isn't
+  available on Windows yet.
 - A committed `dopbase.json` or `dopbase.toml` picks the server, project and
   environment for commands in that repository, with a `branches` map for git
-  branches. `dopbase init` writes one. See
+  branches. `dopbase init` writes one. A runner token ignores its environment
+  and runs its own. See
   [Project file](docs/cli/configuration.md#project-file).
 - Dopbase asks once before it sends credentials to a server that only a
-  project file names. Without a terminal, the command stops instead.
+  project file names, and warns first when it uses plain `http://`. Without a
+  terminal, the command stops instead. The server in your global file and the
+  one `dopbase init` linked count as trusted.
 - In a project folder, `dopbase login` can save a login or token for that
   project only, the choice it offers first. It works only with the server it
   was saved for. When the server refuses it, Dopbase falls back to your login.
@@ -63,6 +68,14 @@ All notable changes to Dopbase are documented in this file.
   for when you didn't run `dopbase login` sits under **Deny** and **Approve**
   instead of crowding the footer. When the browser won't let the page close
   the tab, it says so.
+- When a server needs a newer CLI, it tells you to run `dopbase update`
+  instead of a `curl` install line that doesn't work on Windows.
+
+### Fixed
+
+- `dopbase server start` also stops when its database file is replaced while
+  no connection is open. Before, the next connection opened the new file and
+  the server carried on.
 
 ## 0.2.3 - 2026-12-05
 

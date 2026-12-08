@@ -248,7 +248,7 @@ fn plain_file_name(name: &str) -> Option<&str> {
 
 /// Makes sure `root` is a folder only the current user can open. Another
 /// user could have made a folder with this name in a shared `/tmp` or
-/// `C:\\Temp`, and files written there would be theirs to read.
+/// `C:\Temp`, and files written there would be theirs to read.
 fn secure_root(root: &Path) -> Result<()> {
   match private_file::create_dir(root) {
     Ok(()) => {}

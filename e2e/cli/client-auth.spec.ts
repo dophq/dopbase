@@ -1,4 +1,5 @@
-import { readFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { printVar, tempDir } from "../harness/helpers.ts";
 import {
@@ -104,6 +105,110 @@ test(
     );
     await step("It says to unset DOPBASE_SERVER first", async () => {
       expect(withEnv.stderr).toContain("DOPBASE_SERVER is set");
+    });
+  },
+);
+
+test(
+  "switching servers with connect clears the saved default environment",
+  {
+    tag: "@auth",
+    annotation: about(
+      "The default environment belongs to the saved server, so `connect` to another one drops `project` and `environment` from dopbase.toml and says so.",
+    ),
+  },
+  async () => {
+    const dir = await tempDir(app, "switch");
+    const dataDir = join(dir, "client");
+    await mkdir(dataDir, { recursive: true });
+    const config = join(dataDir, "dopbase.toml");
+    await writeFile(
+      config,
+      `version = 2\nserver = "${app.url}"\nproject = "shop"\nenvironment = "staging"\n`,
+    );
+    // The same server under another name, so connect sees a different one.
+    const other = app.url.replace("127.0.0.1", "localhost");
+    const result = await step(
+      `dopbase connect ${other}, answering y to "Continue?"`,
+      async () =>
+        pty(["connect", other], {
+          env: { HOME: dir, DOPBASE_DATA_DIR: dataDir },
+          steps: [{ wait: "Continue?", send: "y\r" }],
+        }),
+    );
+    await step(
+      "It says the default was cleared, and the file drops it",
+      async () => {
+        expect(result.code).toBe(0);
+        expect(result.output).toMatch(/Default environment cleared:\s+yes/);
+        const saved = await readFile(config, "utf8");
+        expect(saved).toMatch(new RegExp(`^server = "${other}"$`, "m"));
+        expect(saved).not.toMatch(/^project =/m);
+        expect(saved).not.toMatch(/^environment =/m);
+      },
+    );
+  },
+);
+
+test(
+  "answering no to connect's switch prompt keeps the saved server",
+  {
+    tag: "@auth",
+    annotation: about(
+      "`connect` to another server asks first; a no exits 130 and leaves dopbase.toml as it was, default environment included.",
+    ),
+  },
+  async () => {
+    const dir = await tempDir(app, "switch-no");
+    const dataDir = join(dir, "client");
+    await mkdir(dataDir, { recursive: true });
+    const config = join(dataDir, "dopbase.toml");
+    const before = `version = 2\nserver = "${app.url}"\nproject = "shop"\nenvironment = "staging"\n`;
+    await writeFile(config, before);
+    const other = app.url.replace("127.0.0.1", "localhost");
+    const result = await step(
+      `dopbase connect ${other}, answering n to "Continue?"`,
+      async () =>
+        pty(["connect", other], {
+          env: { HOME: dir, DOPBASE_DATA_DIR: dataDir },
+          steps: [{ wait: "Continue?", send: "n\r" }],
+        }),
+    );
+    await step("It's cancelled and dopbase.toml is unchanged", async () => {
+      expect(result.code).toBe(130);
+      expect(result.output).toContain("Server switch cancelled.");
+      expect(await readFile(config, "utf8")).toBe(before);
+    });
+  },
+);
+
+test(
+  "the old client connect and client status forms point to the new commands",
+  {
+    tag: "@auth",
+    annotation: about(
+      "`dopbase client connect` and `dopbase client status` were moved to the top level. They exit 1 naming the new command, and connect saves nothing.",
+    ),
+  },
+  async () => {
+    const dir = await tempDir(app, "old-forms");
+    const env = { HOME: dir, DOPBASE_DATA_DIR: join(dir, "client") };
+    const connect = await step(`dopbase client connect ${app.url}`, async () =>
+      app.cliRaw(["client", "connect", app.url], { env }).fails(1),
+    );
+    await step("It names dopbase connect and saves no server", async () => {
+      expect(connect.stderr).toContain(
+        "`dopbase client connect` is now `dopbase connect`.",
+      );
+      expect(existsSync(join(dir, "client", "dopbase.toml"))).toBe(false);
+    });
+    const status = await step("dopbase client status", async () =>
+      app.cliRaw(["client", "status"], { env }).fails(1),
+    );
+    await step("It names dopbase status", async () => {
+      expect(status.stderr).toContain(
+        "`dopbase client status` is now `dopbase status`.",
+      );
     });
   },
 );

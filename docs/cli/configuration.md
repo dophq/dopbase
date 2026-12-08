@@ -405,8 +405,9 @@ A bare name from any of these gets the project in front: the project file's
 `project`, or the global one while its server is active.
 
 A runner token skips this order. It always runs its own environment, ignores the
-saved default, and treats a positional reference or `DOPBASE_ENV` as a check: one
-that names another environment stops the run.
+project file's environment and the saved default, and treats a positional
+reference or `DOPBASE_ENV` as a check: one that names another environment stops
+the run.
 
 Set or clear the default with `dopbase env default <ENVIRONMENT_REF>` and
 `dopbase env default --clear`. The default belongs to the saved server, so a

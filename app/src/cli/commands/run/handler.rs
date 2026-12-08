@@ -1,5 +1,5 @@
 use super::RunArgs;
-use super::cache::{self as runtime_cache, RuntimeLoad, RuntimeSource, ScopeRefused};
+use super::cache::{self as runtime_cache, RuntimeLoad, RuntimeSource};
 use super::launch;
 use super::mount;
 use super::selection::{SelectionOptions, select};
@@ -71,16 +71,6 @@ pub(crate) async fn execute(
       bail!(
         "Dopbase authentication failed. Run `dopbase login` again or set a valid DOPBASE_TOKEN."
       )
-    }
-    Err(error) if error.downcast_ref::<ScopeRefused>().is_some() => {
-      match chosen.as_ref().filter(|chosen| chosen.is_saved()) {
-        Some(selection) => bail!(
-          "{error} {} came from {}.",
-          selection.reference,
-          selection.origin
-        ),
-        None => return Err(error),
-      }
     }
     Err(error) if error.to_string().contains("ENVIRONMENT_NOT_FOUND") => {
       match chosen.as_ref().filter(|chosen| chosen.is_saved()) {
@@ -256,15 +246,14 @@ async fn load_runtime(
     } else {
       local_config::EnvironmentOrigin::Variable
     };
-    // The global default belongs to a person, not to the repository, so a
-    // runner token checks against the project file only.
+    // Only what the caller names is checked. A committed project file often
+    // names a development environment, and a production runner token in
+    // that checkout must still start its own.
     runner_environment(argument, env::var(ENV_RUN_ENVIRONMENT)).map(|reference| {
-      reference
-        .map(|reference| EnvironmentSelection {
-          reference: server.qualify(&reference),
-          origin,
-        })
-        .or_else(|| server.project_environment())
+      reference.map(|reference| EnvironmentSelection {
+        reference: server.qualify(&reference),
+        origin,
+      })
     })
   } else {
     server.environment(argument).map(Some)

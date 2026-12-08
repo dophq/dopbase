@@ -2446,8 +2446,8 @@ async fn a_run_names_the_project_file_its_environment_came_from() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_runner_token_for_another_environment_names_the_branch_that_picked_it() {
-  use super::support::{Fixture, failure, output};
+async fn a_runner_token_runs_its_own_environment_whatever_the_project_file_picks() {
+  use super::support::{Fixture, output};
   let fixture = Fixture::new().await;
   let id = fixture.environment().await;
   fixture.json(&["env", "create", "fixture/staging"]).await;
@@ -2466,11 +2466,14 @@ async fn a_runner_token_for_another_environment_names_the_branch_that_picked_it(
   let mut command = fixture.command_in(&repo);
   command
     .env("DOPBASE_TOKEN", created["plaintextToken"].as_str().unwrap())
-    .args(["run", "--", "true"]);
-  failure(
-    &output(command, None).await,
-    "The runner token cannot access fixture/staging. Drop the environment reference to run the token's own environment, or use a token made for fixture/staging. fixture/staging came from branch staging.",
+    .args(["run", "--", "sh", "-c", "printf child-ok"]);
+  let result = output(command, None).await;
+  assert!(
+    result.status.success(),
+    "{}",
+    String::from_utf8_lossy(&result.stderr)
   );
+  assert_eq!(result.stdout, b"child-ok");
 }
 
 #[tokio::test(flavor = "multi_thread")]

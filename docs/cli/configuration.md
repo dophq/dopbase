@@ -140,6 +140,9 @@ computer hasn't used, Dopbase asks before it sends any credential:
 ? Trust this server https://dopbase.example.com and continue? (y/N)
 ```
 
+For a plain `http://` server, the question comes after the same warning
+`dopbase connect` shows: the traffic isn't encrypted.
+
 A yes adds the server to `trusted-servers` beside `dopbase.toml`, and Dopbase
 doesn't ask again. A server you already have a login or a folder token for,
 or the one your global file saves, counts as confirmed, and so does the

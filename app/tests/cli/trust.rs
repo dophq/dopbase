@@ -201,6 +201,27 @@ fn an_unconfirmed_project_server_gets_no_request_without_a_terminal() {
 }
 
 #[test]
+fn a_plain_http_project_server_comes_with_the_unencrypted_warning() {
+  let directory = TempDir::new().unwrap();
+  let url = "http://dopbase.internal:8840";
+  let repo = directory.path().join("repo");
+  std::fs::create_dir_all(&repo).unwrap();
+  std::fs::write(
+    repo.join("dopbase.json"),
+    format!(r#"{{"server":"{url}","environment":"payment-service/development"}}"#),
+  )
+  .unwrap();
+
+  let output = run_in(&directory.path().join("data"), &repo, &["secret", "list"]);
+
+  let stderr = String::from_utf8_lossy(&output.stderr);
+  assert!(
+    stderr.contains(&app::cli::commands::insecure_transport_warning(url)),
+    "{stderr}"
+  );
+}
+
+#[test]
 fn restore_sends_nothing_to_an_unconfirmed_project_server() {
   let directory = TempDir::new().unwrap();
   let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();

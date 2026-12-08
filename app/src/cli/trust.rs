@@ -4,8 +4,9 @@
 
 use super::{
   client::CliCancelled,
+  commands::insecure_transport_warning,
   local_config::{self, ResolvedServer, ServerSource},
-  prompt, session,
+  output, prompt, session,
 };
 use crate::constants::config::ENV_SERVER;
 use anyhow::{Context, Result, bail};
@@ -23,6 +24,11 @@ const TRUSTED_SERVERS_FILENAME: &str = "trusted-servers";
 pub fn ensure(server: &ResolvedServer) -> Result<()> {
   if is_trusted(server)? {
     return Ok(());
+  }
+  // `connect` warns about the same URL. Without this, one yes here would
+  // send passwords and secrets unencrypted without that warning ever shown.
+  if server.url.starts_with("http://") {
+    output::print_warning(&insecure_transport_warning(&server.url));
   }
   if !io::stdin().is_terminal() {
     bail!(

@@ -65,6 +65,18 @@ pub struct Cli {
 }
 
 impl Cli {
+  /// Whether this is `server setup` or `server start`, the commands that
+  /// report errors. Client commands run on people's own machines and never
+  /// do.
+  pub fn runs_server(&self) -> bool {
+    matches!(
+      self.command,
+      Command::Server {
+        command: ServerCommand::Setup(_) | ServerCommand::Start(_)
+      }
+    )
+  }
+
   /// Parse CLI arguments, showing the active command's help when required
   /// input is missing.
   pub fn try_parse_with_help_from<I, T>(arguments: I) -> Result<Self, clap::Error>

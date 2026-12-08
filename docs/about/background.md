@@ -115,10 +115,12 @@ Dopbase is delivered as a single self-contained executable. It uses SQLite for
 storage and encrypts all secret values with an authenticated 256-bit master key
 (XChaCha20-Poly1305).
 
-There is no mandatory cloud backend, no account creation on external servers,
-and no outgoing telemetry. An organization can host Dopbase on an isolated
-internal server, an air-gapped network, or a private container cluster with zero
-external dependencies.
+There is no mandatory cloud backend and no account creation on external
+servers. Dopbase's release binaries and Docker images send error reports to
+its Sentry projects by default; with `DOPBASE_ERROR_REPORTING=false` nothing is
+sent, and builds from source never report. An
+organization can host Dopbase on an isolated internal server, an air-gapped
+network, or a private container cluster with zero external dependencies.
 
 ### 3. Distinct identities for people and machines
 

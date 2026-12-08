@@ -1,6 +1,6 @@
-# Clean-room image for every test layer: format, lint, typecheck, unit tests
-# and the e2e suites. The Playwright base image brings Node and Chromium at
-# the same version as @playwright/test in e2e/package.json.
+# Clean-room image for every test layer: format, lint, typecheck, unit tests,
+# coverage and the e2e suites. The Playwright base image brings Node and
+# Chromium at the same version as @playwright/test in e2e/package.json.
 #
 # Run it with `bun run test:e2e:docker`, which mounts ./.e2e for the report
 # and caches Cargo between runs.
@@ -19,6 +19,9 @@ ENV CARGO_HOME=/usr/local/cargo \
 RUN curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs \
     | sh -s -- -y --no-modify-path --profile minimal \
       --default-toolchain "${RUST_VERSION}" --component rustfmt --component clippy \
+      --component llvm-tools-preview \
+    && cargo install --locked cargo-llvm-cov \
+    && rm -rf "${CARGO_HOME}/registry" \
     && curl -fsSL https://bun.sh/install | bash -s "bun-v${BUN_VERSION}"
 
 LABEL dopbase.test="true"

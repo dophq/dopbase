@@ -1382,6 +1382,9 @@ async fn bootstrap_restore_checks_the_setup_token_before_reading_the_file() {
   state.db.close().await;
 }
 
+#[path = "support/permissions.rs"]
+mod permissions;
+
 #[path = "modules/bootstrap/restore.rs"]
 mod bootstrap_restore;
 

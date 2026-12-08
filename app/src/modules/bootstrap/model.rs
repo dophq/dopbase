@@ -5,6 +5,19 @@ use utoipa::ToSchema;
 #[serde(rename_all = "camelCase")]
 pub struct BootstrapStatus {
   pub state: &'static str,
+  /// Where the web UI sends its errors. Absent when error reporting is off,
+  /// and then the UI starts no reporting at all.
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub error_reporting: Option<BrowserErrorReporting>,
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserErrorReporting {
+  pub dsn: &'static str,
+  pub release: &'static str,
+  pub environment: &'static str,
+  pub traces_sample_rate: f32,
 }
 #[derive(Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]

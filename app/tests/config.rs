@@ -186,6 +186,42 @@ fn update_check_is_off_unless_the_file_or_environment_turns_it_on() {
   );
 }
 
+fn load_error_reporting(environment: Option<&str>) -> anyhow::Result<ServerConfig> {
+  let directory = tempfile::TempDir::new().unwrap();
+  let data_dir = directory.path().join("data");
+  fs::create_dir_all(&data_dir).unwrap();
+  ServerConfig::load_with_environment(
+    &ServerOverrides {
+      data_dir: Some(data_dir),
+      ..Default::default()
+    },
+    EnvironmentOverrides {
+      error_reporting: environment.map(Into::into),
+      ..Default::default()
+    },
+  )
+}
+
+// The test build has no Sentry projects compiled in, like any build from
+// source. `tests/services/error_reporting.rs` covers an official binary.
+#[test]
+fn a_build_from_source_never_reports_even_when_asked() {
+  assert_eq!(load_error_reporting(None).unwrap().error_reporting, None);
+  assert_eq!(
+    load_error_reporting(Some("true")).unwrap().error_reporting,
+    None
+  );
+}
+
+#[test]
+fn an_empty_error_reporting_value_stops_startup() {
+  let error = load_error_reporting(Some("")).unwrap_err();
+  assert!(
+    format!("{error:#}").contains("invalid DOPBASE_ERROR_REPORTING"),
+    "{error:#}"
+  );
+}
+
 #[test]
 fn port_override_derives_loopback_public_url() {
   let directory = tempfile::TempDir::new().unwrap();

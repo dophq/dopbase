@@ -2,6 +2,16 @@
 
 All notable changes to Dopbase are documented in this file.
 
+## Unreleased
+
+### Added
+
+- Release binaries and Docker images send server and web UI errors, traces and
+  logs to Dopbase's Sentry projects. `DOPBASE_ERROR_REPORTING=false` turns it off;
+  builds from source never report. The web UI downloads the reporting code only
+  when reporting is on. See
+  [environment variables](docs/cli/environment-variables.md).
+
 ## 0.2.3 - 2026-12-05
 
 [Dopbase](https://dopbase.com) 0.2.3 lets you set how often sensitive actions

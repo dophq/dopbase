@@ -5,6 +5,7 @@ mod client_ip;
 mod client_version;
 mod crypto;
 mod db;
+mod error_reporting;
 mod migrations;
 mod passcodes;
 mod token;

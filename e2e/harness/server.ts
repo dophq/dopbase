@@ -89,7 +89,7 @@ const WINDOWS_SYSTEM_NAMES = [
 ];
 
 // Child processes get PATH and the values set here, nothing else. A
-// DOPBASE_TOKEN or DOPBASE_URL in your shell must never reach a test.
+// DOPBASE_TOKEN or DOPBASE_SERVER in your shell must never reach a test.
 // In the release workflow the binary under test is an official build,
 // which reports errors to Dopbase's Sentry projects by default; test runs
 // must not.
@@ -265,7 +265,7 @@ async function bootOnce(root: string, opts: ServerOptions): Promise<Server> {
     setupToken: boot.setupToken,
     cliEnv: {
       HOME: root,
-      DOPBASE_URL: url,
+      DOPBASE_SERVER: url,
       DOPBASE_DATA_DIR: join(root, "client"),
     },
     log: async () =>

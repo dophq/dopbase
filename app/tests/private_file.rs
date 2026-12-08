@@ -3,7 +3,7 @@ use std::sync::{Arc, Barrier};
 #[test]
 fn replace_writer_overwrites_existing_destination() {
   let directory = tempfile::TempDir::new().unwrap();
-  let path = directory.path().join("config.toml");
+  let path = directory.path().join("dopbase.toml");
   std::fs::write(&path, b"old").unwrap();
 
   app::utils::private_file::write(&path, b"new", true).unwrap();
@@ -73,7 +73,7 @@ fn concurrent_no_replace_writers_never_overwrite_each_other() {
 #[test]
 fn concurrent_create_if_missing_writers_preserve_one_complete_file() {
   let directory = tempfile::TempDir::new().unwrap();
-  let path = directory.path().join("config.toml");
+  let path = directory.path().join("dopbase.toml");
   let barrier = Arc::new(Barrier::new(8));
   let writers = (0..8)
     .map(|index| {
@@ -108,7 +108,7 @@ fn create_if_missing_reports_other_write_errors_with_the_path() {
   let directory = tempfile::TempDir::new().unwrap();
   let parent = directory.path().join("not-a-directory");
   std::fs::write(&parent, b"keep").unwrap();
-  let path = parent.join("config.toml");
+  let path = parent.join("dopbase.toml");
   let error = app::utils::private_file::write_if_missing(&path, b"reference").unwrap_err();
   assert!(format!("{error:#}").contains(&path.display().to_string()));
   assert_eq!(std::fs::read(parent).unwrap(), b"keep");

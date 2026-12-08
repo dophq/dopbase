@@ -21,6 +21,21 @@ All notable changes to Dopbase are documented in this file.
   device such as `CON` or `NUL`. `dopbase env edit` isn't available on Windows
   yet.
 
+### Changed
+
+- The CLI now calls the server it talks to `server` everywhere. `DOPBASE_URL`
+  is now `DOPBASE_SERVER`, and while the old name is set every client command
+  stops and asks you to rename it. `--json` output uses `server`,
+  `previous_server` and `session_server` instead of `server_url`,
+  `previous_server_url` and `session_server_url`.
+- `~/.dopbase/config.toml` is now `~/.dopbase/dopbase.toml`, with `server` and
+  `environment` keys. The CLI or the server moves it on first run and prints a
+  note. A default environment saved for a server other than the saved one
+  can't move with it, and the note names it.
+- `dopbase env default` run against `--server` or `DOPBASE_SERVER` also saves
+  that server, because the default belongs to it. See
+  [Client configuration](docs/cli/configuration.md).
+
 ## 0.2.3 - 2026-12-05
 
 [Dopbase](https://dopbase.com) 0.2.3 lets you set how often sensitive actions

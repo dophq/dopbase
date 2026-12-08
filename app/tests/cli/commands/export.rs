@@ -103,7 +103,7 @@ async fn run_interactive_export(
   let output = directory.path().join("secrets.env");
   fs::write(
     &launcher,
-    "stty rows 24 cols 80\nexec \"$DOPBASE_BIN\" --server \"$DOPBASE_SERVER\" --data-dir \"$DOPBASE_DATA_DIR\" export demo/local --stdout > \"$DOPBASE_OUTPUT\"\n",
+    "stty rows 24 cols 80\nexec \"$DOPBASE_BIN\" --server \"$DOPBASE_TEST_SERVER\" --data-dir \"$DOPBASE_DATA_DIR\" export demo/local --stdout > \"$DOPBASE_OUTPUT\"\n",
   )
   .unwrap();
   let mut command = Command::new("script");
@@ -120,13 +120,14 @@ async fn run_interactive_export(
   ]);
   command
     .env("DOPBASE_BIN", env!("CARGO_BIN_EXE_dopbase"))
-    .env("DOPBASE_SERVER", &url)
+    .env("DOPBASE_TEST_SERVER", &url)
     .env("DOPBASE_DATA_DIR", directory.path())
     .env("DOPBASE_OUTPUT", &output)
     .env("DOPBASE_TEST_SCRIPT", &launcher)
     .env("DOPBASE_TOKEN", "dbc_export_fixture")
     .env("TERM", "xterm")
     .env_remove("DOPBASE_URL")
+    .env_remove("DOPBASE_SERVER")
     .stdin(Stdio::piped())
     .stdout(Stdio::piped())
     .stderr(Stdio::null());

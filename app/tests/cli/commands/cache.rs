@@ -22,12 +22,8 @@ fn server(directory: &TempDir) -> ResolvedServer {
   ResolvedServer {
     url: SERVER_URL.into(),
     source: ServerSource::Argument,
-    config_path: directory.path().join("config.toml"),
-    config: ClientConfig {
-      version: 1,
-      server_url: None,
-      default_environment: None,
-    },
+    config_path: directory.path().join("dopbase.toml"),
+    config: ClientConfig::default(),
   }
 }
 
@@ -140,7 +136,7 @@ fn inspection_lists_metadata_without_exposing_cached_secrets() {
     .unwrap();
   assert!(output.status.success(), "{output:?}");
   let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-  assert_eq!(value["server_url"], SERVER_URL);
+  assert_eq!(value["server"], SERVER_URL);
   assert_eq!(value["entry_count"], 3);
   let rendered = String::from_utf8(output.stdout).unwrap();
   for private in [TOKEN, SECRET_KEY, SECRET_VALUE, "ciphertext", "nonce"] {

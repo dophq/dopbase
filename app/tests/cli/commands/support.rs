@@ -205,7 +205,7 @@ impl Fixture {
     ResolvedServer {
       url: self.url.clone(),
       source: ServerSource::Argument,
-      config_path: self.client_dir.join("config.toml"),
+      config_path: self.client_dir.join("dopbase.toml"),
       config: ClientConfig::default(),
     }
   }

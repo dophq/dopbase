@@ -346,7 +346,7 @@ pub fn read(path: &Path) -> Result<ClientConfig> {
 /// Saves `environment` as the default for the active server. The file keeps
 /// one default, tied to its `server`, so a default for a server that came
 /// from `--server` or `DOPBASE_SERVER` saves that server too. Returns
-/// whether the saved server changed. `client connect` can't do it instead:
+/// whether the saved server changed. `connect` can't do it instead:
 /// it refuses while `DOPBASE_SERVER` is set.
 pub fn save_default_environment(
   server: &ResolvedServer,
@@ -422,11 +422,11 @@ pub fn normalize(value: &str) -> Result<String> {
     );
   }
   if !url.username().is_empty() || url.password().is_some() {
-    bail!("server URL must not contain credentials");
+    bail!("The server address must not contain credentials");
   }
   validate_host(value, &url)?;
   if url.query().is_some() || url.fragment().is_some() {
-    bail!("server URL must not contain a query or fragment");
+    bail!("The server address must not contain a query or fragment");
   }
   if url.port() == Some(0) {
     bail!(invalid_server_port());

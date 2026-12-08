@@ -21,12 +21,11 @@ the [CLI cheat sheet](./cheat-sheet).
 | `dopbase server setup --web`           | Run existing browser setup          |
 | `dopbase server start`                 | Run the server in this terminal     |
 | `dopbase server status`                | Check the local server process      |
-| `dopbase client connect <SERVER>`      | Validate and save another server    |
-| `dopbase client connect local`         | Return to this machine's server     |
+| `dopbase connect <SERVER>`             | Validate and save another server    |
+| `dopbase connect local`                | Return to this machine's server     |
 | `dopbase login`                        | Sign in or save a runner token      |
 | `dopbase logout`                       | End and remove the saved login      |
-| `dopbase client status`                | Show safe effective client settings |
-| `dopbase status`                       | Alias for `dopbase client status`   |
+| `dopbase status`                       | Show safe effective client settings |
 | `dopbase access`                       | Show what you or a token can reach  |
 | `dopbase update`                       | Check GitHub for a newer release    |
 | `dopbase admin reset-password <email>` | Reset a user password on the server |
@@ -34,9 +33,9 @@ the [CLI cheat sheet](./cheat-sheet).
 | `dopbase admin factory-reset`          | Reset the local instance offline    |
 
 When no server is configured, client commands use `http://localhost:8840`.
-`client connect` validates a new endpoint, asks for interactive confirmation,
+`connect` validates a new server, asks for interactive confirmation,
 clears the saved default project and environment, and then saves the new
-endpoint. Your login for each server stays saved, so switching back doesn't
+server. Your login for each server stays saved, so switching back doesn't
 need a new login. It refuses to switch away from a
 local server that is running from the data directory, so stop that server
 first; connecting to one while it runs works. It does not select a project or
@@ -52,7 +51,7 @@ this mode also supports global `--json`. Explicit `--email` takes precedence.
 
 Setup accepts `--config` and `--master-key-file` with global `--data-dir`,
 rejects `--server`, and leaves the server stopped. It creates no client session
-and does not change the selected client endpoint. `dopbase init` remains the
+and does not change the server the client uses. `dopbase init` remains the
 project and environment workflow.
 
 `server setup --web` starts the existing web flow in the terminal, including backup
@@ -128,7 +127,7 @@ The server resolution order is:
 1. A global `--server <SERVER>` argument
 2. `DOPBASE_SERVER`
 3. `server` in the nearest [project file](./configuration#project-file)
-4. The endpoint saved by `dopbase client connect`
+4. The server saved by `dopbase connect`
 5. `http://localhost:8840`
 
 `dopbase login` asks for an email and password, or, when the server has single
@@ -145,8 +144,8 @@ only when it matches the resolved server. An invalid environment credential
 never falls back to a saved one.
 
 Inside a folder with a project file, `login` asks whether to save the login
-for your account or for this folder only, and saves it for the folder when
-there is no terminal to ask. `logout` there removes the folder's token first.
+for this project only or for all projects on that server, and saves it for
+the project folder when there is no terminal to ask. `logout` there removes the folder's token first.
 Before either sends anything to a server that only the project file names,
 Dopbase asks you to confirm that server once. See
 [Tokens for one folder](./configuration#tokens-for-one-folder).
@@ -171,7 +170,7 @@ didn't answer), `unreadable` (the saved login was damaged) or
 login, logout ends it on the issuing server and never sends its token to the
 other one. The JSON then also has `session_server`.
 
-`dopbase client status` displays the config path, resolved server and its source,
+`dopbase status` displays the config path, resolved server and its source,
 authentication source, locally identified credential type, login email, and
 the saved default environment. It performs a short health check and reports
 `connected (live)` or `offline (cache)` without failing when the server is
@@ -1070,7 +1069,7 @@ docker exec -it dopbase dopbase admin reset-password admin@dopbase.com
 ```
 
 Each command prints the data directory it uses. All three refuse when this CLI
-is connected to a different server, through `dopbase client connect` or
+is connected to a different server, through `dopbase connect` or
 `DOPBASE_SERVER`, and ask you to connect to the local instance. A connection
 counts as this instance when it is the instance's public URL, or `localhost`,
 `127.0.0.1`, or `::1` on the port the server listens on. If this instance is
@@ -1081,7 +1080,7 @@ commands run. To fix a refusal,
 connect to the local instance first, or set `DOPBASE_SERVER` to it for one run:
 
 ```bash
-dopbase client connect http://localhost:8840
+dopbase connect http://localhost:8840
 DOPBASE_SERVER=http://localhost:8840 dopbase admin reset-password admin@dopbase.com
 ```
 

@@ -17,8 +17,8 @@ not a credential. Secret access still requires an authenticated administrator
 or a runner token scoped to that environment.
 
 The server connection is separate machine-global state. With no configured
-server, Dopbase uses `http://localhost:8840`. `client connect` can select another
-endpoint. See [client configuration](./configuration).
+server, Dopbase uses `http://localhost:8840`. `connect` can select another
+server. See [client configuration](./configuration).
 
 This keeps the selected environment visible at the point where secrets are
 read or changed:
@@ -91,7 +91,7 @@ immutable environment ID so a rename cannot change what the server runs.
 Connect and sign in, then bootstrap the project and first environment:
 
 ```bash
-dopbase client connect https://dopbase.example.com
+dopbase connect https://dopbase.example.com
 dopbase login
 dopbase init
 ```
@@ -122,7 +122,7 @@ file instead.
 
 ## Run the same project on two servers
 
-Assume both application servers connect to the same Dopbase endpoint. Create a
+Assume both application servers connect to the same Dopbase server. Create a
 runner token scoped to each environment:
 
 ```bash
@@ -172,4 +172,4 @@ default.
 Environment IDs are local to the Dopbase server that created them. If two
 application servers use different Dopbase instances, each deployment must set
 its own `DOPBASE_SERVER`, token, and environment ID. Dopbase never silently falls
-back to another endpoint or maps IDs between servers.
+back to another server or maps IDs between servers.

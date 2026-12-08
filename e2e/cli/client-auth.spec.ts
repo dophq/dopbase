@@ -1,4 +1,5 @@
-import { readFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { printVar, tempDir } from "../harness/helpers.ts";
 import {
@@ -18,23 +19,23 @@ import { browserLogin, freshClientEnv, script } from "./support.ts";
 const app = useServer({ env: { DOPBASE_RBAC: "true" } });
 
 test(
-  "client connect saves a server and rejects a bad one",
+  "connect saves a server and rejects a bad one",
   {
     tag: "@auth",
     annotation: about(
-      "`client connect <SERVER>` asks before switching, saves the server in dopbase.toml and reports it; a second connect is a no-op, and an unreachable or malformed address is refused.",
+      "`connect <SERVER>` asks before switching, saves the server in dopbase.toml and reports it; a second connect is a no-op, and an unreachable or malformed address is refused.",
     ),
   },
   async () => {
-    // client connect refuses to run while DOPBASE_SERVER is set, so this client
+    // connect refuses to run while DOPBASE_SERVER is set, so this client
     // has only HOME and its own data dir.
     const dir = await tempDir(app, "connect");
     const env = { HOME: dir, DOPBASE_DATA_DIR: join(dir, "client") };
 
     const switched = await step(
-      `dopbase client connect ${app.url}, answering y to "Continue?"`,
+      `dopbase connect ${app.url}, answering y to "Continue?"`,
       async () =>
-        pty(["client", "connect", app.url], {
+        pty(["connect", app.url], {
           env,
           steps: [{ wait: "Continue?", send: "y\r" }],
         }),
@@ -46,9 +47,8 @@ test(
     });
 
     const again = await step(
-      `dopbase --json client connect ${app.url} again`,
-      async () =>
-        app.cliRaw(["--json", "client", "connect", app.url], { env }).json(),
+      `dopbase --json connect ${app.url} again`,
+      async () => app.cliRaw(["--json", "connect", app.url], { env }).json(),
     );
     await step(
       "Nothing changes: changed is false and the server is reachable",
@@ -58,8 +58,8 @@ test(
         expect(again.server_reachable).toBe(true);
       },
     );
-    const status = await step("dopbase --json client status", async () =>
-      app.cliRaw(["--json", "client", "status"], { env }).json(),
+    const status = await step("dopbase --json status", async () =>
+      app.cliRaw(["--json", "status"], { env }).json(),
     );
     await step("Status shows the saved server from config", async () => {
       expect(status.server).toBe(app.url);
@@ -69,10 +69,10 @@ test(
 
     const deadPort = await freePort();
     const unreachable = await step(
-      `dopbase client connect http://127.0.0.1:${deadPort}`,
+      `dopbase connect http://127.0.0.1:${deadPort}`,
       async () =>
         app
-          .cliRaw(["client", "connect", `http://127.0.0.1:${deadPort}`], {
+          .cliRaw(["connect", `http://127.0.0.1:${deadPort}`], {
             env,
           })
           .fails(1),
@@ -81,17 +81,13 @@ test(
       expect(unreachable.stderr).toContain(
         `Could not connect to Dopbase at http://127.0.0.1:${deadPort}`,
       );
-      const after = await app
-        .cliRaw(["--json", "client", "status"], { env })
-        .json();
+      const after = await app.cliRaw(["--json", "status"], { env }).json();
       expect(after.server).toBe(app.url);
     });
     const malformed = await step(
-      "dopbase client connect ftp://dopbase.com",
+      "dopbase connect ftp://dopbase.com",
       async () =>
-        app
-          .cliRaw(["client", "connect", "ftp://dopbase.com"], { env })
-          .fails(1),
+        app.cliRaw(["connect", "ftp://dopbase.com"], { env }).fails(1),
     );
     await step("It refuses the address", async () => {
       expect(malformed.stderr).toContain(
@@ -99,10 +95,10 @@ test(
       );
     });
     const withEnv = await step(
-      "dopbase client connect while DOPBASE_SERVER is set",
+      "dopbase connect while DOPBASE_SERVER is set",
       async () =>
         app
-          .cliRaw(["client", "connect", app.url], {
+          .cliRaw(["connect", app.url], {
             env: { ...env, DOPBASE_SERVER: app.url },
           })
           .fails(1),
@@ -114,30 +110,130 @@ test(
 );
 
 test(
-  "client status and the status alias show server, login and default environment",
+  "switching servers with connect clears the saved default environment",
   {
     tag: "@auth",
     annotation: about(
-      "`client status` and `status` agree, show the live server, the root login and the saved default environment.",
+      "The default environment belongs to the saved server, so `connect` to another one drops `project` and `environment` from dopbase.toml and says so.",
+    ),
+  },
+  async () => {
+    const dir = await tempDir(app, "switch");
+    const dataDir = join(dir, "client");
+    await mkdir(dataDir, { recursive: true });
+    const config = join(dataDir, "dopbase.toml");
+    await writeFile(
+      config,
+      `version = 2\nserver = "${app.url}"\nproject = "shop"\nenvironment = "staging"\n`,
+    );
+    // The same server under another name, so connect sees a different one.
+    const other = app.url.replace("127.0.0.1", "localhost");
+    const result = await step(
+      `dopbase connect ${other}, answering y to "Continue?"`,
+      async () =>
+        pty(["connect", other], {
+          env: { HOME: dir, DOPBASE_DATA_DIR: dataDir },
+          steps: [{ wait: "Continue?", send: "y\r" }],
+        }),
+    );
+    await step(
+      "It says the default was cleared, and the file drops it",
+      async () => {
+        expect(result.code).toBe(0);
+        expect(result.output).toMatch(/Default environment cleared:\s+yes/);
+        const saved = await readFile(config, "utf8");
+        expect(saved).toMatch(new RegExp(`^server = "${other}"$`, "m"));
+        expect(saved).not.toMatch(/^project =/m);
+        expect(saved).not.toMatch(/^environment =/m);
+      },
+    );
+  },
+);
+
+test(
+  "answering no to connect's switch prompt keeps the saved server",
+  {
+    tag: "@auth",
+    annotation: about(
+      "`connect` to another server asks first; a no exits 130 and leaves dopbase.toml as it was, default environment included.",
+    ),
+  },
+  async () => {
+    const dir = await tempDir(app, "switch-no");
+    const dataDir = join(dir, "client");
+    await mkdir(dataDir, { recursive: true });
+    const config = join(dataDir, "dopbase.toml");
+    const before = `version = 2\nserver = "${app.url}"\nproject = "shop"\nenvironment = "staging"\n`;
+    await writeFile(config, before);
+    const other = app.url.replace("127.0.0.1", "localhost");
+    const result = await step(
+      `dopbase connect ${other}, answering n to "Continue?"`,
+      async () =>
+        pty(["connect", other], {
+          env: { HOME: dir, DOPBASE_DATA_DIR: dataDir },
+          steps: [{ wait: "Continue?", send: "n\r" }],
+        }),
+    );
+    await step("It's cancelled and dopbase.toml is unchanged", async () => {
+      expect(result.code).toBe(130);
+      expect(result.output).toContain("Server switch cancelled.");
+      expect(await readFile(config, "utf8")).toBe(before);
+    });
+  },
+);
+
+test(
+  "the old client connect and client status forms point to the new commands",
+  {
+    tag: "@auth",
+    annotation: about(
+      "`dopbase client connect` and `dopbase client status` were moved to the top level. They exit 1 naming the new command, and connect saves nothing.",
+    ),
+  },
+  async () => {
+    const dir = await tempDir(app, "old-forms");
+    const env = { HOME: dir, DOPBASE_DATA_DIR: join(dir, "client") };
+    const connect = await step(`dopbase client connect ${app.url}`, async () =>
+      app.cliRaw(["client", "connect", app.url], { env }).fails(1),
+    );
+    await step("It names dopbase connect and saves no server", async () => {
+      expect(connect.stderr).toContain(
+        "`dopbase client connect` is now `dopbase connect`.",
+      );
+      expect(existsSync(join(dir, "client", "dopbase.toml"))).toBe(false);
+    });
+    const status = await step("dopbase client status", async () =>
+      app.cliRaw(["client", "status"], { env }).fails(1),
+    );
+    await step("It names dopbase status", async () => {
+      expect(status.stderr).toContain(
+        "`dopbase client status` is now `dopbase status`.",
+      );
+    });
+  },
+);
+
+test(
+  "status shows server, login and default environment",
+  {
+    tag: "@auth",
+    annotation: about(
+      "`status` shows the live server, the root login and the saved default environment.",
     ),
   },
   async () => {
     const env = await app.make.environment();
-    const viaClient = await step("dopbase --json client status", async () =>
-      app.cli(["--json", "client", "status"]).json(),
-    );
-    const viaAlias = await step("dopbase --json status", async () =>
+    const status = await step("dopbase --json status", async () =>
       app.cli(["--json", "status"]).json(),
     );
-    await step("Both show the live server and the root session", async () => {
-      expect(viaAlias).toEqual(viaClient);
-      expect(viaClient.server).toBe(app.url);
-      expect(viaClient.server_status).toBe("connected");
-      expect(viaClient.status_source).toBe("live");
-      expect(viaClient.authentication).toBe("encrypted_session");
-      expect(viaClient.identity).toBe("admin");
-      expect(viaClient.role).toBe("Root");
-      expect(viaClient.email).toBe(ROOT_EMAIL);
+    await step("It shows the live server and the root session", async () => {
+      expect(status.server).toBe(app.url);
+      expect(status.server_status).toBe("connected");
+      expect(status.status_source).toBe("live");
+      expect(status.authentication).toBe("encrypted_session");
+      expect(status.identity).toBe("admin");
+      expect(status.role).toBe("Root");
+      expect(status.email).toBe(ROOT_EMAIL);
     });
     await step(`dopbase env default ${env.ref}`, async () => {
       await app.cli(["env", "default", env.ref]).ok();
@@ -152,21 +248,16 @@ test(
           expect(human).toMatch(/Server status:\s+connected \(live\)/);
           expect(human).toMatch(/Role:\s+Root/);
           expect(human).toMatch(new RegExp(`Email:\\s+${ROOT_EMAIL}`));
-          // Saved by name, and the line says which file it came from.
-          expect(human).toMatch(
-            new RegExp(
-              `Environment:\\s+${env.ref} \\(from \\S+dopbase\\.toml\\)`,
-            ),
-          );
+          // Saved by name, so the line reads the way you'd type it.
+          expect(human).toMatch(new RegExp(`Environment:\\s+${env.ref}$`, "m"));
         },
       );
     } finally {
       await app.cli(["env", "default", "--clear"]).ok();
     }
     const anonymous = await step(
-      "dopbase --json client status with no login",
-      async () =>
-        app.cli(["--json", "client", "status"], { as: "anonymous" }).json(),
+      "dopbase --json status with no login",
+      async () => app.cli(["--json", "status"], { as: "anonymous" }).json(),
     );
     await step("A signed-out client shows authentication none", async () => {
       expect(anonymous.authentication).toBe("none");
@@ -196,8 +287,8 @@ test(
       expect(result.stderr).toContain(`${app.url}/cli/approve`);
       expect(result.stdout).toContain(`Logged in to ${app.url}.`);
     });
-    const status = await step("dopbase --json client status", async () =>
-      app.cliRaw(["--json", "client", "status"], { env }).json(),
+    const status = await step("dopbase --json status", async () =>
+      app.cliRaw(["--json", "status"], { env }).json(),
     );
     await step("Status shows the member's session", async () => {
       expect(status.authentication).toBe("encrypted_session");
@@ -228,10 +319,8 @@ test(
         "The login request was denied in the browser.",
       );
     });
-    await step("dopbase --json client status shows no login", async () => {
-      const status = await app
-        .cliRaw(["--json", "client", "status"], { env })
-        .json();
+    await step("dopbase --json status shows no login", async () => {
+      const status = await app.cliRaw(["--json", "status"], { env }).json();
       expect(status.authentication).toBe("none");
     });
 
@@ -248,9 +337,7 @@ test(
       expect(cancelled.output).toContain("Login cancelled.");
     });
     await step("Still no login is saved", async () => {
-      const status = await app
-        .cliRaw(["--json", "client", "status"], { env })
-        .json();
+      const status = await app.cliRaw(["--json", "status"], { env }).json();
       expect(status.authentication).toBe("none");
     });
   },
@@ -427,10 +514,8 @@ test(
         `Logged out from ${app.url} and ended the session on the server.`,
       );
     });
-    await step("dopbase --json client status shows no login", async () => {
-      const status = await app
-        .cliRaw(["--json", "client", "status"], { env })
-        .json();
+    await step("dopbase --json status shows no login", async () => {
+      const status = await app.cliRaw(["--json", "status"], { env }).json();
       expect(status.authentication).toBe("none");
     });
     const after = await step("dopbase project list after logout", async () =>
@@ -454,23 +539,22 @@ test(
   {
     tag: "@auth",
     annotation: about(
-      "`--server` wins over DOPBASE_SERVER, which wins over the saved server, and `client status` names the source of each.",
+      "`--server` wins over DOPBASE_SERVER, which wins over the saved server, and `status` names the source of each.",
     ),
   },
   async () => {
     const deadUrl = `http://127.0.0.1:${await freePort()}`;
     const fromEnv = await step(
-      "dopbase --json client status with DOPBASE_SERVER set",
-      async () => app.cli(["--json", "client", "status"]).json(),
+      "dopbase --json status with DOPBASE_SERVER set",
+      async () => app.cli(["--json", "status"]).json(),
     );
     await step("The server comes from the environment", async () => {
       expect(fromEnv.server).toBe(app.url);
       expect(fromEnv.server_source).toBe("environment");
     });
     const fromFlag = await step(
-      `dopbase --json --server ${deadUrl} client status`,
-      async () =>
-        app.cli(["--json", "--server", deadUrl, "client", "status"]).json(),
+      `dopbase --json --server ${deadUrl} status`,
+      async () => app.cli(["--json", "--server", deadUrl, "status"]).json(),
     );
     await step("--server wins and that server is offline", async () => {
       expect(fromFlag.server).toBe(deadUrl);
@@ -478,10 +562,10 @@ test(
       expect(fromFlag.server_status).toBe("offline");
     });
     const otherEnv = await step(
-      `DOPBASE_SERVER=${deadUrl} dopbase --json client status`,
+      `DOPBASE_SERVER=${deadUrl} dopbase --json status`,
       async () =>
         app
-          .cli(["--json", "client", "status"], {
+          .cli(["--json", "status"], {
             env: { DOPBASE_SERVER: deadUrl },
           })
           .json(),
@@ -511,10 +595,10 @@ test(
       },
     );
     const renamed = await step(
-      `DOPBASE_URL=${app.url} dopbase client status`,
+      `DOPBASE_URL=${app.url} dopbase status`,
       async () =>
         app
-          .cliRaw(["client", "status"], {
+          .cliRaw(["status"], {
             env: { HOME: app.server.root, DOPBASE_URL: app.url },
           })
           .fails(1),

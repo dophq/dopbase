@@ -403,14 +403,10 @@ impl ApiClient {
     let write = !matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS);
     if status == reqwest::StatusCode::UNAUTHORIZED {
       eprintln!(
-        "Dopbase warning: {} refused the token saved for this folder. Using your login instead. Run `dopbase login` here to save a new token, or `dopbase logout` to remove it.",
-        self.base_url
+        "Dopbase warning: this project's token was refused, so your login is used instead. Run `dopbase login` to replace it."
       );
     } else if status == reqwest::StatusCode::FORBIDDEN && write {
-      eprintln!(
-        "Dopbase: the token saved for this folder can't make this change. Using your login for {} instead.",
-        self.base_url
-      );
+      eprintln!("Dopbase: this project's token can't do that, so your login is used instead.");
     } else {
       return false;
     }
@@ -757,7 +753,7 @@ fn transport_error(
   let message = if error.is_connect() {
     format!(
       "Could not connect to Dopbase at {base_url}.\n\
-Check that the server is running and verify the active server with `dopbase client status`."
+Check that the server is running and verify the active server with `dopbase status`."
     )
   } else if error.is_timeout() {
     format!(
@@ -1294,10 +1290,7 @@ async fn acquire_human_client_with_credential(
     if source == CredentialSource::FolderToken
       && let Some(login) = fallback
     {
-      eprintln!(
-        "Dopbase: the token saved for this folder can't run this command. Using your login for {} instead.",
-        server.url
-      );
+      eprintln!("Dopbase: this project's token can't do that, so your login is used instead.");
       return Box::pin(acquire_human_client_with_credential(
         server,
         Credential {

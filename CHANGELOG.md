@@ -27,19 +27,23 @@ All notable changes to Dopbase are documented in this file.
 - Dopbase asks once before it sends credentials to a server that only a
   project file names. Without a terminal, the command stops instead.
 - In a project folder, `dopbase login` can save a login or token for that
-  folder only. When the server refuses it, Dopbase falls back to your login.
+  project only, the choice it offers first. It works only with the server it
+  was saved for. When the server refuses it, Dopbase falls back to your login.
 - `dopbase login --token` accepts personal tokens as well as runner tokens.
 - `secret`, `import`, `export`, `env edit` and `env show` can leave out
   `ENVIRONMENT_REF`, and `dopbase secret rollback API_KEY 3` works too.
 
 ### Changed
 
-- **Breaking:** `dopbase client connect` keeps your login for each server
+- **Breaking:** `dopbase client connect` is now `dopbase connect`, and
+  `dopbase status` replaces `dopbase client status`. The old forms print the
+  new name and exit with 1. See [Connect](docs/cli/connect.md).
+- **Breaking:** `dopbase connect` keeps your login for each server
   instead of deleting it. Its `--json` output has `logged_in` in place of
   `session_removed`.
 - **Breaking:** `~/.dopbase/config.toml` is now `~/.dopbase/dopbase.toml`, with
   `server` and `environment` keys. The old file isn't read, so run
-  `dopbase client connect` and `dopbase env default` again after upgrading.
+  `dopbase connect` and `dopbase env default` again after upgrading.
 - The CLI now calls the server it talks to `server` everywhere. `DOPBASE_URL`
   is now `DOPBASE_SERVER`, and while the old name is set every client command
   stops and asks you to rename it. `--json` output uses `server`,
@@ -52,6 +56,13 @@ All notable changes to Dopbase are documented in this file.
   `from argument` or the project file's path.
 - `dopbase status` shows the default environment as `project/environment` and
   labels its files `Global config` and `Project config`.
+- `dopbase logout` with a saved runner or personal token no longer says the
+  token still works, since it may already be revoked. It names the command
+  that revokes that kind of token instead.
+- On the CLI approval page, **Close tab** replaces **Go back**, and the note
+  for when you didn't run `dopbase login` sits under **Deny** and **Approve**
+  instead of crowding the footer. When the browser won't let the page close
+  the tab, it says so.
 
 ## 0.2.3 - 2026-12-05
 
@@ -547,7 +558,7 @@ are listed under **Note**.
   `sso_login.failed` audit event carry `account_disabled`.
 - `dopbase client connect local` no longer needs the local server running, and
   follows the instance's public URL. See
-  [client connect](docs/cli/client-connect.md#return-to-the-local-server).
+  [client connect](docs/cli/connect.md#return-to-the-local-server).
 - `dopbase admin reset-password` works with the server running or stopped,
   and prints the data directory it changed.
 - Timestamps in API responses look like `2026-11-08T09:30:00.000Z`, with
@@ -667,7 +678,7 @@ are listed under **Note**.
 ### Fixed
 
 - `dopbase client connect local` works while `dopbase server start` runs in
-  the foreground. See [client connect](docs/cli/client-connect.md).
+  the foreground. See [client connect](docs/cli/connect.md).
 - `dopbase admin reset-password` and `dopbase admin factory-reset` refuse
   while the CLI is connected to a different server, instead of changing the
   local instance.

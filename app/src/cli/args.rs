@@ -145,23 +145,36 @@ pub enum Command {
     #[command(subcommand)]
     command: ServerCommand,
   },
-  /// Connect the CLI to a Dopbase server (`client connect <SERVER>`).
+  /// Save the server this CLI talks to, or `local` for this machine's own.
   ///
-  /// Without a saved server, client commands use http://localhost:8840.
-  #[command(after_help = client::HELP)]
-  Client {
-    #[command(subcommand)]
-    command: ClientCommand,
+  /// Domains must include http:// or https://. Bare IP addresses use HTTP.
+  /// The `local` alias selects this machine's own instance at its public URL
+  /// (http://localhost:8840 by default), even while that server is stopped.
+  /// Without a saved server, commands use http://localhost:8840. Switching
+  /// servers asks for confirmation in a terminal and clears the default
+  /// project and environment. Logins are kept per server, so switching back
+  /// needs no new login.
+  #[command(after_help = client::CONNECT_HELP)]
+  Connect {
+    /// Server address or bare IP to save, or `local` for this machine's own
+    /// instance.
+    #[arg(value_name = "SERVER")]
+    target: String,
   },
+  /// Show the active server, connection state, login, and default environment.
+  #[command(after_help = client::STATUS_HELP)]
+  Status,
   /// Authenticate with the active server.
   #[command(after_help = auth::LOGIN_HELP)]
   Login(LoginArgs),
   /// End the saved login on the server that issued it and remove it.
   #[command(after_help = auth::LOGOUT_HELP)]
   Logout,
-  /// Alias for `dopbase client status`.
-  #[command(after_help = client::STATUS_ALIAS_HELP)]
-  Status,
+  #[command(hide = true, about = "Removed: use dopbase connect or dopbase status", after_help = client::CLIENT_REMOVED)]
+  Client {
+    #[command(subcommand)]
+    command: Option<ClientCommand>,
+  },
   /// Create a project, its first environment, and import secrets.
   #[command(after_help = init::HELP)]
   Init(InitArgs),
@@ -208,7 +221,7 @@ pub enum Command {
   /// Show what you, or the personal token in DOPBASE_TOKEN, can reach.
   #[command(after_help = access::HELP)]
   Access(AccessArgs),
-  /// Verify the integrity of the audit log (administrator only).
+  /// List, export and verify the audit log (administrator only).
   ///
   /// The audit log is a hash chain: each record stores the hash of the one
   /// before it. Verification recomputes every hash in order and reports the

@@ -89,7 +89,7 @@ test(
   {
     tag: "@auth",
     annotation: about(
-      "Deny on the approval page refuses the request, and dopbase login --browser fails without signing in. The denied page offers another code or Go back, which opens Projects.",
+      "Deny on the approval page refuses the request, and dopbase login --browser fails without signing in. The denied page offers another code or Close tab; a tab the browser won't let the page close says so.",
     ),
   },
   async ({ page }) => {
@@ -112,12 +112,21 @@ test(
       const result = await login.run;
       expect(result.code).not.toBe(0);
     });
-    await step("The page offers another code or a way back", async () => {
+    await step("The page offers another code or Close tab", async () => {
       await expect(
         page.getByRole("button", { name: "Enter another code" }),
       ).toBeVisible();
-      await page.getByRole("button", { name: "Go back" }).click();
-      await expect(page).toHaveURL(/\/projects$/);
     });
+    await step("Click Close tab", async () => {
+      await page.getByRole("button", { name: "Close tab" }).click();
+    });
+    await step(
+      "This tab went through sign-in, so the browser keeps it open and the page says so",
+      async () => {
+        await expect(page.getByRole("status")).toHaveText(
+          "Your browser kept this tab open. You can close it now.",
+        );
+      },
+    );
   },
 );

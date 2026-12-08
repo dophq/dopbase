@@ -405,7 +405,8 @@ async fn login_and_logout_stop_while_dopbase_token_is_set() {
   success_exit(&result);
   assert!(String::from_utf8_lossy(&result.stdout).contains("Logged out from"));
   assert!(
-    String::from_utf8_lossy(&result.stderr).contains("Revoke it with dopbase token revoke"),
+    String::from_utf8_lossy(&result.stderr)
+      .contains("Revoke the runner token with dopbase token revoke"),
     "{}",
     String::from_utf8_lossy(&result.stderr)
   );
@@ -635,10 +636,7 @@ async fn login_to_a_project_server_nobody_confirmed_is_refused_without_a_termina
   let mut cmd = command(&data);
   cmd.current_dir(&repo).args(["login", "--token"]);
   let result = output(cmd, Some(RUNNER.as_bytes())).await;
-  failure(
-    &result,
-    &format!("names the server {PROJECT_URL}, which this computer hasn't used"),
-  );
+  failure(&result, &format!("{PROJECT_URL} isn't trusted yet"));
   assert!(!session::is_saved(&resolved(&data, PROJECT_URL)).unwrap());
 }
 
@@ -687,6 +685,78 @@ async fn logout_in_a_project_folder_removes_its_token_before_your_login() {
   cmd.current_dir(&repo).args(["--json", "logout"]);
   success(&output(cmd, None).await);
   assert!(!session::is_saved(&server).unwrap());
+}
+
+#[tokio::test]
+async fn logout_in_a_project_folder_keeps_a_token_saved_for_another_server() {
+  let directory = TempDir::new().unwrap();
+  let data = directory.path().join("data");
+  let repo = project_checkout(&directory, PROJECT_URL);
+  let server = resolved(&data, PROJECT_URL);
+  let before = resolved(&data, "https://old.example.com");
+  session::save(&server, RUNNER, None).unwrap();
+  session::save_slot(&before, session::Slot::Folder(&repo), RUNNER, None).unwrap();
+
+  let mut cmd = command(&data);
+  cmd.current_dir(&repo).args(["--json", "logout"]);
+  let removed = success(&output(cmd, None).await);
+  assert_eq!(removed["removed"], "encrypted_session");
+  assert!(!session::is_saved(&server).unwrap());
+  assert!(session::is_slot_saved(&before, session::Slot::Folder(&repo)).unwrap());
+}
+
+#[cfg(unix)]
+#[test]
+fn login_in_a_project_folder_in_a_terminal_trusts_the_server_then_saves_for_the_folder() {
+  use super::support::terminal::Terminal;
+  let directory = TempDir::new().unwrap();
+  let data = directory.path().join("data");
+  let repo = project_checkout(&directory, PROJECT_URL);
+
+  let mut cmd = command(&data);
+  cmd.current_dir(&repo).args(["login", "--token"]);
+  let mut terminal = Terminal::new(cmd);
+  terminal.reply("Trust this server", "y\r");
+  // The first choice, this project only.
+  terminal.reply("Save this login for", "\r");
+  terminal.reply("Token:", &format!("{RUNNER}\r"));
+  assert!(terminal.finish().success(), "{}", terminal.transcript);
+
+  assert!(
+    terminal
+      .transcript
+      .contains("Saved a runner token for this project."),
+    "{}",
+    terminal.transcript
+  );
+  let server = resolved(&data, PROJECT_URL);
+  assert_eq!(
+    session::load_slot(&server, session::Slot::Folder(&repo))
+      .unwrap()
+      .unwrap()
+      .token,
+    RUNNER
+  );
+  assert!(!session::is_saved(&server).unwrap());
+}
+
+#[tokio::test]
+async fn logout_in_a_project_folder_says_it_removed_the_project_token() {
+  let directory = TempDir::new().unwrap();
+  let data = directory.path().join("data");
+  let repo = project_checkout(&directory, PROJECT_URL);
+  let server = resolved(&data, PROJECT_URL);
+  session::save(&server, RUNNER, None).unwrap();
+  session::save_slot(&server, session::Slot::Folder(&repo), RUNNER, None).unwrap();
+
+  let mut cmd = command(&data);
+  cmd.current_dir(&repo).arg("logout");
+  let result = output(cmd, None).await;
+  assert_eq!(result.status.code(), Some(0), "{result:?}");
+  assert_eq!(
+    String::from_utf8_lossy(&result.stdout).lines().next(),
+    Some("Removed this project's token.")
+  );
 }
 
 #[tokio::test]

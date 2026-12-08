@@ -38,7 +38,7 @@ const { controller, state } = await vi.hoisted(async () => {
       deny: vi.fn(),
       switchAccount: vi.fn(),
       startOver: vi.fn(),
-      goBack: vi.fn(),
+      closeTab: vi.fn(),
     },
   };
 });
@@ -115,10 +115,10 @@ describe("CLI approval page", () => {
     );
   });
 
-  it("goes back from the code form", () => {
+  it("closes the tab from the code form", () => {
     const host = mount();
-    byId(host, "cli-go-back")!.click();
-    expect(controller.goBack).toHaveBeenCalledTimes(1);
+    byId(host, "cli-close-tab")!.click();
+    expect(controller.closeTab).toHaveBeenCalledTimes(1);
   });
 
   it("prints the typed code with its dash in the terminal", async () => {
@@ -303,6 +303,22 @@ describe("CLI approval page", () => {
       "Your browser kept this tab open. You can close it now.",
     );
   });
+
+  it.each(["enter", "expired", "denied"] as const)(
+    "says the tab stayed open on the %s step when Close tab can't close it",
+    (step) => {
+      controller.step.value = step;
+      const host = mount();
+      expect(byId(host, "cli-close-note")).toBeNull();
+      app?.unmount();
+      document.body.innerHTML = "";
+      controller.closeBlocked.value = true;
+      const blocked = mount();
+      expect(byId(blocked, "cli-close-note")?.getAttribute("role")).toBe(
+        "status",
+      );
+    },
+  );
 
   it("confirms access for a confirmation request and says the tab can close", () => {
     controller.step.value = "approved";

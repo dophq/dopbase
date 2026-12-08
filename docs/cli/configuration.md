@@ -36,7 +36,7 @@ Windows:         %USERPROFILE%\.dopbase\dopbase.toml
 ```
 
 Releases up to 0.2.3 called this file `config.toml`. Dopbase no longer reads
-it, so after upgrading run `dopbase client connect <URL>` and
+it, so after upgrading run `dopbase connect <URL>` and
 `dopbase env default` again. You can delete the old file.
 
 Use the global `--data-dir <dir>` option or `DOPBASE_DATA_DIR` to relocate this
@@ -44,7 +44,7 @@ file together with the default server data. The CLI option takes precedence
 over the environment variable.
 
 The generated file describes every client setting with commented examples.
-Existing files stay untouched during setup and server startup. When `client connect` or
+Existing files stay untouched during setup and server startup. When `connect` or
 `env default` saves settings, Dopbase writes the reference at the top and the
 active settings below `# Saved client settings`. Edit active settings there
 instead of uncommenting an example for the same key.
@@ -73,7 +73,7 @@ never stores secret values or authentication tokens.
 
 A project file links a repository to a server, a project and an environment.
 Commit it, and everyone who clones the repository works against the same
-targets without running `client connect` or `env default`. It never holds a
+targets without running `connect` or `env default`. It never holds a
 token.
 
 ```json
@@ -137,7 +137,7 @@ is a leaked token. So the first time a project file points at a server this
 computer hasn't used, Dopbase asks before it sends any credential:
 
 ```text
-/home/alex/src/payments/dopbase.json names the server https://dopbase.example.com, which this computer hasn't used. Send your credentials to it?
+? Trust this server https://dopbase.example.com and continue? (y/N)
 ```
 
 A yes adds the server to `trusted-servers` beside `dopbase.toml`, and Dopbase
@@ -156,7 +156,7 @@ because the default it saves in the global file wouldn't apply there. Set
 Select a self-hosted or Cloud server with:
 
 ```bash
-dopbase client connect https://dopbase.example.com
+dopbase connect https://dopbase.example.com
 ```
 
 `connect` accepts an absolute URL. Remote servers must use HTTPS, HTTP is
@@ -182,7 +182,7 @@ dopbase login
 Return to the implicit local server with:
 
 ```bash
-dopbase client connect local
+dopbase connect local
 dopbase login
 ```
 
@@ -212,10 +212,15 @@ file. The first command that needs it moves it into `logins/`.
 ### Tokens for one folder
 
 Inside a folder with a project file, `login` asks whether to save the login
-for your account, used in every folder that talks to that server, or for
-this folder only. Without a terminal it saves it for the folder, the
+for this project only, or for all projects on that server. The project is
+picked first. Without a terminal it saves it for the project folder, the
 narrower choice. A folder token is stored under `folders/` and is used only
 in that folder and the folders below it.
+
+A folder token belongs to the server it was saved for. If the project file
+later names another server, for example after a `git pull`, Dopbase doesn't
+use the token there, and it doesn't count as you confirming the new server.
+You're asked before anything goes to it.
 
 A runner token saved for a folder locks it to the token's environment, which
 is handy for a checkout that should only ever see `development`. When a
@@ -233,7 +238,7 @@ folder token is refused, Dopbase falls back to your login for that server:
 again to log out of the server itself.
 
 The encrypted payload also caches the normalized administrator email so
-`dopbase client status` can identify the login without contacting the server. Older
+`dopbase status` can identify the login without contacting the server. Older
 sessions remain valid but show an unknown email until the next login.
 
 Remote server URLs must use HTTPS. HTTP is limited to `localhost` and loopback
@@ -295,7 +300,7 @@ new document.
 
 ## Inspect effective configuration
 
-`dopbase client status` displays safe connection status:
+`dopbase status` displays safe connection status:
 
 ```text
 Global config:   /home/alex/.dopbase/dopbase.toml
@@ -308,7 +313,7 @@ Email:           alex@dopbase.com
 Environment:     payment-service/development
 ```
 
-It never displays a token or secret value. `dopbase --json client status` returns the
+It never displays a token or secret value. `dopbase --json status` returns the
 same safe fields for diagnostics and automation:
 
 ```json
@@ -433,7 +438,7 @@ Only one server can be globally active, though Dopbase keeps your login for
 each server you use. A project file can point a repository at another one:
 
 ```bash
-dopbase client connect http://localhost:8377
+dopbase connect http://localhost:8377
 ```
 
 Other processes can target a different instance without changing global state:

@@ -108,10 +108,10 @@ Usage: dopbase [OPTIONS] <COMMAND>
 
 Commands:
   server   Set up, start and inspect a local Dopbase server
-  client   Connect the CLI to a Dopbase server (`client connect <SERVER>`)
+  connect  Save the server this CLI talks to, or `local` for this machine's own
+  status   Show the active server, connection state, login, and default environment
   login    Authenticate with the active server
   logout   End the saved login on the server that issued it and remove it
-  status   Alias for `dopbase client status`
   init     Create a project, its first environment, and import secrets
   project  Manage projects (create, list, show, rename, delete)
   env      Manage environments inside a project (create, clone, edit, list, rename, delete)
@@ -120,7 +120,7 @@ Commands:
   export   Export secrets as dotenv, JSON, YAML, TOML, or a Docker env file
   token    Manage runner tokens for an environment, and your personal tokens
   access   Show what you, or the personal token in DOPBASE_TOKEN, can reach
-  audit    Verify the integrity of the audit log (administrator only)
+  audit    List, export and verify the audit log (administrator only)
   run      Run a command with an environment's secrets injected as env vars
   cache    Inspect and clean the encrypted runtime cache for the active server
   admin    Offline server administration

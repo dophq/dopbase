@@ -247,7 +247,7 @@ With `--json`:
 
 When the server is stopped, `status` is `"stopped"` and `mode` is `null`.
 
-Use `dopbase client status` to inspect the active client endpoint, login, and
+Use `dopbase status` to inspect the active server, login, and
 default environment. `dopbase status` is an alias for that client command.
 
 ## Removed commands

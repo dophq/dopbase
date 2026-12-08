@@ -1,5 +1,5 @@
 use super::{ServerCommand, ServerLaunchArgs, args};
-use crate::cli::output;
+use crate::cli::{commands::removed_notice, output};
 use crate::config::{ServerConfig, ServerOverrides, resolve_data_dir};
 use anyhow::{Result, bail};
 use serde::Serialize;
@@ -57,54 +57,6 @@ pub(crate) async fn execute(
 fn still_running(data_dir: Option<&Path>) -> Option<u32> {
   let data_dir = resolve_data_dir(data_dir).ok()?;
   crate::server::legacy_background_pid(&data_dir)
-}
-
-#[derive(Serialize)]
-struct RemovedOutput<'a> {
-  success: bool,
-  info: RemovedInfo<'a>,
-}
-
-#[derive(Serialize)]
-struct RemovedInfo<'a> {
-  code: &'static str,
-  message: &'a str,
-  #[serde(skip_serializing_if = "Option::is_none")]
-  replacement: Option<&'a str>,
-  /// A server an older Dopbase started in the background, still running.
-  #[serde(skip_serializing_if = "Option::is_none")]
-  running_pid: Option<u32>,
-}
-
-/// Say what replaced a command that managed the background server. The
-/// command does nothing else and exits with 1.
-fn removed_notice(
-  message: &str,
-  replacement: Option<&str>,
-  running_pid: Option<u32>,
-  json_output: bool,
-) -> Result<i32> {
-  if json_output {
-    output::print_json(&serde_json::to_value(RemovedOutput {
-      success: false,
-      info: RemovedInfo {
-        code: if replacement.is_some() {
-          "COMMAND_REPLACED"
-        } else {
-          "COMMAND_REMOVED"
-        },
-        message,
-        replacement,
-        running_pid,
-      },
-    })?)?;
-  } else {
-    output::print_info(message);
-    if let Some(pid) = running_pid {
-      output::print_info(&format!("{}.", crate::server::legacy_background_hint(pid)));
-    }
-  }
-  Ok(1)
 }
 
 fn launch_overrides(

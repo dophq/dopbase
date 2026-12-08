@@ -71,6 +71,21 @@ fn a_token_saved_for_the_folder_trusts_its_server() {
   assert!(trust::is_trusted(&server).unwrap());
 }
 
+/// A pulled change to the project file can point the folder at a new server.
+#[test]
+fn a_token_saved_for_the_folder_does_not_trust_a_server_it_was_not_saved_for() {
+  let directory = TempDir::new().unwrap();
+  let server = from_project_file(&directory);
+  let folder = server.project_file.as_ref().unwrap().folder.clone();
+  let before = ResolvedServer {
+    url: "https://old.example.com".into(),
+    ..from_project_file(&directory)
+  };
+  session::save_slot(&before, session::Slot::Folder(&folder), "dpp_folder", None).unwrap();
+
+  assert!(!trust::is_trusted(&server).unwrap());
+}
+
 #[test]
 fn trusting_one_server_does_not_trust_another() {
   let directory = TempDir::new().unwrap();
@@ -155,13 +170,13 @@ fn an_unconfirmed_project_server_gets_no_request_without_a_terminal() {
   assert!(!output.status.success());
   let stderr = String::from_utf8_lossy(&output.stderr);
   assert!(
-    stderr.contains(&format!(
-      "names the server {url}, which this computer hasn't used"
-    )),
+    stderr.contains(&format!("{url} isn't trusted yet")),
     "{stderr}"
   );
   assert!(
-    stderr.contains(&format!("DOPBASE_SERVER={url}")),
+    stderr
+      .trim_end()
+      .ends_with(&format!("DOPBASE_SERVER={url}")),
     "{stderr}"
   );
   assert_eq!(

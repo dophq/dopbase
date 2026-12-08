@@ -102,7 +102,7 @@ In a second terminal, give the client its own data directory. Clear process over
 ```bash
 unset DOPBASE_URL DOPBASE_TOKEN DOPBASE_ENV
 export DOPBASE_DATA_DIR="$HOME/.dopbase-discussion-client"
-dopbase client connect http://localhost:18840
+dopbase connect http://localhost:18840
 ```
 
 The `unset` and `export` commands print nothing on success. Type `y` at the confirmation. Captured output, with repeated terminal redraws removed:
@@ -130,7 +130,7 @@ HTTP is used for this loopback-only demo. Use HTTPS for a remote deployment. The
 Inspect the connection before signing in:
 
 ```bash
-dopbase client status
+dopbase status
 ```
 
 ```text
@@ -166,7 +166,7 @@ Logged in to http://localhost:18840.
 Use the email and password you created, then check the result:
 
 ```bash
-dopbase client status
+dopbase status
 ```
 
 ```text

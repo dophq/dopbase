@@ -20,8 +20,12 @@ const LOGIN_WITH_ENV_TOKEN: &str = "DOPBASE_TOKEN is set, so Dopbase would ignor
 Unset DOPBASE_TOKEN, then run dopbase login again.";
 const LOGOUT_WITH_ENV_TOKEN: &str = "DOPBASE_TOKEN is set, so Dopbase signs in with that token, \
 not a saved login. Unset DOPBASE_TOKEN to stop using it.";
-const RUNNER_TOKEN_STILL_WORKS: &str = "The runner token still works. Revoke it with \
-dopbase token revoke or in the Admin UI when you no longer need it.";
+/// Logout can't tell whether a saved token was already revoked, so these
+/// notes only say how to revoke it, never that it still works.
+const REVOKE_RUNNER_TOKEN: &str = "Revoke the runner token with dopbase token revoke \
+or in the Admin UI when you no longer need it.";
+const REVOKE_PERSONAL_TOKEN: &str = "Revoke the personal token with dopbase token personal \
+revoke or in the Admin UI when you no longer need it.";
 /// How long logout waits for the server before deleting the files anyway.
 const LOGOUT_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -74,11 +78,11 @@ pub(crate) async fn login(
   if json_output {
     output::print_json(&data)?;
   } else {
-    let message = match (token, &folder) {
-      (true, Some(folder)) => format!("Saved a {saved_kind} for {folder} on {}.", server.url),
-      (true, None) => format!("Saved a {saved_kind} for {}.", server.url),
-      (false, Some(folder)) => format!("Logged in to {} for {folder}.", server.url),
-      (false, None) => format!("Logged in to {}.", server.url),
+    let message = match (token, folder.is_some()) {
+      (true, true) => format!("Saved a {saved_kind} for this project."),
+      (true, false) => format!("Saved a {saved_kind} for {}.", server.url),
+      (false, true) => format!("Logged in to {} for this project.", server.url),
+      (false, false) => format!("Logged in to {}.", server.url),
     };
     output::print_success(&message);
   }
@@ -86,27 +90,27 @@ pub(crate) async fn login(
 }
 
 /// Where a login is saved. Outside a project folder it is your login. In
-/// one you choose; without a terminal to ask, it goes to the folder, the
-/// narrower of the two.
+/// one you choose, starting on the folder; without a terminal to ask, it
+/// goes to the folder, the narrower of the two.
 fn destination(server: &ResolvedServer) -> Result<SaveTo> {
-  let Some(file) = &server.project_file else {
+  if server.project_file.is_none() {
     return Ok(SaveTo::Login);
-  };
+  }
   if !io::stdin().is_terminal() {
     return Ok(SaveTo::Folder);
   }
   let choice = prompt::select(
     "Save this login for",
     vec![
-      format!("your account, in every folder that uses {}", server.url),
-      format!("this folder only ({})", file.folder.display()),
+      "this project only".to_owned(),
+      format!("all projects on {} (global)", server.url),
     ],
     client::CliCancelled::Login,
   )?;
   Ok(if choice == 0 {
-    SaveTo::Login
-  } else {
     SaveTo::Folder
+  } else {
+    SaveTo::Login
   })
 }
 
@@ -133,7 +137,8 @@ enum ServerSession {
   NotReached,
   /// The saved login is damaged, so its session couldn't be ended.
   Unreadable,
-  /// Nothing to end: no saved login, or a runner token.
+  /// Nothing to end: no saved login, or a saved runner or personal token,
+  /// which logging out doesn't revoke.
   NotApplicable,
 }
 
@@ -180,13 +185,18 @@ pub(crate) async fn logout(
     _ => None,
   };
   let slot = folder.map_or(Slot::Login, Slot::Folder);
-  let mut runner_token = false;
+  // A saved token other than a session isn't ended by logging out.
+  let mut revoke_note = None;
   let (server_session, problem) = match session::load_slot(server, slot) {
     Ok(Some(saved)) if saved.token.starts_with(ADMIN_SESSION_PREFIX) => {
       end_server_session(server, saved.token).await
     }
-    Ok(Some(_)) => {
-      runner_token = true;
+    Ok(Some(saved)) => {
+      revoke_note = Some(if client::is_personal_token(&saved.token) {
+        REVOKE_PERSONAL_TOKEN
+      } else {
+        REVOKE_RUNNER_TOKEN
+      });
       (ServerSession::NotApplicable, None)
     }
     Ok(None) => (ServerSession::NotApplicable, None),
@@ -212,7 +222,7 @@ pub(crate) async fn logout(
   }
   let url = &server.url;
   let message = match (folder, server_session) {
-    (Some(folder), _) => format!("Removed the token saved for {} on {url}.", folder.display()),
+    (Some(_), _) => "Removed this project's token.".to_owned(),
     (None, ServerSession::Revoked) => {
       format!("Logged out from {url} and ended the session on the server.")
     }
@@ -227,8 +237,8 @@ pub(crate) async fn logout(
       "Couldn't end the session on the server: {problem}. It stays valid there until it expires."
     ));
   }
-  if runner_token {
-    output::print_info(RUNNER_TOKEN_STILL_WORKS);
+  if let Some(note) = revoke_note {
+    output::print_info(note);
   }
   Ok(0)
 }

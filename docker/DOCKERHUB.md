@@ -124,7 +124,7 @@ Install the Dopbase CLI on the machine that runs your app (macOS or Linux), conn
 
 ```bash
 curl -fsSL https://dopbase.com/install.sh | sh
-dopbase client connect https://dopbase.example.com
+dopbase connect https://dopbase.example.com
 dopbase login
 dopbase init myapp/dev --from .env
 dopbase run myapp/dev -- node server.js

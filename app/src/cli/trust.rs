@@ -24,25 +24,23 @@ pub fn ensure(server: &ResolvedServer) -> Result<()> {
   if is_trusted(server)? {
     return Ok(());
   }
-  let file = server.project_file.as_ref().map_or_else(
-    || "The project file".to_owned(),
-    |file| file.path.display().to_string(),
-  );
-  let question = format!(
-    "{file} names the server {}, which this computer hasn't used. Send your credentials to it?",
-    server.url
-  );
   if !io::stdin().is_terminal() {
     bail!(
-      "{file} names the server {}, which this computer hasn't used. Confirm it once by running a Dopbase command here in a terminal, or set {ENV_SERVER}={}",
+      "{} isn't trusted yet. Run a dopbase command here in a terminal to trust it, or set {ENV_SERVER}={}",
       server.url,
       server.url
     );
   }
-  if !prompt::choice(&question, false, CliCancelled::Confirmation)? {
+  if !prompt::choice(
+    &format!("Trust this server {} and continue?", server.url),
+    false,
+    CliCancelled::Confirmation,
+  )? {
     return Err(CliCancelled::Confirmation.into());
   }
-  remember(server)
+  remember(server)?;
+  eprintln!("Trusted {}.", server.url);
+  Ok(())
 }
 
 /// Whether credentials may go to the active server without asking.

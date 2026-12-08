@@ -120,7 +120,7 @@ pub(crate) async fn connect(
       None => "Stop it with Ctrl+C".to_owned(),
     };
     bail!(
-      "{} is a Dopbase server running from {}. {stop} before you switch away from it, then run `dopbase client connect` again",
+      "{} is a Dopbase server running from {}. {stop} before you switch away from it, then run `dopbase connect` again",
       current.url,
       server_config.data_dir.display()
     );
@@ -406,7 +406,7 @@ pub(crate) async fn ensure_server_is_connected(
   if !server_is_connected(server).await {
     bail!(
       "Cannot perform {operation}: Dopbase server at {} is not connected or offline (live status required).\n\
-       Check that the server is running with `dopbase server start` and verify the server with `dopbase client status`.",
+       Check that the server is running with `dopbase server start` and verify the server with `dopbase status`.",
       server.url
     );
   }

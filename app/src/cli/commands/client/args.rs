@@ -1,46 +1,42 @@
 use clap::Subcommand;
 
-pub(crate) const HELP: &str = "\
+pub(crate) const CONNECT_HELP: &str = "\
 Examples:
-  dopbase client connect https://dopbase.example.com
-  dopbase client connect local
-  dopbase client status
+  dopbase connect https://dopbase.example.com
+  dopbase connect http://dopbase.internal
+  dopbase connect 192.168.1.20:8840
+  dopbase connect local
 ";
-pub(crate) const STATUS_ALIAS_HELP: &str = "\
+pub(crate) const STATUS_HELP: &str = "\
 Examples:
   dopbase status
+  dopbase status --json
 ";
 
-const CONNECT_HELP: &str = "\
-Examples:
-  dopbase client connect https://dopbase.example.com
-  dopbase client connect http://dopbase.internal
-  dopbase client connect 192.168.1.20:8840
-  dopbase client connect local
-";
-const STATUS_HELP: &str = "\
-Examples:
-  dopbase client status
-  dopbase client status --json
-";
+/// For a bare `dopbase client`.
+pub(crate) const CLIENT_REMOVED: &str = "\
+The `dopbase client` commands moved to the top level.
 
+Use `dopbase connect <SERVER>` to pick a server and `dopbase status` to see it.";
+pub(crate) const CONNECT_REMOVED: &str = "\
+`dopbase client connect` is now `dopbase connect`.
+
+Run `dopbase connect <SERVER>`, or `dopbase connect local` for this machine's own server.
+
+No server was saved.";
+pub(crate) const STATUS_REMOVED: &str = "\
+`dopbase client status` is now `dopbase status`.";
+
+/// The old `dopbase client` subcommands. Each one prints what replaced it
+/// and exits with 1, so an old script stops with a pointer, not a usage error.
 #[derive(Subcommand, Debug)]
 pub enum ClientCommand {
-  /// Validate a server address and save it as the active server.
-  ///
-  /// Domains must include http:// or https://. Bare IP addresses use HTTP.
-  /// The `local` alias selects this machine's own instance at its public URL
-  /// (http://localhost:8840 by default), even while that server is stopped.
-  /// Changing servers requires interactive confirmation, clears the saved
-  /// CLI session and default, and then requires a new login.
-  #[command(after_help = CONNECT_HELP)]
+  #[command(about = "Removed: use dopbase connect", after_help = CONNECT_REMOVED)]
   Connect {
-    /// Server address or bare IP to save, or `local` for this machine's own
-    /// instance.
-    #[arg(value_name = "SERVER")]
-    target: String,
+    /// Accepted and ignored, so the notice shows with or without it.
+    #[arg(value_name = "SERVER", hide = true)]
+    target: Option<String>,
   },
-  /// Show the active server, connection state, login, and default environment.
-  #[command(after_help = STATUS_HELP)]
+  #[command(about = "Removed: use dopbase status", after_help = STATUS_REMOVED)]
   Status,
 }

@@ -99,7 +99,7 @@ token. A saved credential is used only for its matching server. Saving another
 credential for the same server, or the same folder, replaces it.
 
 The encrypted payload also caches the administrator email for offline
-`dopbase client status` output. The password is never stored.
+`dopbase status` output. The password is never stored.
 
 Human `secret get --reveal` and `export` operations in the official CLI require
 interactive password confirmation every time. An account that cannot use a

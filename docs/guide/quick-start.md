@@ -119,7 +119,7 @@ Open another terminal. With no configured server, Dopbase uses the local
 default automatically:
 
 ```bash
-dopbase client status
+dopbase status
 ```
 
 ```text
@@ -133,7 +133,7 @@ Environment:     none (set with `dopbase env default <ENVIRONMENT_REF>`)
 ```
 
 No repository or global config file is required for the implicit local server.
-Use [`dopbase client connect <SERVER>`](/cli/client-connect) when targeting
+Use [`dopbase connect <SERVER>`](/cli/connect) when targeting
 another local or self-hosted instance.
 
 ## 5. Sign in

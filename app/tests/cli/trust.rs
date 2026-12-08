@@ -170,3 +170,32 @@ fn an_unconfirmed_project_server_gets_no_request_without_a_terminal() {
     "the project file's server received a request"
   );
 }
+
+#[test]
+fn restore_sends_nothing_to_an_unconfirmed_project_server() {
+  let directory = TempDir::new().unwrap();
+  let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+  listener.set_nonblocking(true).unwrap();
+  let url = format!("http://{}", listener.local_addr().unwrap());
+  let repo = directory.path().join("repo");
+  std::fs::create_dir_all(&repo).unwrap();
+  std::fs::write(
+    repo.join("dopbase.json"),
+    format!(r#"{{"server":"{url}"}}"#),
+  )
+  .unwrap();
+  std::fs::write(repo.join("backup.dop"), b"backup").unwrap();
+
+  let output = run_in(
+    &directory.path().join("data"),
+    &repo,
+    &["restore", "backup.dop", "--setup-token", "setup"],
+  );
+
+  assert!(!output.status.success());
+  assert_eq!(
+    listener.accept().unwrap_err().kind(),
+    std::io::ErrorKind::WouldBlock,
+    "the project file's server received a request"
+  );
+}

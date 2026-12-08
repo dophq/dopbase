@@ -422,11 +422,11 @@ pub fn normalize(value: &str) -> Result<String> {
     );
   }
   if !url.username().is_empty() || url.password().is_some() {
-    bail!("server URL must not contain credentials");
+    bail!("The server address must not contain credentials");
   }
   validate_host(value, &url)?;
   if url.query().is_some() || url.fragment().is_some() {
-    bail!("server URL must not contain a query or fragment");
+    bail!("The server address must not contain a query or fragment");
   }
   if url.port() == Some(0) {
     bail!(invalid_server_port());

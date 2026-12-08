@@ -736,6 +736,20 @@ fn launch_picks_a_known_shell_and_falls_back_to_sh() {
 }
 
 #[test]
+fn under_cmd_a_dollar_braced_mounted_key_is_refused_too() {
+  use app::cli::commands::run::launch::{Shell, bare_placeholder};
+  let cmd = Shell {
+    program: "cmd".into(),
+    name: "cmd".into(),
+  };
+
+  assert_eq!(
+    bare_placeholder(r#"type "${SSH_KEY}""#, &["SSH_KEY".into()], &cmd),
+    Some("SSH_KEY")
+  );
+}
+
+#[test]
 fn launch_refuses_a_bare_mounted_placeholder_and_keeps_shell_braces() {
   use app::cli::commands::run::launch::{self, Launch};
   // The hint is written for the shell that runs --command here.

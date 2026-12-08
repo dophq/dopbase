@@ -77,7 +77,7 @@ pub fn resolve(
     bail!("--command needs a command, such as --command 'npm start'.");
   }
   let shell = shell_from(shell);
-  if let Some(key) = bare_placeholder(&script, mount) {
+  if let Some(key) = bare_placeholder(&script, mount, &shell) {
     bail!(
       "--command doesn't replace {{{key}}}. Write {} instead; it holds the file's path.",
       shell.variable(key)
@@ -119,16 +119,19 @@ pub fn shell_from(_value: Option<&OsStr>) -> Shell {
 /// The first mounted key written as `{KEY}` without a `$` in front, in
 /// `--mount` order. `{KEY}` is only replaced in arguments after `--`; in a
 /// shell string the variable already holds the path. `${KEY}`, `{a,b}` and
-/// `{OTHER}` are shell syntax and pass.
-fn bare_placeholder<'a>(
+/// `{OTHER}` are shell syntax and pass, except under `cmd`, which reads
+/// `%KEY%` and leaves `${KEY}` as it is.
+pub fn bare_placeholder<'a>(
   script: &str,
   mount: &'a [String],
+  shell: &Shell,
 ) -> Option<&'a str> {
+  let expands_dollar_braces = shell.name != "cmd";
   mount.iter().map(String::as_str).find(|key| {
     let placeholder = format!("{{{key}}}");
     script
       .match_indices(&placeholder)
-      .any(|(index, _)| !script[..index].ends_with('$'))
+      .any(|(index, _)| !(expands_dollar_braces && script[..index].ends_with('$')))
   })
 }
 

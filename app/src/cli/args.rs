@@ -65,8 +65,9 @@ pub struct Cli {
 }
 
 impl Cli {
-  /// Whether this invocation runs the HTTP server. Only the server reports
-  /// errors; client commands run on people's own machines and never do.
+  /// Whether this is `server setup` or `server start`, the commands that
+  /// report errors. Client commands run on people's own machines and never
+  /// do.
   pub fn runs_server(&self) -> bool {
     matches!(
       self.command,

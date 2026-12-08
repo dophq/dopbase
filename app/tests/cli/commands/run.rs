@@ -1124,6 +1124,106 @@ async fn run_command_on_windows_runs_the_string_with_cmd() {
   assert!(stderr.contains("shell=cmd"), "{stderr}");
 }
 
+/// TEMP points outside the user profile, as on a CI runner using
+/// `C:\Temp`, so the folder for mounted secrets is one Dopbase creates.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_mounted_run_on_windows_removes_its_files_after_the_command() {
+  use super::support::output;
+  let (fixture, id) = windows_fixture().await;
+  let temp = fixture.directory.path().join("temp");
+  fs::create_dir(&temp).unwrap();
+  let reported = fixture.directory.path().join("mounted-path.txt");
+
+  let mut command = fixture.command();
+  command.env("TEMP", &temp).env("TMP", &temp).args([
+    "run",
+    &id,
+    "--mount",
+    "API_KEY",
+    "-c",
+    &format!(
+      "type \"%API_KEY%\"& echo %API_KEY%>\"{}\"",
+      reported.display()
+    ),
+  ]);
+  let result = output(command, None).await;
+
+  let stderr = String::from_utf8_lossy(&result.stderr);
+  assert!(result.status.success(), "{stderr}");
+  assert_eq!(
+    String::from_utf8_lossy(&result.stdout).trim(),
+    "runtime-private-marker"
+  );
+  let mounted = PathBuf::from(fs::read_to_string(&reported).unwrap().trim());
+  assert!(mounted.starts_with(&temp), "{}", mounted.display());
+  assert!(!mounted.exists(), "{} was left behind", mounted.display());
+  assert!(app::utils::private_file::is_private_dir(&temp.join("dopbase-run")).unwrap());
+}
+
+/// The job object ends the command and what it started when Dopbase is
+/// killed, so nothing keeps reading the secrets.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_ends_with_dopbase_on_windows() {
+  use std::time::{Duration, Instant};
+  let (fixture, id) = windows_fixture().await;
+  let pid_file = fixture.directory.path().join("pid.txt");
+
+  let mut command = fixture.command();
+  command
+    .args([
+      "run",
+      &id,
+      "--mount",
+      "API_KEY",
+      "--",
+      "powershell",
+      "-NoProfile",
+      "-Command",
+      &format!(
+        "$PID | Set-Content -NoNewline '{}'; Start-Sleep 60",
+        pid_file.display()
+      ),
+    ])
+    .stdout(std::process::Stdio::null())
+    .stderr(std::process::Stdio::null());
+  let mut dopbase = command.spawn().unwrap();
+  let started = Instant::now();
+  let pid = loop {
+    if let Some(pid) = fs::read_to_string(&pid_file)
+      .ok()
+      .filter(|text| !text.is_empty())
+    {
+      break pid;
+    }
+    assert!(
+      started.elapsed() < Duration::from_secs(30),
+      "the command never started"
+    );
+    tokio::time::sleep(Duration::from_millis(100)).await;
+  };
+
+  dopbase.kill().unwrap();
+  dopbase.wait().unwrap();
+
+  let running = || {
+    let list = std::process::Command::new("tasklist")
+      .args(["/FI", &format!("PID eq {pid}"), "/NH"])
+      .output()
+      .unwrap();
+    String::from_utf8_lossy(&list.stdout).contains(&pid)
+  };
+  let killed = Instant::now();
+  while running() {
+    assert!(
+      killed.elapsed() < Duration::from_secs(10),
+      "the command kept running after Dopbase was killed"
+    );
+    tokio::time::sleep(Duration::from_millis(100)).await;
+  }
+}
+
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn run_command_flag_mistakes_stop_before_sign_in() {
@@ -1701,14 +1801,13 @@ fn a_mount_folder_is_private_and_a_new_run_sweeps_what_dead_runs_left() {
     "dropping a session removes its folder"
   );
 
-  // A folder other users could open is refused.
+  // A folder other users could open is refused. On Windows a plain new
+  // folder takes its parent's access list instead of a protected one.
+  let open = base.path().join("open");
+  fs::create_dir(&open).unwrap();
   #[cfg(unix)]
-  {
-    let open = base.path().join("open");
-    fs::create_dir(&open).unwrap();
-    fs::set_permissions(&open, fs::Permissions::from_mode(0o755)).unwrap();
-    assert!(Session::create(&open).is_err());
-  }
+  fs::set_permissions(&open, fs::Permissions::from_mode(0o755)).unwrap();
+  assert!(Session::create(&open).is_err());
   let file = base.path().join("not-a-folder");
   fs::write(&file, "").unwrap();
   assert!(Session::create(&file).is_err());

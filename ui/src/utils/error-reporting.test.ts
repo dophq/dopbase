@@ -71,6 +71,16 @@ describe("scrubText", () => {
     ).toBe('td.px-2 > button.inline-flex[type="button"]');
   });
 
+  it("drops those attributes from an element logged inside other text", () => {
+    expect(
+      scrubText(
+        'Clicked [HTMLElement: button[title="Delete payments?"]] twice',
+        router,
+        ORIGIN,
+      ),
+    ).toBe("Clicked [HTMLElement: button] twice");
+  });
+
   it("replaces this server's hostname", () => {
     expect(scrubText("GET vault.acme.test", router, ORIGIN)).toBe("GET [host]");
   });

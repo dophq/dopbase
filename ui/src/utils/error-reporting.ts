@@ -53,10 +53,12 @@ const URL_OR_PATH =
  * An attribute the SDK copies into element selectors for click breadcrumbs
  * and web vitals spans. The UI puts secret, project and environment names
  * and the CLI approval code into these. Values aren't escaped, so the match
- * runs to the `"]` that ends the attribute rather than the first quote.
+ * runs to the `"]` that ends the attribute rather than the first quote. A
+ * logged element, `[HTMLElement: div[title="..."]]`, closes with one more
+ * `]`.
  */
 const SELECTOR_ATTRIBUTE =
-  /\[(?:aria-label|name|title|alt)="[\s\S]*?"\](?=\[|\s>\s|$)/g;
+  /\[(?:aria-label|name|title|alt)="[\s\S]*?"\](?=\[|\]|\s>\s|$)/g;
 
 /**
  * Cuts `text` down to what can leave the browser. Same-origin URLs and

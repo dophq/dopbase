@@ -34,7 +34,7 @@ project and environment through the running server. See [server setup](./setup).
 ## No hidden project or environment
 
 Without configuration, the CLI connects to `http://localhost:8840`. Connecting
-to another endpoint saves only that server in the user's machine-global config.
+to another server saves only that server in the user's machine-global config.
 Dopbase does not write repository configuration and does not save an active
 project or environment.
 
@@ -51,7 +51,7 @@ See [environment variables](./environment-variables) for every supported
 
 ## Typical sequence
 
-1. Run `dopbase server start` and complete first-run setup, or obtain another Dopbase endpoint.
+1. Run `dopbase server start` and complete first-run setup, or use another Dopbase server.
 2. Use implicit localhost or select another server with `dopbase connect`.
 3. Authenticate with `dopbase login` or a scoped runner token.
 4. Run `dopbase init` from a directory with a `.env`, or pass a target and file explicitly.

@@ -32,7 +32,7 @@ The product has three parts:
 - A command-line client that connects to a Dopbase server.
 - The planned Dopbase Cloud service, which will provide a managed server.
 
-Both the server and client ship in the same `dopbase` executable. Use `dopbase server start` to run the server and enter setup on fresh storage, and `dopbase connect` to select an endpoint.
+Both the server and client ship in the same `dopbase` executable. Use `dopbase server start` to run the server and enter setup on fresh storage, and `dopbase connect` to pick the server the CLI uses.
 
 ## Why Dopbase exists
 

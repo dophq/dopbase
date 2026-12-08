@@ -23,7 +23,7 @@ dopbase login
 
 ## Connect to another server
 
-Select a self-hosted or Cloud endpoint:
+Select a self-hosted or Cloud server:
 
 ```bash
 dopbase connect https://dopbase.example.com
@@ -44,12 +44,12 @@ scheme when an IP address uses HTTPS.
 The CLI prints a warning before contacting any server over HTTP because login
 credentials and secrets are not protected by transport encryption. Use HTTPS
 whenever possible. The client does not follow redirects, so the configured
-endpoint must be the final Dopbase URL.
+server must be the final Dopbase URL.
 
 Invalid hosts, malformed IP addresses, unsupported schemes, and ports outside
 1 to 65535 are rejected before a network request. Each validation error shows
 a valid example. A valid address that cannot be reached reports a connection
-error instead, while a reachable non-Dopbase endpoint reports a compatibility
+error instead, while a reachable non-Dopbase server reports a compatibility
 error.
 
 An actual server change requires a yes/no confirmation. The warning identifies
@@ -58,7 +58,7 @@ saved default project and environment, which belong to the old server. Your
 login for each server stays saved, so switching back doesn't mean signing in
 again. There is no non-interactive bypass.
 
-If the current endpoint is a local server running from the same data
+If the current server is a local one running from the same data
 directory, `connect` refuses to switch away from it and tells you to stop that
 server first. Stop it, then run `connect` again. Connecting to that server, for
 example with `connect local` after using a remote server, works while it
@@ -119,7 +119,7 @@ client and REST model as a self-hosted server.
 
 ## Machine-global state
 
-The selected endpoint is stored in the user's global Dopbase configuration.
+The selected server is stored in the user's global Dopbase configuration.
 Logins are stored separately, one encrypted file per server. An optional
 default project and environment are saved for this server only.
 
@@ -127,13 +127,13 @@ A repository can pick its own server with a project file, and that wins over
 the one saved here while you work inside it. See
 [Project file](./configuration#project-file).
 
-Use `dopbase status` to inspect the effective endpoint and authentication
+Use `dopbase status` to inspect the effective server and authentication
 status without displaying token contents. Read [client configuration](./configuration)
 for the file format, precedence rules, and multi-instance behavior.
 
 ## Safety behavior
 
-Once a remote endpoint is configured, an outage causes client commands to fail.
+Once a remote server is configured, an outage causes client commands to fail.
 Dopbase does not silently switch to localhost, another self-hosted server, or
 Cloud. The implicit local default applies only when no server is configured or
 overridden.

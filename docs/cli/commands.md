@@ -33,9 +33,9 @@ the [CLI cheat sheet](./cheat-sheet).
 | `dopbase admin factory-reset`          | Reset the local instance offline    |
 
 When no server is configured, client commands use `http://localhost:8840`.
-`connect` validates a new endpoint, asks for interactive confirmation,
+`connect` validates a new server, asks for interactive confirmation,
 clears the saved default project and environment, and then saves the new
-endpoint. Your login for each server stays saved, so switching back doesn't
+server. Your login for each server stays saved, so switching back doesn't
 need a new login. It refuses to switch away from a
 local server that is running from the data directory, so stop that server
 first; connecting to one while it runs works. It does not select a project or
@@ -51,7 +51,7 @@ this mode also supports global `--json`. Explicit `--email` takes precedence.
 
 Setup accepts `--config` and `--master-key-file` with global `--data-dir`,
 rejects `--server`, and leaves the server stopped. It creates no client session
-and does not change the selected client endpoint. `dopbase init` remains the
+and does not change the server the client uses. `dopbase init` remains the
 project and environment workflow.
 
 `server setup --web` starts the existing web flow in the terminal, including backup
@@ -127,7 +127,7 @@ The server resolution order is:
 1. A global `--server <SERVER>` argument
 2. `DOPBASE_SERVER`
 3. `server` in the nearest [project file](./configuration#project-file)
-4. The endpoint saved by `dopbase connect`
+4. The server saved by `dopbase connect`
 5. `http://localhost:8840`
 
 `dopbase login` asks for an email and password, or, when the server has single

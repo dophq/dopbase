@@ -232,9 +232,11 @@ mod windows {
           _ = self.shutdown.recv() => break,
         }
       }
-      // Windows ends Dopbase a few seconds after the console closes or the
-      // session ends. Ending the command now leaves that time for deleting
-      // the mounted files.
+      // Windows ends Dopbase a few seconds after the console closes. Ending
+      // the command now leaves that time for deleting the mounted files.
+      // Logoff and shutdown only reach a console program that hasn't loaded
+      // user32.dll, so those two may never arrive; the next mounted run
+      // removes what is left then.
       let ended = match &job {
         Some(job) => job.terminate(),
         None => child.start_kill(),

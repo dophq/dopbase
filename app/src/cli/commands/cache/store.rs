@@ -23,7 +23,7 @@ use zeroize::Zeroizing;
 const CACHE_DIRECTORY: &str = "run-cache";
 const CACHE_KEY_FILENAME: &str = "run-cache-key";
 const MAGIC: &[u8; 8] = b"DOPRUN\0\0";
-const VERSION: u8 = 1;
+const VERSION: u8 = 2;
 const NONCE_LENGTH: usize = 24;
 const KEY_LENGTH: usize = 32;
 const HEADER_LENGTH: usize = MAGIC.len() + 1 + NONCE_LENGTH;
@@ -85,7 +85,7 @@ pub struct CacheCandidate {
 
 #[derive(Debug)]
 pub struct CacheSnapshot {
-  pub server_url: String,
+  pub server: String,
   pub entries: Vec<CacheMetadata>,
 }
 
@@ -113,7 +113,7 @@ struct StoredRuntime<'a> {
 #[derive(Debug, Deserialize, Serialize)]
 struct CacheDocument<'a> {
   version: u8,
-  server_url: String,
+  server: String,
   environments: BTreeMap<String, StoredRuntime<'a>>,
 }
 
@@ -121,7 +121,7 @@ impl CacheDocument<'_> {
   fn empty(server: &ResolvedServer) -> Self {
     Self {
       version: VERSION,
-      server_url: server.url.clone(),
+      server: server.url.clone(),
       environments: BTreeMap::new(),
     }
   }
@@ -141,17 +141,18 @@ struct MetadataRuntime {
 #[derive(Debug, Deserialize)]
 struct MetadataDocument {
   version: u8,
-  server_url: String,
+  server: String,
   environments: BTreeMap<String, MetadataRuntime>,
 }
 
 pub fn save(
   server: &ResolvedServer,
   credential: &str,
+  slot: &str,
   reference: &str,
   runtime: &CachedRuntime,
 ) -> Result<()> {
-  let paths = paths(server)?;
+  let paths = paths(server, slot)?;
   secure_directory(
     paths
       .key
@@ -164,7 +165,7 @@ pub fn save(
   let local_key = load_or_create_key(&paths.key)?;
   let derived_key = derive_key(&local_key, credential, &server.url)?;
   let mut document = match read_document(&paths.cache, &derived_key) {
-    Ok(document) if document.server_url == server.url && document.version == VERSION => document,
+    Ok(document) if document.server == server.url && document.version == VERSION => document,
     // Another server or version: this credential's cache starts again.
     Ok(_) => CacheDocument::empty(server),
     Err(error) => {
@@ -212,15 +213,39 @@ pub fn save(
       .context("run cache contained no environment records")?;
     document.environments.remove(&oldest);
   }
-  write_document(&paths.cache, &derived_key, &document)
+  write_document(&paths.cache, &derived_key, &document)?;
+  remove_legacy(server, &paths)
+}
+
+/// Deletes the cache from before each credential had its own. It was named
+/// by the server alone and is never read again.
+fn remove_legacy(
+  server: &ResolvedServer,
+  paths: &CachePaths,
+) -> Result<()> {
+  let name = format!("{:x}", Sha256::digest(server.url.as_bytes()));
+  for path in [
+    paths.directory.join(&name),
+    paths.directory.join(format!("{name}.lock")),
+  ] {
+    match fs::remove_file(&path) {
+      Ok(()) => {}
+      Err(error) if error.kind() == ErrorKind::NotFound => {}
+      Err(error) => {
+        return Err(error).with_context(|| format!("failed to remove {}", path.display()));
+      }
+    }
+  }
+  Ok(())
 }
 
 pub fn load(
   server: &ResolvedServer,
   credential: &str,
+  slot: &str,
   reference: &str,
 ) -> Result<CachedRuntime> {
-  let paths = paths(server)?;
+  let paths = paths(server, slot)?;
   let lock = open_lock(&paths.lock)?;
   lock.lock_shared().context("failed to lock run cache")?;
   if !paths.cache.exists() {
@@ -251,12 +276,13 @@ pub fn load(
 pub fn inspect(
   server: &ResolvedServer,
   credential: Option<&str>,
+  slot: &str,
   now: DateTime<Utc>,
 ) -> Result<CacheSnapshot> {
-  let paths = paths(server)?;
+  let paths = paths(server, slot)?;
   if !paths.cache.exists() {
     return Ok(CacheSnapshot {
-      server_url: server.url.clone(),
+      server: server.url.clone(),
       entries: Vec::new(),
     });
   }
@@ -268,7 +294,7 @@ pub fn inspect(
   let derived_key = derive_key(&local_key, credential, &server.url)?;
   let document = read_metadata_document(&paths.cache, &derived_key)
     .map_err(|error| recovery_error(&paths.cache, error))?;
-  if document.version != VERSION || document.server_url != server.url {
+  if document.version != VERSION || document.server != server.url {
     return Err(recovery_error(
       &paths.cache,
       anyhow::anyhow!("encrypted run cache has an invalid scope or unsupported version"),
@@ -281,26 +307,30 @@ pub fn inspect(
     .collect::<Vec<_>>();
   sort_metadata(&mut entries);
   Ok(CacheSnapshot {
-    server_url: server.url.clone(),
+    server: server.url.clone(),
     entries,
   })
 }
 
-pub fn has_document(server: &ResolvedServer) -> Result<bool> {
-  Ok(paths(server)?.cache.exists())
+pub fn has_document(
+  server: &ResolvedServer,
+  slot: &str,
+) -> Result<bool> {
+  Ok(paths(server, slot)?.cache.exists())
 }
 
 pub fn remove(
   server: &ResolvedServer,
   credential: &str,
+  slot: &str,
   candidates: &[CacheCandidate],
   now: DateTime<Utc>,
 ) -> Result<CacheRemoval> {
-  let paths = paths(server)?;
+  let paths = paths(server, slot)?;
   if candidates.is_empty() || !paths.cache.exists() {
     return Ok(CacheRemoval {
       removed: Vec::new(),
-      remaining_count: inspect(server, Some(credential), now)?.entries.len(),
+      remaining_count: inspect(server, Some(credential), slot, now)?.entries.len(),
     });
   }
   let lock = open_lock(&paths.lock)?;
@@ -395,7 +425,7 @@ fn validate_document(
   document: &CacheDocument<'_>,
   server: &ResolvedServer,
 ) -> Result<()> {
-  if document.version != VERSION || document.server_url != server.url {
+  if document.version != VERSION || document.server != server.url {
     bail!("encrypted run cache has an invalid scope or unsupported version");
   }
   Ok(())
@@ -421,13 +451,21 @@ struct CachePaths {
   lock: PathBuf,
 }
 
-fn paths(server: &ResolvedServer) -> Result<CachePaths> {
+/// One cache per server and saved credential (`slot`), so a folder token
+/// and your login on the same server don't reset each other's cache.
+fn paths(
+  server: &ResolvedServer,
+  slot: &str,
+) -> Result<CachePaths> {
   let data_directory = server
     .config_path
     .parent()
     .context("client configuration path has no parent directory")?;
   let directory = data_directory.join(CACHE_DIRECTORY);
-  let name = format!("{:x}", Sha256::digest(server.url.as_bytes()));
+  let name = format!(
+    "{:x}",
+    Sha256::digest(format!("{}\0{slot}", server.url).as_bytes())
+  );
   Ok(CachePaths {
     key: data_directory.join(CACHE_KEY_FILENAME),
     cache: directory.join(&name),

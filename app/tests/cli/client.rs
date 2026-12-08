@@ -36,6 +36,7 @@ fn run_client_requires_existing_authentication_without_prompting() {
     source: ServerSource::Default,
     config_path: directory.path().join("dopbase.toml"),
     config: ClientConfig::default(),
+    project_file: None,
   };
   let error = authenticated_client(
     &server,
@@ -43,6 +44,7 @@ fn run_client_requires_existing_authentication_without_prompting() {
       token: None,
       source: CredentialSource::None,
       email: None,
+      ..Default::default()
     },
   )
   .err()
@@ -81,6 +83,7 @@ fn client_for(url: &str) -> (TempDir, ApiClient) {
     source: ServerSource::Argument,
     config_path: directory.path().join("dopbase.toml"),
     config: ClientConfig::default(),
+    project_file: None,
   };
   let client = ApiClient::new(&server, Some("test-token".into())).unwrap();
   (directory, client)
@@ -339,6 +342,7 @@ async fn connection_failure_is_concise_and_actionable() {
     source: ServerSource::Argument,
     config_path: directory.path().join("dopbase.toml"),
     config: ClientConfig::default(),
+    project_file: None,
   };
   let client = ApiClient::new(&server, None).unwrap();
 
@@ -386,6 +390,7 @@ async fn api_client_does_not_follow_redirects() {
     source: ServerSource::Argument,
     config_path: directory.path().join("dopbase.toml"),
     config: ClientConfig::default(),
+    project_file: None,
   };
 
   let error = ApiClient::new(&server, Some("secret-token".into()))
@@ -412,6 +417,7 @@ async fn paths_the_url_parser_would_rewrite_are_refused_before_sending() {
     source: ServerSource::Argument,
     config_path: directory.path().join("dopbase.toml"),
     config: ClientConfig::default(),
+    project_file: None,
   };
   let client = ApiClient::new(&server, Some("secret-token".into())).unwrap();
   for reference in ["..", "."] {
@@ -603,10 +609,15 @@ async fn browser_login(
     source: ServerSource::Argument,
     config_path: directory.path().join("dopbase.toml"),
     config: ClientConfig::default(),
+    project_file: None,
   };
   let result = timeout(
     Duration::from_secs(15),
-    app::cli::client::browser_login(&server, false, save),
+    app::cli::client::browser_login(
+      &server,
+      false,
+      save.then_some(app::cli::client::SaveTo::Login),
+    ),
   )
   .await
   .expect("browser login kept waiting");
@@ -668,9 +679,12 @@ use app::cli::client::{credential_from_sources, environment_token_set, validate_
 #[test]
 fn environment_token_has_priority_over_the_saved_credential() {
   let environment = "dbs_BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB";
-  let credential = credential_from_sources(Ok(environment.into()), || {
-    panic!("saved credentials must not be loaded when DOPBASE_TOKEN is set")
-  })
+  let credential = credential_from_sources(
+    Ok(environment.into()),
+    Some("/work/project".into()),
+    |_| panic!("a folder token must not be loaded when DOPBASE_TOKEN is set"),
+    || panic!("saved credentials must not be loaded when DOPBASE_TOKEN is set"),
+  )
   .unwrap();
 
   assert_eq!(credential.token.as_deref(), Some(environment));
@@ -697,9 +711,12 @@ fn invalid_environment_token_never_loads_saved_credentials() {
     Err(std::env::VarError::NotUnicode("invalid".into())),
   ] {
     assert!(
-      credential_from_sources(environment, || {
-        panic!("invalid environment credentials must not fall back to saved credentials")
-      })
+      credential_from_sources(
+        environment,
+        Some("/work/project".into()),
+        |_| panic!("invalid environment credentials must not fall back to a folder token"),
+        || panic!("invalid environment credentials must not fall back to saved credentials"),
+      )
       .is_err()
     );
   }
@@ -750,6 +767,7 @@ async fn slow_server(delay: Duration) -> ResolvedServer {
     source: ServerSource::Argument,
     config_path: directory.path().join("dopbase.toml"),
     config: ClientConfig::default(),
+    project_file: None,
   }
 }
 
@@ -800,6 +818,7 @@ async fn a_connect_timeout_is_reported_as_a_failed_connection() {
     source: ServerSource::Argument,
     config_path: directory.path().join("dopbase.toml"),
     config: ClientConfig::default(),
+    project_file: None,
   };
   let client = ApiClient::new(&server, Some("test-token".into()))
     .unwrap()
@@ -816,4 +835,170 @@ async fn a_connect_timeout_is_reported_as_a_failed_connection() {
     "Could not connect to Dopbase at http://10.255.255.1:9.\n\
 Check that the server is running and verify the active server with `dopbase client status`."
   );
+}
+
+/// A server that answers `refused` to `dpp_folder` on `refused_method` and
+/// 200 to anything else, and keeps the token of every request in order.
+async fn folder_token_server(
+  refused: u16,
+  refused_method: Method,
+) -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+  use axum::{Json, Router, http::HeaderMap, response::IntoResponse};
+  use serde_json::json;
+  let tokens = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+  let seen = std::sync::Arc::clone(&tokens);
+  let router = Router::new().fallback(move |method: Method, headers: HeaderMap| {
+    let token = headers
+      .get("authorization")
+      .and_then(|value| value.to_str().ok())
+      .and_then(|value| value.strip_prefix("Bearer "))
+      .unwrap_or_default()
+      .to_owned();
+    seen.lock().unwrap().push(token.clone());
+    let refuse = token == "dpp_folder" && method == refused_method;
+    async move {
+      if refuse {
+        (
+          axum::http::StatusCode::from_u16(refused).unwrap(),
+          Json(json!({"error": {"REFUSED": "Refused."}})),
+        )
+          .into_response()
+      } else {
+        Json(json!({"data": {"ok": true}})).into_response()
+      }
+    }
+  });
+  let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+  let url = format!("http://{}", listener.local_addr().unwrap());
+  tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+  (url, tokens)
+}
+
+/// A client using the folder token, with `fallback` as your login.
+fn folder_client(
+  url: &str,
+  fallback: Option<&str>,
+) -> ApiClient {
+  let directory = TempDir::new().unwrap();
+  let server = ResolvedServer {
+    url: url.into(),
+    source: ServerSource::Argument,
+    config_path: directory.path().join("dopbase.toml"),
+    config: ClientConfig::default(),
+    project_file: None,
+  };
+  ApiClient::for_credential(
+    &server,
+    Credential {
+      token: Some("dpp_folder".into()),
+      source: CredentialSource::FolderToken,
+      folder: Some("/work/repo".into()),
+      fallback: fallback.map(str::to_owned),
+      ..Default::default()
+    },
+  )
+  .unwrap()
+}
+
+#[tokio::test]
+async fn a_refused_folder_token_switches_to_your_login_for_good() {
+  let (url, tokens) = folder_token_server(401, Method::GET).await;
+  let api = folder_client(&url, Some("dbc_login"));
+
+  api
+    .request(Method::GET, "/api/v1/projects", None)
+    .await
+    .unwrap();
+  api
+    .request(Method::GET, "/api/v1/projects", None)
+    .await
+    .unwrap();
+  assert_eq!(
+    *tokens.lock().unwrap(),
+    ["dpp_folder", "dbc_login", "dbc_login"]
+  );
+}
+
+#[tokio::test]
+async fn a_change_the_folder_token_cannot_make_uses_your_login() {
+  let (url, tokens) = folder_token_server(403, Method::POST).await;
+  let api = folder_client(&url, Some("dbc_login"));
+
+  api
+    .request(
+      Method::POST,
+      "/api/v1/projects",
+      Some(serde_json::json!({})),
+    )
+    .await
+    .unwrap();
+  assert_eq!(*tokens.lock().unwrap(), ["dpp_folder", "dbc_login"]);
+}
+
+#[tokio::test]
+async fn a_read_the_folder_token_cannot_make_is_not_retried() {
+  let (url, tokens) = folder_token_server(403, Method::GET).await;
+  let api = folder_client(&url, Some("dbc_login"));
+
+  let error = api
+    .request(Method::GET, "/api/v1/projects", None)
+    .await
+    .unwrap_err();
+  assert!(error.to_string().contains("REFUSED"), "{error}");
+  assert_eq!(*tokens.lock().unwrap(), ["dpp_folder"]);
+}
+
+#[tokio::test]
+async fn a_refused_folder_token_without_a_login_is_reported() {
+  let (url, tokens) = folder_token_server(401, Method::GET).await;
+  let api = folder_client(&url, None);
+
+  assert!(
+    api
+      .request(Method::GET, "/api/v1/projects", None)
+      .await
+      .is_err()
+  );
+  assert_eq!(*tokens.lock().unwrap(), ["dpp_folder"]);
+}
+
+fn stored(token: &str) -> app::cli::session::StoredSession {
+  app::cli::session::StoredSession {
+    token: token.into(),
+    email: None,
+  }
+}
+
+#[test]
+fn a_folder_token_comes_before_your_login_and_keeps_it_as_the_fallback() {
+  let credential = credential_from_sources(
+    Err(std::env::VarError::NotPresent),
+    Some("/work/repo".into()),
+    |_| Ok(Some(stored("dpp_folder"))),
+    || Ok(Some(stored("dbc_login"))),
+  )
+  .unwrap();
+
+  assert!(matches!(credential.source, CredentialSource::FolderToken));
+  assert_eq!(credential.token.as_deref(), Some("dpp_folder"));
+  assert_eq!(credential.fallback.as_deref(), Some("dbc_login"));
+  assert_eq!(credential.folder, Some("/work/repo".into()));
+}
+
+#[test]
+fn without_a_folder_token_your_login_is_used() {
+  let credential = credential_from_sources(
+    Err(std::env::VarError::NotPresent),
+    Some("/work/repo".into()),
+    |_| Ok(None),
+    || Ok(Some(stored("dbc_login"))),
+  )
+  .unwrap();
+
+  assert!(matches!(
+    credential.source,
+    CredentialSource::EncryptedSession
+  ));
+  assert_eq!(credential.token.as_deref(), Some("dbc_login"));
+  assert_eq!(credential.fallback, None);
 }

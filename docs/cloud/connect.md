@@ -14,7 +14,7 @@ dopbase login
 
 The first command validates Cloud and stores its URL in the machine-global
 configuration. The second authenticates your user and saves the token in the
-encrypted local session file.
+encrypted login file for that server.
 
 ::: info Endpoint pending
 `<dopbase-cloud-url>` is a placeholder. Do not substitute an assumed hostname or send credentials to an unofficial endpoint.
@@ -32,10 +32,11 @@ You can select a self-hosted endpoint again with `dopbase client connect`. The c
 
 Use `dopbase client connect local` to return to this machine's own instance,
 `http://localhost:8840` by default. The local server doesn't need to be running
-yet. Connecting clears the credential from the previous active server. Run
-`dopbase login` against the new destination.
+yet. Connecting keeps your login for the server you leave and clears the
+saved default project and environment. Run `dopbase login` if you have no
+login for the new destination yet.
 
 The selected Cloud URL is stored in the user's machine-global config. The login
-token is stored in the encrypted extensionless `session` file, not in the TOML
-file or an application repository. `dopbase client status` displays the effective endpoint
+token is stored in an encrypted file under `logins/`, one per server, not in
+the TOML file or an application repository. `dopbase client status` displays the effective endpoint
 and authentication status without revealing the token.

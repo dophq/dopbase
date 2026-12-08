@@ -3,7 +3,7 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { test } from "@playwright/test";
-import { binaryPath, cleanEnv } from "./server.ts";
+import { binaryPath, cleanEnv, inFolder } from "./server.ts";
 
 /** Removes ANSI escape sequences, so pty output can be matched as text. */
 export function plain(text: string): string {
@@ -34,13 +34,25 @@ export type PtyResult = { code: number | null; output: string };
  * Commands run this way don't count toward coverage; every one of them also
  * has a plain `app.cli`/`app.cliRaw` call in its test.
  */
+export type PtyOptions = {
+  env: Record<string, string>;
+  steps?: PtyStep[];
+  timeoutMs?: number;
+  /** The folder the CLI runs in. Defaults to a new empty one. */
+  cwd?: string;
+};
+
 export async function pty(
   args: string[],
-  opts: {
-    env: Record<string, string>;
-    steps?: PtyStep[];
-    timeoutMs?: number;
-  },
+  opts: PtyOptions,
+): Promise<PtyResult> {
+  return inFolder(opts.cwd, (cwd) => ptyIn(cwd, args, opts));
+}
+
+async function ptyIn(
+  cwd: string,
+  args: string[],
+  opts: PtyOptions,
 ): Promise<PtyResult> {
   // Skips the whole test, not only this call: the steps after a prompt
   // check what the prompt did.
@@ -64,6 +76,7 @@ export async function pty(
   // Its own process group, so a kill reaches cat and script too. Killing
   // only sh would leave them holding the pipes, and "close" would never come.
   const child = spawn("sh", ["-c", run], {
+    cwd,
     env: cleanEnv({ TERM: "xterm-256color", ...opts.env }),
     detached: true,
   });

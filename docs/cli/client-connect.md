@@ -53,9 +53,10 @@ error instead, while a reachable non-Dopbase endpoint reports a compatibility
 error.
 
 An actual server change requires a yes/no confirmation. The warning identifies
-the current and destination endpoints and explains that Dopbase will delete the
-encrypted local CLI session and clear the saved default environment. There is
-no non-interactive bypass.
+the current and destination endpoints and explains that Dopbase will clear the
+saved default project and environment, which belong to the old server. Your
+login for each server stays saved, so switching back doesn't mean signing in
+again. There is no non-interactive bypass.
 
 If the current endpoint is a local server running from the same data
 directory, `connect` refuses to switch away from it and tells you to stop that
@@ -63,7 +64,8 @@ server first. Stop it, then run `connect` again. Connecting to that server, for
 example with `client connect local` after using a remote server, works while it
 runs. `connect` never stops a server or revokes browser sessions.
 
-Connecting does not authenticate. Sign in separately after switching:
+Connecting does not authenticate. If you have no login saved for the new
+server, sign in after switching:
 
 ```bash
 dopbase login
@@ -117,10 +119,13 @@ client and REST model as a self-hosted server.
 
 ## Machine-global state
 
-The selected endpoint is stored in the user's global Dopbase configuration,
-not in an application repository. Login credentials are stored separately in
-the encrypted local session file. An optional `dopbase run` default is saved as
-an immutable environment ID scoped to this server.
+The selected endpoint is stored in the user's global Dopbase configuration.
+Logins are stored separately, one encrypted file per server. An optional
+default project and environment are saved for this server only.
+
+A repository can pick its own server with a project file, and that wins over
+the one saved here while you work inside it. See
+[Project file](./configuration#project-file).
 
 Use `dopbase client status` to inspect the effective endpoint and authentication
 status without displaying token contents. Read [client configuration](./configuration)

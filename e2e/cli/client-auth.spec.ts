@@ -152,8 +152,11 @@ test(
           expect(human).toMatch(/Server status:\s+connected \(live\)/);
           expect(human).toMatch(/Role:\s+Root/);
           expect(human).toMatch(new RegExp(`Email:\\s+${ROOT_EMAIL}`));
+          // Saved by name, and the line says which file it came from.
           expect(human).toMatch(
-            new RegExp(`Environment:\\s+${env.id} \\(default\\)`),
+            new RegExp(
+              `Environment:\\s+${env.ref} \\(from \\S+dopbase\\.toml\\)`,
+            ),
           );
         },
       );
@@ -300,7 +303,7 @@ test(
           .fails(1),
     );
     await step("It says the token can't be empty", async () => {
-      expect(empty.stderr).toContain("Runner token cannot be empty.");
+      expect(empty.stderr).toContain("The token cannot be empty.");
     });
     const malformed = await step(
       "printf not-a-token | dopbase login --token",

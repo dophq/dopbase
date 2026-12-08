@@ -3,7 +3,7 @@ use crate::{
     client::{self, ApiClient, CliCancelled},
     environment_target,
     local_config::ResolvedServer,
-    output, prompt, secret_format,
+    output, project_config, prompt, secret_format,
   },
   constants::api,
   models::SecretInput,
@@ -43,8 +43,10 @@ async fn explicit(
   let format = secret_format::SecretFormat::for_input(&from, format)?;
   let api = client::human_client(server).await?;
   let entries = secret_format::read(&from, Some(format))?;
-  let data = initialize(&api, &project, &environment, &entries).await?;
+  let mut data = initialize(&api, &project, &environment, &entries).await?;
+  let linked = link_folder(server, &project, &environment, json_output)?;
   if json_output {
+    data["projectFile"] = json!(linked);
     output::print_json(&data)?;
   } else {
     let created_project = data.get("project").unwrap_or(&Value::Null);
@@ -147,6 +149,7 @@ async fn interactive(
     }
   ));
   output::print_success("✓ Secrets encrypted.");
+  let linked = link_folder(server, &project, &environment, false)?;
 
   if prompt::choice("Delete .env now?", true, CliCancelled::Confirmation)? {
     match remove_env_if_unchanged(path, &source)? {
@@ -160,10 +163,62 @@ async fn interactive(
     output::print_warning(".env was kept. Do not commit it.");
   }
 
-  output::print_text(&format!(
-    "\nRun your application with:\n\n  dopbase run {project}/{environment} -- <your-command>"
-  ));
+  let run = if linked.is_some() {
+    "dopbase run -- <your-command>".to_owned()
+  } else {
+    format!("dopbase run {project}/{environment} -- <your-command>")
+  };
+  output::print_text(&format!("\nRun your application with:\n\n  {run}"));
   Ok(0)
+}
+
+/// Writes `dopbase.json` in the current folder so later commands here pick
+/// this server, project and environment. A project file already here is
+/// replaced only when you say so; without a terminal it stays, and the
+/// warning shows what to put in it. `--json` reports the path in its
+/// document, so nothing else goes to standard output.
+fn link_folder(
+  server: &ResolvedServer,
+  project: &str,
+  environment: &str,
+  json_output: bool,
+) -> Result<Option<std::path::PathBuf>> {
+  // The same name later commands find the folder under, so the path this
+  // reports matches theirs.
+  let folder = project_config::canonical(
+    &std::env::current_dir().context("could not read the current folder")?,
+  );
+  let text = project_config::render_json(&server.url, project, environment)?;
+  let path = folder.join(project_config::PROJECT_FILE_JSON);
+  if let Some(existing) = project_config::file_in(&folder) {
+    let replace = io::stdin().is_terminal()
+      && prompt::choice(
+        &format!("Replace {} to link this folder?", existing.display()),
+        false,
+        CliCancelled::Confirmation,
+      )?;
+    if !replace {
+      output::print_warning(&format!(
+        "Left {} as it is. To link this folder, put this in {}:\n{text}",
+        existing.display(),
+        path.display()
+      ));
+      return Ok(None);
+    }
+    if existing != path {
+      fs::remove_file(&existing)
+        .with_context(|| format!("failed to remove {}", existing.display()))?;
+    }
+  }
+  fs::write(&path, &text).with_context(|| format!("failed to write {}", path.display()))?;
+  if json_output {
+    return Ok(Some(path));
+  }
+  output::print_success(&format!(
+    "✓ Linked this folder in {}. Commit it so others use the same server and environment.",
+    path.display()
+  ));
+  Ok(Some(path))
 }
 
 async fn initialize(

@@ -165,6 +165,10 @@ pub fn router(state: AppState) -> Router {
     .layer(middleware::map_response(normalize_error_response))
     .layer(middleware::from_fn_with_state(
       state.clone(),
+      check_database_on_error,
+    ))
+    .layer(middleware::from_fn_with_state(
+      state.clone(),
       maintenance_gate,
     ))
     .layer(middleware::from_fn_with_state(
@@ -225,6 +229,21 @@ async fn maintenance_gate(
     .into_response();
   }
   next.run(request).await
+}
+
+/// A database file that is gone fails a new connection before the pool's
+/// hook ever runs, as it does after the pool closed its idle connections.
+/// The request then ends in a 500, so that is when to look for the file.
+async fn check_database_on_error(
+  axum::extract::State(state): axum::extract::State<AppState>,
+  request: Request<axum::body::Body>,
+  next: Next,
+) -> Response {
+  let response = next.run(request).await;
+  if response.status().is_server_error() {
+    state.db.check_file();
+  }
+  response
 }
 
 async fn normalize_error_response(response: Response) -> Response {
@@ -322,13 +341,12 @@ pub fn startup_banner(
     rows.push(format!("API Specs:  {public_url}/api/docs"));
   }
   // Operators should learn from the server itself that it sends data out.
-  rows.push(if error_reporting {
-    format!(
-      "Reporting:  errors and traces go to Dopbase ({ENV_ERROR_REPORTING}=false turns this off)"
-    )
-  } else {
-    "Reporting:  off".to_string()
-  });
+  // With reporting off nothing leaves, so there is nothing to say.
+  if error_reporting {
+    rows.push(format!(
+      "Reporting:  errors, traces and logs go to Dopbase ({ENV_ERROR_REPORTING}=false turns this off)"
+    ));
+  }
   rows.join("\n")
 }
 
@@ -514,13 +532,17 @@ async fn serve_instance(
   });
   // Tells the timer below when the stop signal arrived.
   let (draining, drain_started) = tokio::sync::oneshot::channel::<()>();
+  let database_gone = state.db.gone();
   // Connection info carries the peer address the audit log records.
   let serve = axum::serve(
     listener,
     router(state.clone()).into_make_service_with_connect_info::<std::net::SocketAddr>(),
   )
   .with_graceful_shutdown(async move {
-    stop.await;
+    tokio::select! {
+      () = stop => {}
+      () = database_gone => {}
+    }
     // The receiver is gone only when serving has already ended, and then
     // nobody is left to tell.
     let _ = draining.send(());
@@ -547,9 +569,14 @@ async fn serve_instance(
     task.abort();
   }
   serve_result?;
-  crate::services::audit_chain::log_checkpoint(state.db.pool()).await;
-  if let Err(error) = state.db.checkpoint().await {
-    tracing::warn!(%error, "failed to checkpoint SQLite WAL during shutdown");
+  let database_gone = state.db.is_gone();
+  // With the file gone, the audit head and the checkpoint would only reach
+  // the deleted file, or a file someone else created at its path.
+  if !database_gone {
+    crate::services::audit_chain::log_checkpoint(state.db.pool()).await;
+    if let Err(error) = state.db.checkpoint().await {
+      tracing::warn!(%error, "failed to checkpoint SQLite WAL during shutdown");
+    }
   }
   // Requests cut off above may still hold connections, so the close gets a
   // short wait in that case.
@@ -563,6 +590,12 @@ async fn serve_instance(
     .is_err()
   {
     tracing::warn!("the database was still in use when the server exited");
+  }
+  if database_gone {
+    anyhow::bail!(
+      "the database {} was deleted or replaced while the server was running, so the server stopped",
+      database_path(&state.config.database_url)?.display()
+    );
   }
   Ok(())
 }

@@ -672,60 +672,6 @@ fn reference_creation_preserves_existing_files_and_custom_config_paths() {
   assert_eq!(fs::read_to_string(client_path).unwrap(), saved_client);
 }
 
-#[test]
-fn reference_creation_moves_an_old_client_config() {
-  let directory = tempfile::TempDir::new().unwrap();
-  let data_dir = directory.path().join("data");
-  let config = ServerConfig::load_with_environment(
-    &ServerOverrides {
-      data_dir: Some(data_dir.clone()),
-      ..Default::default()
-    },
-    EnvironmentOverrides::default(),
-  )
-  .unwrap();
-  fs::create_dir_all(&data_dir).unwrap();
-  fs::write(
-    data_dir.join("config.toml"),
-    "version = 1\nserver_url = 'https://example.com'\n",
-  )
-  .unwrap();
-
-  config.ensure_reference_files().unwrap();
-  let client = app::cli::local_config::read(&data_dir.join("dopbase.toml")).unwrap();
-  assert_eq!(client.server.as_deref(), Some("https://example.com"));
-  assert!(!data_dir.join("config.toml").exists());
-}
-
-#[test]
-fn a_client_config_the_server_cannot_move_does_not_stop_it() {
-  let directory = tempfile::TempDir::new().unwrap();
-  let data_dir = directory.path().join("data");
-  let config = ServerConfig::load_with_environment(
-    &ServerOverrides {
-      data_dir: Some(data_dir.clone()),
-      ..Default::default()
-    },
-    EnvironmentOverrides::default(),
-  )
-  .unwrap();
-  fs::create_dir_all(&data_dir).unwrap();
-  fs::write(
-    data_dir.join("config.toml"),
-    "version = 1\nserver_url = 'https://one.example.com'\n",
-  )
-  .unwrap();
-  fs::write(
-    data_dir.join("dopbase.toml"),
-    "server = 'https://two.example.com'\n",
-  )
-  .unwrap();
-
-  config.ensure_reference_files().unwrap();
-  assert!(data_dir.join("config.toml").exists());
-  assert!(config.config_path.exists());
-}
-
 #[cfg(unix)]
 #[test]
 fn generated_reference_files_are_private() {

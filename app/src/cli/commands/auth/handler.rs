@@ -1,4 +1,9 @@
-use crate::cli::{client, local_config::ResolvedServer, session};
+use crate::cli::{
+  client::{self, SaveTo},
+  local_config::ResolvedServer,
+  session::{self, Slot},
+  trust,
+};
 use crate::cli::{output, prompt};
 use crate::constants::{api, config::ENV_TOKEN, tokens::ADMIN_SESSION_PREFIX};
 use anyhow::{Result, bail};
@@ -30,42 +35,91 @@ pub(crate) async fn login(
   if client::environment_token_set(env::var(ENV_TOKEN))? {
     bail!(LOGIN_WITH_ENV_TOKEN);
   }
+  // A password or token typed here goes to the server, and a saved token
+  // trusts it from then on.
+  trust::ensure(server)?;
   let token = args.token;
+  let destination = destination(server)?;
+  let mut saved_kind = "runner token";
   if token {
-    let token = read_runner_token()?;
-    client::validate_runner_token(&token)?;
-    client::save_credential(server, &token, None)?;
+    let token = read_token()?;
+    if client::is_personal_token(&token) {
+      saved_kind = "personal token";
+    } else {
+      client::validate_runner_token(&token)?;
+    }
+    client::save_to(server, destination, &token, None)?;
   } else if args.password {
-    let _ = client::login(server, true).await?;
+    let _ = client::login(server, Some(destination)).await?;
   } else if args.browser || args.browser_open {
-    let _ = client::browser_login(server, args.browser_open, true).await?;
+    let _ = client::browser_login(server, args.browser_open, Some(destination)).await?;
   } else {
-    let _ = client::interactive_login(server, true).await?;
+    let _ = client::interactive_login(server, Some(destination)).await?;
   }
-  let data = json!({"server":server.url,"authentication":"encrypted_session"});
+  let folder = server
+    .project_file
+    .as_ref()
+    .filter(|_| destination == SaveTo::Folder)
+    .map(|file| file.folder.display().to_string());
+  let mut data = json!({
+    "server": server.url,
+    "authentication": match destination {
+      SaveTo::Login => "encrypted_session",
+      SaveTo::Folder => "folder_token",
+    },
+  });
+  if let Some(folder) = &folder {
+    data["folder"] = json!(folder);
+  }
   if json_output {
     output::print_json(&data)?;
   } else {
-    let message = if token {
-      format!("Saved a runner token for {}.", server.url)
-    } else {
-      format!("Logged in to {}.", server.url)
+    let message = match (token, &folder) {
+      (true, Some(folder)) => format!("Saved a {saved_kind} for {folder} on {}.", server.url),
+      (true, None) => format!("Saved a {saved_kind} for {}.", server.url),
+      (false, Some(folder)) => format!("Logged in to {} for {folder}.", server.url),
+      (false, None) => format!("Logged in to {}.", server.url),
     };
     output::print_success(&message);
   }
   Ok(0)
 }
 
-fn read_runner_token() -> Result<zeroize::Zeroizing<String>> {
+/// Where a login is saved. Outside a project folder it is your login. In
+/// one you choose; without a terminal to ask, it goes to the folder, the
+/// narrower of the two.
+fn destination(server: &ResolvedServer) -> Result<SaveTo> {
+  let Some(file) = &server.project_file else {
+    return Ok(SaveTo::Login);
+  };
+  if !io::stdin().is_terminal() {
+    return Ok(SaveTo::Folder);
+  }
+  let choice = prompt::select(
+    "Save this login for",
+    vec![
+      format!("your account, in every folder that uses {}", server.url),
+      format!("this folder only ({})", file.folder.display()),
+    ],
+    client::CliCancelled::Login,
+  )?;
+  Ok(if choice == 0 {
+    SaveTo::Login
+  } else {
+    SaveTo::Folder
+  })
+}
+
+fn read_token() -> Result<zeroize::Zeroizing<String>> {
   let token = if io::stdin().is_terminal() {
-    prompt::password("Runner token:", false, client::CliCancelled::TokenInput)?
+    prompt::password("Token:", false, client::CliCancelled::TokenInput)?
   } else {
     let mut piped = zeroize::Zeroizing::new(String::new());
     io::stdin().read_to_string(&mut piped)?;
     zeroize::Zeroizing::new(piped.trim().to_owned())
   };
   if token.is_empty() {
-    bail!("Runner token cannot be empty.");
+    bail!("The token cannot be empty.");
   }
   Ok(token)
 }
@@ -117,26 +171,23 @@ pub(crate) async fn logout(
     }
     bail!(message);
   }
+  // In a project folder with a token of its own, that token goes first.
+  // Your login for the server stays until you log out again.
+  let folder = match &server.project_file {
+    Some(file) if session::is_slot_saved(server, Slot::Folder(&file.folder))? => {
+      Some(file.folder.as_path())
+    }
+    _ => None,
+  };
+  let slot = folder.map_or(Slot::Login, Slot::Folder);
   let mut runner_token = false;
-  // The saved login can belong to another server when --server or
-  // DOPBASE_SERVER points elsewhere. It is ended on the server that issued it,
-  // and its token is never sent to the one asked for.
-  let mut session_url = server.url.clone();
-  let (server_session, problem) = match session::load_any(server) {
-    Ok(Some(saved)) => {
-      session_url = saved.server_url;
-      if saved.session.token.starts_with(ADMIN_SESSION_PREFIX) {
-        let issuer = ResolvedServer {
-          url: session_url.clone(),
-          source: server.source,
-          config_path: server.config_path.clone(),
-          config: Default::default(),
-        };
-        end_server_session(&issuer, saved.session.token).await
-      } else {
-        runner_token = true;
-        (ServerSession::NotApplicable, None)
-      }
+  let (server_session, problem) = match session::load_slot(server, slot) {
+    Ok(Some(saved)) if saved.token.starts_with(ADMIN_SESSION_PREFIX) => {
+      end_server_session(server, saved.token).await
+    }
+    Ok(Some(_)) => {
+      runner_token = true;
+      (ServerSession::NotApplicable, None)
     }
     Ok(None) => (ServerSession::NotApplicable, None),
     Err(_) => (
@@ -144,39 +195,33 @@ pub(crate) async fn logout(
       Some("the saved login could not be read".to_owned()),
     ),
   };
-  client::remove_credential(server)?;
-  let credential = client::credential(server)?;
-  let other_server = session_url != server.url;
+  session::remove_slot(server, slot)?;
+  let credential = client::saved_credential(server)?;
   let mut data = json!({
     "server": server.url,
     "authentication": credential.source.as_str(),
     "server_session": server_session.as_str(),
+    "removed": if folder.is_some() { "folder_token" } else { "encrypted_session" },
   });
-  if other_server {
-    data["session_server"] = json!(session_url);
+  if let Some(folder) = folder {
+    data["folder"] = json!(folder.display().to_string());
   }
   if json_output {
     output::print_json(&data)?;
     return Ok(0);
   }
-  let message = match server_session {
-    ServerSession::Revoked => {
-      format!("Logged out from {session_url} and ended the session on the server.")
+  let url = &server.url;
+  let message = match (folder, server_session) {
+    (Some(folder), _) => format!("Removed the token saved for {} on {url}.", folder.display()),
+    (None, ServerSession::Revoked) => {
+      format!("Logged out from {url} and ended the session on the server.")
     }
-    ServerSession::AlreadyEnded => {
-      format!("Logged out from {session_url}. The session had already ended on the server.")
+    (None, ServerSession::AlreadyEnded) => {
+      format!("Logged out from {url}. The session had already ended on the server.")
     }
-    ServerSession::NotReached | ServerSession::Unreadable | ServerSession::NotApplicable => {
-      format!("Logged out from {session_url}.")
-    }
+    (None, _) => format!("Logged out from {url}."),
   };
   output::print_success(&message);
-  if other_server {
-    output::print_info(&format!(
-      "The saved login was for {session_url}, not {}.",
-      server.url
-    ));
-  }
   if let Some(problem) = problem {
     output::print_warning(&format!(
       "Couldn't end the session on the server: {problem}. It stays valid there until it expires."

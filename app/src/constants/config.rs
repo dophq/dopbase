@@ -7,9 +7,6 @@ pub const SERVER_HOST_PLACEHOLDER: &str = "SERVER_HOST";
 pub const DATA_DIRECTORY_NAME: &str = ".dopbase";
 pub const DATABASE_FILENAME: &str = "dopbase.db";
 pub const CLIENT_CONFIG_FILENAME: &str = "dopbase.toml";
-/// The client file's old name. The CLI and the server move it to
-/// `CLIENT_CONFIG_FILENAME` the first time they find it.
-pub const LEGACY_CLIENT_CONFIG_FILENAME: &str = "config.toml";
 pub const MASTER_KEY_FILENAME: &str = "master.key";
 pub const SERVER_CONFIG_FILENAME: &str = "server.toml";
 /// The PID file a background server wrote in Dopbase 0.2.1 and earlier.

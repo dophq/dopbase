@@ -15,6 +15,8 @@ use tempfile::TempDir;
 
 const SERVER_URL: &str = "https://cache.example.com";
 const TOKEN: &str = "dbt_cache_credential_marker";
+/// The commands below pass `DOPBASE_TOKEN`, so their cache is this one.
+const SLOT: &str = "environment";
 const SECRET_KEY: &str = "PRIVATE_CACHE_KEY_MARKER";
 const SECRET_VALUE: &str = "private-cache-value-marker";
 
@@ -24,13 +26,17 @@ fn server(directory: &TempDir) -> ResolvedServer {
     source: ServerSource::Argument,
     config_path: directory.path().join("dopbase.toml"),
     config: ClientConfig::default(),
+    project_file: None,
   }
 }
 
 fn cache_paths(server: &ResolvedServer) -> (PathBuf, PathBuf, PathBuf) {
   let root = server.config_path.parent().unwrap();
   let directory = root.join("run-cache");
-  let name = format!("{:x}", Sha256::digest(server.url.as_bytes()));
+  let name = format!(
+    "{:x}",
+    Sha256::digest(format!("{}\0{SLOT}", server.url).as_bytes())
+  );
   (
     root.join("run-cache-key"),
     directory.join(&name),
@@ -64,6 +70,7 @@ fn save(
   store::save(
     server,
     TOKEN,
+    SLOT,
     &format!("billing/{}", runtime.environment),
     runtime,
   )
@@ -121,8 +128,8 @@ fn inspection_lists_metadata_without_exposing_cached_secrets() {
     &cached_runtime("review", "env_review", now - Duration::minutes(5)),
   );
 
-  let snapshot = store::inspect(&server, Some(TOKEN), now).unwrap();
-  assert_eq!(snapshot.server_url, SERVER_URL);
+  let snapshot = store::inspect(&server, Some(TOKEN), SLOT, now).unwrap();
+  assert_eq!(snapshot.server, SERVER_URL);
   assert_eq!(snapshot.entries.len(), 3);
   assert_eq!(snapshot.entries[0].environment, "production");
   assert_eq!(snapshot.entries[0].age, "20d");
@@ -166,7 +173,7 @@ fn age_cleanup_is_strict_at_the_boundary_and_preserves_concurrent_refreshes() {
     &cached_runtime("fresh", "env_fresh", now - Duration::days(1)),
   );
 
-  let snapshot = store::inspect(&server, Some(TOKEN), now).unwrap();
+  let snapshot = store::inspect(&server, Some(TOKEN), SLOT, now).unwrap();
   let candidates = snapshot
     .entries
     .iter()
@@ -179,7 +186,7 @@ fn age_cleanup_is_strict_at_the_boundary_and_preserves_concurrent_refreshes() {
     &server,
     &cached_runtime("old", "env_old", now + Duration::seconds(1)),
   );
-  let removal = store::remove(&server, TOKEN, &candidates, now).unwrap();
+  let removal = store::remove(&server, TOKEN, SLOT, &candidates, now).unwrap();
   assert!(removal.removed.is_empty());
   assert_eq!(removal.remaining_count, 3);
 }
@@ -222,7 +229,7 @@ fn dry_run_makes_no_changes_and_default_cleanup_removes_only_old_entries() {
   let value: serde_json::Value = serde_json::from_slice(&clean.stdout).unwrap();
   assert_eq!(value["removed_count"], 1);
   assert_eq!(value["remaining_count"], 1);
-  let snapshot = store::inspect(&server, Some(TOKEN), Utc::now()).unwrap();
+  let snapshot = store::inspect(&server, Some(TOKEN), SLOT, Utc::now()).unwrap();
   assert_eq!(snapshot.entries.len(), 1);
   assert_eq!(snapshot.entries[0].environment_id, "env_fresh");
   assert_eq!(
@@ -342,7 +349,15 @@ fn cache_list_shows_a_row_per_environment_and_counts_them() {
 fn cache_list_without_a_credential_refuses_to_open_an_existing_cache() {
   let directory = TempDir::new().unwrap();
   let server = server(&directory);
-  save(&server, &cached_runtime("fresh", "env_fresh", Utc::now()));
+  // The cache your login made, which is the one listed without a token.
+  store::save(
+    &server,
+    TOKEN,
+    "login",
+    "billing/fresh",
+    &cached_runtime("fresh", "env_fresh", Utc::now()),
+  )
+  .unwrap();
   let output = command(&directory)
     .env_remove("DOPBASE_TOKEN")
     .args(["cache", "list"])
@@ -424,7 +439,7 @@ fn cache_clean_lists_what_it_removed_and_counts_what_remains() {
     last_line(&clean),
     "Removed 2 encrypted runtime cache entries. 1 entry remains."
   );
-  let snapshot = store::inspect(&server, Some(TOKEN), Utc::now()).unwrap();
+  let snapshot = store::inspect(&server, Some(TOKEN), SLOT, Utc::now()).unwrap();
   assert_eq!(snapshot.entries.len(), 1);
 }
 
@@ -443,7 +458,7 @@ fn saving_past_sixteen_environments_drops_the_oldest() {
       ),
     );
   }
-  let snapshot = store::inspect(&server, Some(TOKEN), now).unwrap();
+  let snapshot = store::inspect(&server, Some(TOKEN), SLOT, now).unwrap();
   assert_eq!(snapshot.entries.len(), 16);
   assert!(
     snapshot
@@ -462,7 +477,7 @@ fn removing_no_candidates_reports_what_remains_and_changes_nothing() {
   let (_, cache_path, _) = cache_paths(&server);
   let before = fs::read(&cache_path).unwrap();
 
-  let removal = store::remove(&server, TOKEN, &[], Utc::now()).unwrap();
+  let removal = store::remove(&server, TOKEN, SLOT, &[], Utc::now()).unwrap();
   assert!(removal.removed.is_empty());
   assert_eq!(removal.remaining_count, 2);
   assert_eq!(fs::read(&cache_path).unwrap(), before);
@@ -479,7 +494,7 @@ fn inspect_replaced(replace: impl FnOnce(&std::path::Path)) -> String {
   replace(&cache_path);
   format!(
     "{:#}",
-    store::inspect(&server, Some(TOKEN), Utc::now()).unwrap_err()
+    store::inspect(&server, Some(TOKEN), SLOT, Utc::now()).unwrap_err()
   )
 }
 
@@ -507,7 +522,7 @@ fn inspection_refuses_a_file_that_is_not_a_run_cache() {
 fn inspection_refuses_a_run_cache_from_another_format_version() {
   let error = inspect_replaced(|path| {
     let mut contents = b"DOPRUN\0\0".to_vec();
-    contents.push(2);
+    contents.push(3);
     contents.extend([0; 64]);
     fs::write(path, contents).unwrap();
   });
@@ -518,4 +533,32 @@ fn inspection_refuses_a_run_cache_from_another_format_version() {
 fn inspection_refuses_a_cache_path_that_is_not_a_regular_file() {
   let error = inspect_replaced(|path| fs::create_dir(path).unwrap());
   assert!(error.contains("is not a regular file"), "{error}");
+}
+
+#[test]
+fn each_credential_on_one_server_keeps_its_own_cache() {
+  let directory = TempDir::new().unwrap();
+  let server = server(&directory);
+  let now = Utc::now();
+  for (slot, environment) in [("login", "production"), ("environment", "staging")] {
+    store::save(
+      &server,
+      TOKEN,
+      slot,
+      &format!("billing/{environment}"),
+      &cached_runtime(environment, &format!("env_{environment}"), now),
+    )
+    .unwrap();
+  }
+
+  let listed = |slot| {
+    store::inspect(&server, Some(TOKEN), slot, now)
+      .unwrap()
+      .entries
+      .into_iter()
+      .map(|entry| entry.environment)
+      .collect::<Vec<_>>()
+  };
+  assert_eq!(listed("login"), ["production"]);
+  assert_eq!(listed("environment"), ["staging"]);
 }

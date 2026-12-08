@@ -361,14 +361,45 @@ export type RunOptions = {
   signal?: AbortSignal;
   /** False keeps setup and cleanup calls out of CLI coverage. */
   record?: boolean;
+  /** The folder the CLI runs in. Defaults to a new empty one. */
+  cwd?: string;
 };
+
+/**
+ * Runs `start` in `cwd`, or in a new empty folder that is removed after.
+ * The CLI reads a project file from the folder it runs in and its parents,
+ * and `init` writes one there, so it must never run inside the checkout.
+ */
+export async function inFolder<T>(
+  cwd: string | undefined,
+  start: (cwd: string) => Promise<T>,
+): Promise<T> {
+  if (cwd) return start(cwd);
+  const folder = await mkdtemp(join(tmpdir(), "dopbase-e2e-cwd-"));
+  try {
+    return await start(folder);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+}
 
 /** Runs the dopbase CLI with a clean environment plus `env`. */
 export async function runCli(
   args: string[],
   opts: RunOptions = {},
 ): Promise<CliResult> {
-  const child = spawn(binaryPath(), args, { env: cleanEnv(opts.env ?? {}) });
+  return inFolder(opts.cwd, (cwd) => runCliIn(cwd, args, opts));
+}
+
+async function runCliIn(
+  cwd: string,
+  args: string[],
+  opts: RunOptions,
+): Promise<CliResult> {
+  const child = spawn(binaryPath(), args, {
+    cwd,
+    env: cleanEnv(opts.env ?? {}),
+  });
   let stdout = "";
   let stderr = "";
   child.stdout.on("data", (chunk) => {

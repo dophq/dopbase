@@ -8,7 +8,7 @@ use crate::constants::help::ENVIRONMENT_ARG_HELP;
 #[derive(Args, Debug)]
 pub struct ExportArgs {
   #[arg(value_name = "ENVIRONMENT_REF", help = ENVIRONMENT_ARG_HELP)]
-  pub environment: String,
+  pub environment: Option<String>,
   /// File to write. The format is inferred from its filename by default.
   #[arg(
     long,

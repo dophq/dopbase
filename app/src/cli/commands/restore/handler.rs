@@ -32,6 +32,10 @@ pub(crate) async fn execute(
     bail!("Invalid backup file: must have a .dop extension");
   }
 
+  // Setup mode takes the backup, its master key and the setup token with
+  // no login, so this path never reaches the trust check that signing in
+  // runs.
+  crate::cli::trust::ensure(server)?;
   command_client::ensure_server_is_connected(server, "restore").await?;
 
   let master_key = if let Some(k) = key_input {

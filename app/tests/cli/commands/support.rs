@@ -31,6 +31,21 @@ pub fn http() -> reqwest::Client {
 pub const EMAIL: &str = "admin@dopbase.com";
 pub const PASSWORD: &str = "fixture-password-123";
 
+/// Where the login for `url` is saved in the data directory `data`.
+pub fn login_file(
+  data: &Path,
+  url: &str,
+) -> PathBuf {
+  let server = ResolvedServer {
+    url: url.into(),
+    source: ServerSource::Argument,
+    config_path: data.join("dopbase.toml"),
+    config: ClientConfig::default(),
+    project_file: None,
+  };
+  session::path(&server, session::Slot::Login).unwrap()
+}
+
 pub fn command(data: &Path) -> Command {
   let mut command = Command::new(env!("CARGO_BIN_EXE_dopbase"));
   for name in app::constants::config::executable_environment_names() {
@@ -207,12 +222,45 @@ impl Fixture {
       source: ServerSource::Argument,
       config_path: self.client_dir.join("dopbase.toml"),
       config: ClientConfig::default(),
+      project_file: None,
     }
+  }
+
+  /// A checkout in the fixture's folder whose `dopbase.json` holds
+  /// `settings`, with symlinks resolved the way the CLI reports it.
+  pub fn checkout(
+    &self,
+    settings: Value,
+  ) -> PathBuf {
+    let repo = self.directory.path().join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    std::fs::write(repo.join("dopbase.json"), settings.to_string()).unwrap();
+    app::cli::project_config::canonical(&repo)
+  }
+
+  /// A command run in `folder` without `--server`, so a project file there
+  /// picks the server.
+  pub fn command_in(
+    &self,
+    folder: &Path,
+  ) -> Command {
+    let mut cmd = command(&self.client_dir);
+    cmd.current_dir(folder);
+    cmd
+  }
+
+  /// Where the fixture's login is saved.
+  pub fn login_file(&self) -> PathBuf {
+    login_file(&self.client_dir, &self.url)
   }
 
   pub fn command(&self) -> Command {
     let mut cmd = command(&self.client_dir);
-    cmd.arg("--server").arg(&self.url);
+    // `init` links the folder it runs in, so it must not be the checkout.
+    cmd
+      .current_dir(self.directory.path())
+      .arg("--server")
+      .arg(&self.url);
     cmd
   }
 

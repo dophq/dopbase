@@ -14,6 +14,8 @@ pub use commands::run::cache as runtime_cache;
 #[doc(hidden)]
 pub mod output;
 #[doc(hidden)]
+pub mod project_config;
+#[doc(hidden)]
 pub mod prompt;
 #[doc(hidden)]
 pub mod secret_editor;
@@ -22,6 +24,8 @@ pub mod secret_file;
 pub mod secret_format;
 #[doc(hidden)]
 pub mod session;
+#[doc(hidden)]
+pub mod trust;
 #[doc(hidden)]
 pub mod version_check;
 pub use commands::update;

@@ -830,6 +830,7 @@ mod canned {
       source: ServerSource::Argument,
       config_path: directory.path().join("dopbase.toml"),
       config: ClientConfig::default(),
+      project_file: None,
     };
     session::save(&server, "dbc_canned-session", Some("admin@dopbase.com")).unwrap();
     directory
@@ -939,4 +940,46 @@ async fn pasted_secret_input_drops_only_the_last_line_ending() {
     "line one\nline two\n|"
   );
   fixture.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn without_an_environment_secret_commands_use_the_project_files() {
+  let fixture = Fixture::new().await;
+  let id = fixture.environment().await;
+  let repo = fixture.checkout(serde_json::json!({
+    "server": fixture.url,
+    "project": "fixture",
+    "environment": "local",
+  }));
+
+  let mut set = fixture.command_in(&repo);
+  set.args(["--json", "secret", "set", "API_KEY", "--stdin"]);
+  success(&output(set, Some(b"project-value")).await);
+  let mut list = fixture.command_in(&repo);
+  list.args(["--json", "secret", "list"]);
+  let listed = success(&output(list, None).await);
+
+  let keys = |value: &serde_json::Value| {
+    value
+      .as_array()
+      .unwrap()
+      .iter()
+      .map(|item| item["key"].as_str().unwrap().to_owned())
+      .collect::<Vec<_>>()
+  };
+  assert_eq!(keys(&listed), ["API_KEY"]);
+  assert_eq!(
+    keys(&fixture.json(&["secret", "list", &id]).await),
+    ["API_KEY"]
+  );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lone_environment_is_not_taken_for_a_key() {
+  let fixture = Fixture::new().await;
+  fixture.environment().await;
+  failure(
+    &fixture.run(&["secret", "set", "fixture/local"]).await,
+    "KEY is missing. fixture/local is an environment, not a secret key. Run: dopbase secret set fixture/local API_KEY",
+  );
 }

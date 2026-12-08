@@ -20,21 +20,38 @@ All notable changes to Dopbase are documented in this file.
   console window closes, and `--mount` refuses keys named after a Windows
   device such as `CON` or `NUL`. `dopbase env edit` isn't available on Windows
   yet.
+- A committed `dopbase.json` or `dopbase.toml` picks the server, project and
+  environment for commands in that repository, with a `branches` map for git
+  branches. `dopbase init` writes one. See
+  [Project file](docs/cli/configuration.md#project-file).
+- Dopbase asks once before it sends credentials to a server that only a
+  project file names. Without a terminal, the command stops instead.
+- In a project folder, `dopbase login` can save a login or token for that
+  folder only. When the server refuses it, Dopbase falls back to your login.
+- `dopbase login --token` accepts personal tokens as well as runner tokens.
+- `secret`, `import`, `export`, `env edit` and `env show` can leave out
+  `ENVIRONMENT_REF`, and `dopbase secret rollback API_KEY 3` works too.
 
 ### Changed
 
+- **Breaking:** `dopbase client connect` keeps your login for each server
+  instead of deleting it. Its `--json` output has `logged_in` in place of
+  `session_removed`.
+- **Breaking:** `~/.dopbase/config.toml` is now `~/.dopbase/dopbase.toml`, with
+  `server` and `environment` keys. The old file isn't read, so run
+  `dopbase client connect` and `dopbase env default` again after upgrading.
 - The CLI now calls the server it talks to `server` everywhere. `DOPBASE_URL`
   is now `DOPBASE_SERVER`, and while the old name is set every client command
   stops and asks you to rename it. `--json` output uses `server`,
   `previous_server` and `session_server` instead of `server_url`,
   `previous_server_url` and `session_server_url`.
-- `~/.dopbase/config.toml` is now `~/.dopbase/dopbase.toml`, with `server` and
-  `environment` keys. The CLI or the server moves it on first run and prints a
-  note. A default environment saved for a server other than the saved one
-  can't move with it, and the note names it.
 - `dopbase env default` run against `--server` or `DOPBASE_SERVER` also saves
-  that server, because the default belongs to it. See
-  [Client configuration](docs/cli/configuration.md).
+  that server, because the default belongs to it. It saves the project and
+  environment by name, and refuses where a project file picks the server.
+- `dopbase run` names the server and where its environment came from, such as
+  `from argument` or the project file's path.
+- `dopbase status` shows the default environment as `project/environment` and
+  labels its files `Global config` and `Project config`.
 
 ## 0.2.3 - 2026-12-05
 
@@ -78,6 +95,8 @@ longer see them. 0.2.3 doesn't migrate the database.
 
 ### Fixed
 
+- `dopbase server start` stops with exit code 1 when its database file is
+  deleted or replaced while it runs. Before, it kept answering with errors.
 - **Show references** says why a reference stays as written, such as two
   secrets that refer to each other in a loop, and reveal returns it as
   `unfilled`. Before, every case read "Nothing fills in".

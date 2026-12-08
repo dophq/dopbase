@@ -102,10 +102,11 @@ Bind:       127.0.0.1:8840
 Admin UI:   http://localhost:8840
 API:        http://localhost:8840/api/v1
 Config:     ~/.dopbase
-Reporting:  errors and traces go to Dopbase (DOPBASE_ERROR_REPORTING=false turns this off)
+Reporting:  errors, traces and logs go to Dopbase (DOPBASE_ERROR_REPORTING=false turns this off)
 ```
 
-A build from source shows `Reporting:  off` instead.
+A build from source leaves the `Reporting:` line out, because it never sends
+anything.
 
 The same address serves the Admin UI in a browser. If root was created from an
 email supplied at startup, sign in with the generated credentials. The [Admin UI guide](/ui/) covers every screen.
@@ -142,7 +143,7 @@ dopbase login
 ```
 
 `login` authenticates with the resolved server and saves the token in the
-encrypted local session file.
+encrypted login file for that server.
 
 ## 6. Initialize a project
 

@@ -405,7 +405,8 @@ async fn login_and_logout_stop_while_dopbase_token_is_set() {
   success_exit(&result);
   assert!(String::from_utf8_lossy(&result.stdout).contains("Logged out from"));
   assert!(
-    String::from_utf8_lossy(&result.stderr).contains("Revoke it with dopbase token revoke"),
+    String::from_utf8_lossy(&result.stderr)
+      .contains("Revoke the runner token with dopbase token revoke"),
     "{}",
     String::from_utf8_lossy(&result.stderr)
   );

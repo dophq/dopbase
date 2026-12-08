@@ -137,7 +137,8 @@ enum ServerSession {
   NotReached,
   /// The saved login is damaged, so its session couldn't be ended.
   Unreadable,
-  /// Nothing to end: no saved login, or a runner token.
+  /// Nothing to end: no saved login, or a saved runner or personal token,
+  /// which logging out doesn't revoke.
   NotApplicable,
 }
 

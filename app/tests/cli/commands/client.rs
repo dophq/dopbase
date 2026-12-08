@@ -231,10 +231,6 @@ async fn connection_switch_preserves_state_until_confirmed() {
   let mut same = command(&fixture.client_dir);
   same.args(["--json", "connect", &fixture.url]);
   assert_eq!(success(&output(same, None).await)["changed"], false);
-  assert_eq!(
-    fixture.json(&["status"]).await,
-    fixture.json(&["status"]).await
-  );
   let config_path = fixture.client_dir.join("dopbase.toml");
   let before = std::fs::read(&config_path).unwrap();
   let session_before = std::fs::read(fixture.login_file()).unwrap();

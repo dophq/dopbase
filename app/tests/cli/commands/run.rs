@@ -783,12 +783,16 @@ fn launch_refuses_a_bare_mounted_placeholder_and_keeps_shell_braces() {
   );
 
   let mount = vec!["SSH_KEY".to_string()];
-  for script in [
+  let mut scripts = vec![
     r#"ssh -i "$SSH_KEY" root@203.0.113.10"#,
-    r#"ssh -i "${SSH_KEY}" root@203.0.113.10"#,
     "echo {a,b} {OTHER} {SSH_KEY_2}",
     "{ cat \"$SSH_KEY\"; }",
-  ] {
+  ];
+  // cmd, the shell on Windows, doesn't expand ${KEY}.
+  if cfg!(unix) {
+    scripts.push(r#"ssh -i "${SSH_KEY}" root@203.0.113.10"#);
+  }
+  for script in scripts {
     let launch = launch::resolve(Vec::new(), Some(script.into()), &mount, None).unwrap();
     assert!(matches!(launch, Launch::Shell { .. }), "{script}");
   }

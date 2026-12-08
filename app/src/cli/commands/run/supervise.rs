@@ -253,8 +253,9 @@ mod windows {
   /// can't keep the secrets after the files are gone.
   ///
   /// A process the command starts in the moment between `spawn` and
-  /// [`Job::holding`] stays outside the job: stable Rust can't start a
-  /// process suspended or inside a job.
+  /// [`Job::holding`] stays outside the job. Stable std can start a child
+  /// suspended, but it doesn't expose the child's main thread to resume it
+  /// once it has joined the job, nor the attribute that starts it inside one.
   struct Job(HANDLE);
 
   // SAFETY: a job handle is a kernel handle, which any thread may use.

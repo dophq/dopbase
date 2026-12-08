@@ -1,7 +1,11 @@
-//! Finding a program by name the way `cmd` does on Windows.
+//! Finding a program by name the way `cmd` does on Windows, without the
+//! current directory.
 //!
 //! Rust's `Command` only tries `<name>.exe`, so `npm`, which Node installs
 //! as `npm.cmd`, is never found. These try every extension in `PATHEXT`.
+//! Only absolute `PATH` entries are searched. `cmd` also looks in the
+//! current directory, and an empty or relative entry would do the same, so
+//! a `npm.cmd` planted in a cloned repository would run with the secrets.
 //! `PATH` and `PATHEXT` are parameters so the rules can be tested on any
 //! platform.
 
@@ -55,6 +59,7 @@ pub fn find_on_path(
     return None;
   }
   let candidates = env::split_paths(path?)
+    .filter(|folder| folder.is_absolute())
     .map(|folder| folder.join(name))
     .collect();
   with_extensions(candidates, pathext)

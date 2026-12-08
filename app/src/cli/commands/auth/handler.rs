@@ -20,8 +20,12 @@ const LOGIN_WITH_ENV_TOKEN: &str = "DOPBASE_TOKEN is set, so Dopbase would ignor
 Unset DOPBASE_TOKEN, then run dopbase login again.";
 const LOGOUT_WITH_ENV_TOKEN: &str = "DOPBASE_TOKEN is set, so Dopbase signs in with that token, \
 not a saved login. Unset DOPBASE_TOKEN to stop using it.";
-const RUNNER_TOKEN_STILL_WORKS: &str = "The runner token still works. Revoke it with \
-dopbase token revoke or in the Admin UI when you no longer need it.";
+/// Logout can't tell whether a saved token was already revoked, so these
+/// notes only say how to revoke it, never that it still works.
+const REVOKE_RUNNER_TOKEN: &str = "Revoke the runner token with dopbase token revoke \
+or in the Admin UI when you no longer need it.";
+const REVOKE_PERSONAL_TOKEN: &str = "Revoke the personal token with dopbase token personal \
+revoke or in the Admin UI when you no longer need it.";
 /// How long logout waits for the server before deleting the files anyway.
 const LOGOUT_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -180,13 +184,18 @@ pub(crate) async fn logout(
     _ => None,
   };
   let slot = folder.map_or(Slot::Login, Slot::Folder);
-  let mut runner_token = false;
+  // A saved token other than a session isn't ended by logging out.
+  let mut revoke_note = None;
   let (server_session, problem) = match session::load_slot(server, slot) {
     Ok(Some(saved)) if saved.token.starts_with(ADMIN_SESSION_PREFIX) => {
       end_server_session(server, saved.token).await
     }
-    Ok(Some(_)) => {
-      runner_token = true;
+    Ok(Some(saved)) => {
+      revoke_note = Some(if client::is_personal_token(&saved.token) {
+        REVOKE_PERSONAL_TOKEN
+      } else {
+        REVOKE_RUNNER_TOKEN
+      });
       (ServerSession::NotApplicable, None)
     }
     Ok(None) => (ServerSession::NotApplicable, None),
@@ -227,8 +236,8 @@ pub(crate) async fn logout(
       "Couldn't end the session on the server: {problem}. It stays valid there until it expires."
     ));
   }
-  if runner_token {
-    output::print_info(RUNNER_TOKEN_STILL_WORKS);
+  if let Some(note) = revoke_note {
+    output::print_info(note);
   }
   Ok(0)
 }

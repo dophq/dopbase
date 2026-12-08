@@ -56,6 +56,13 @@ All notable changes to Dopbase are documented in this file.
   `from argument` or the project file's path.
 - `dopbase status` shows the default environment as `project/environment` and
   labels its files `Global config` and `Project config`.
+- `dopbase logout` with a saved runner or personal token no longer says the
+  token still works, since it may already be revoked. It names the command
+  that revokes that kind of token instead.
+- On the CLI approval page, **Close tab** replaces **Go back**, and the note
+  for when you didn't run `dopbase login` sits under **Deny** and **Approve**
+  instead of crowding the footer. When the browser won't let the page close
+  the tab, it says so.
 
 ## 0.2.3 - 2026-12-05
 

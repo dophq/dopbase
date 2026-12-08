@@ -174,7 +174,9 @@ fn an_unconfirmed_project_server_gets_no_request_without_a_terminal() {
     "{stderr}"
   );
   assert!(
-    stderr.contains(&format!("DOPBASE_SERVER={url}")),
+    stderr
+      .trim_end()
+      .ends_with(&format!("DOPBASE_SERVER={url}")),
     "{stderr}"
   );
   assert_eq!(

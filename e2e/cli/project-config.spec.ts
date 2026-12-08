@@ -813,7 +813,7 @@ test(
     await step("It refuses and says how to trust the server", async () => {
       expect(result.stdout).toBe("");
       expect(result.stderr).toContain(
-        `${app.url} isn't trusted yet. Run a dopbase command here in a terminal to trust it, or set DOPBASE_SERVER=${app.url}.`,
+        `${app.url} isn't trusted yet. Run a dopbase command here in a terminal to trust it, or set DOPBASE_SERVER=${app.url}`,
       );
     });
   },

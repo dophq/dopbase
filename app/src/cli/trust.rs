@@ -26,7 +26,7 @@ pub fn ensure(server: &ResolvedServer) -> Result<()> {
   }
   if !io::stdin().is_terminal() {
     bail!(
-      "{} isn't trusted yet. Run a dopbase command here in a terminal to trust it, or set {ENV_SERVER}={}.",
+      "{} isn't trusted yet. Run a dopbase command here in a terminal to trust it, or set {ENV_SERVER}={}",
       server.url,
       server.url
     );

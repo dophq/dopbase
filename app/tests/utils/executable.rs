@@ -47,3 +47,27 @@ fn a_name_with_an_extension_or_a_folder_is_left_to_command() {
   assert_eq!(find_on_path("bin/tool", Some(&path), pathext), None);
   assert_eq!(find_on_path("missing", Some(&path), pathext), None);
 }
+
+// Integration tests run with the package root as the current directory, so
+// `Cargo.toml` and `tests/utils/main.rs` sit where a relative entry would
+// find them.
+#[test]
+fn an_empty_path_entry_does_not_search_the_current_directory() {
+  let folder = TempDir::new().unwrap();
+  let path = env::join_paths([Path::new(""), folder.path()]).unwrap();
+
+  assert_eq!(
+    find_on_path("Cargo", Some(&path), Some(".toml".as_ref())),
+    None
+  );
+}
+
+#[test]
+fn a_relative_path_entry_is_skipped() {
+  let path = OsString::from("tests/utils");
+
+  assert_eq!(
+    find_on_path("main", Some(&path), Some(".rs".as_ref())),
+    None
+  );
+}

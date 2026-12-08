@@ -96,6 +96,24 @@ async fn the_pool_does_not_create_a_deleted_database_again() {
   assert!(!path.exists());
 }
 
+/// Once idle connections have closed, a file copied over the database is
+/// only seen by a new connection, which must not serve it.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_new_connection_to_a_replaced_database_file_ends_gone() {
+  let directory = tempfile::TempDir::new().unwrap();
+  let (db, path) = file_database(&directory).await;
+  while db.pool().num_idle() > 0 {
+    db.pool().acquire().await.unwrap().detach();
+  }
+  let copy = directory.path().join("copy.db");
+  std::fs::copy(&path, &copy).unwrap();
+  std::fs::rename(&copy, &path).unwrap();
+
+  assert!(db.ping().await.is_err());
+  assert!(db.is_gone());
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn a_database_created_again_at_its_path_counts_as_gone() {

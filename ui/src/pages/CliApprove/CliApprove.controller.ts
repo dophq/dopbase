@@ -205,6 +205,9 @@ export function useCliApproveController() {
   }
 
   async function lookUp(): Promise<void> {
+    // A Close tab press on an earlier step mustn't show its note here.
+    stopClosing();
+    closeBlocked.value = false;
     codeError.value = null;
     formError.value = null;
     if (code.value.length !== CODE_LENGTH) {

@@ -338,6 +338,23 @@ describe("useCliApproveController", () => {
     expect(authApi.logout).not.toHaveBeenCalled();
   });
 
+  it("forgets a tab the browser kept open once a code is looked up", async () => {
+    const { controller: c } = mountController(useCliApproveController);
+    await settle();
+    vi.useFakeTimers();
+    const close = vi.spyOn(window, "close").mockImplementation(() => {});
+    onTestFinished(() => close.mockRestore());
+    c.closeTab();
+    vi.advanceTimersByTime(300);
+    expect(c.closeBlocked.value).toBe(true);
+
+    c.code.value = "WDJBMJHT";
+    vi.mocked(authApi.inspectCliLogin).mockResolvedValueOnce(pending);
+    await c.lookUp();
+
+    expect(c.closeBlocked.value).toBe(false);
+  });
+
   it("keeps the review open when the code expired meanwhile", async () => {
     query.value = { code: "WDJB-MJHT" };
     vi.mocked(authApi.inspectCliLogin).mockResolvedValueOnce(pending);

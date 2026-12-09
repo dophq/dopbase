@@ -68,9 +68,10 @@ pub(crate) async fn execute(
 
 /// Keeps the `--only` keys. A named key that isn't stored stops the export
 /// before anything is written, unless `allow_missing`, which warns instead.
-/// References were already filled in on the server from the whole
-/// environment, so a kept key that points at a dropped one is still right.
-pub fn pick(
+/// Without `--raw` the server filled in references from the whole
+/// environment, so a kept key that points at a dropped one still comes out
+/// complete. With `--raw` it keeps the `${KEY}` text.
+fn pick(
   entries: Vec<SecretInput>,
   only: &[String],
   allow_missing: bool,
@@ -88,7 +89,7 @@ pub fn pick(
   if !missing.is_empty() {
     if !allow_missing {
       bail!(
-        "--only key(s) not stored in this environment: {}. Nothing was exported. Pass --allow-missing to export the rest.",
+        "--only key(s) not stored in this environment: {}. Nothing was written. Pass --allow-missing to export the rest.",
         missing.join(", ")
       );
     }

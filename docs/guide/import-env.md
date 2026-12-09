@@ -108,8 +108,13 @@ To load secrets into the current shell, use shell format. It writes
 stay as they are:
 
 ```bash
-eval "$(dopbase export payment-service/staging --stdout --format shell)"
+secrets=$(dopbase export payment-service/staging --stdout --format shell) &&
+  eval "$secrets"
 ```
+
+Capturing the output first stops a script when the export fails. Shell format
+doesn't skip names such as `PATH` or `PROMPT_COMMAND` the way `dopbase run` does.
+See [import and export](/cli/commands#import-and-export).
 
 Don't `source` a dotenv export: a shell expands `$` and runs backticks inside
 its double quotes.

@@ -46,5 +46,5 @@ Examples:
   dopbase export payment-service/production --stdout --format docker
   dopbase export payment-service/production --stdout --raw
   dopbase export payment-service/production --stdout --only API_KEY,DATABASE_URL
-  eval \"$(dopbase export payment-service/production --stdout --format shell)\"
+  secrets=$(dopbase export payment-service/production --stdout --format shell) && eval \"$secrets\"
 ";

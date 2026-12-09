@@ -14,6 +14,11 @@ All notable changes to Dopbase are documented in this file.
 - `dopbase export --format shell` writes `export KEY='value'` lines that a
   shell can `source` or `eval` without expanding `$` or running backticks in
   values.
+- The secrets API can make a value for you: send
+  `generate: { "format": "base62", "bytes": 32 }` in place of `value`. Formats
+  are Base62, hex, Base64 and Base64URL, with 16 to 1024 bytes of entropy.
+  The response never holds the value; reveal the secret to read it. See
+  [generating a value](docs/reference/api.md#generating-a-value).
 - Release binaries and Docker images send server and web UI errors, traces and
   logs to Dopbase's Sentry projects. `DOPBASE_ERROR_REPORTING=false` turns it off;
   builds from source never report. The web UI downloads the reporting code only

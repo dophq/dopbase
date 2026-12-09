@@ -117,8 +117,9 @@ dopbase secret set payment-service/production PAYLOAD_KEY --generate=base64:32
 ```
 
 To rotate a generated secret, generate it again. The new value is stored as a
-new version. Running apps keep the old value until they start again. Dopbase
-doesn't remember which kind made a value, so pick it again when you rotate.
+new version. Running apps keep the old value until they start again. The
+secret doesn't keep which kind made it (only the audit log records it), so
+pick the kind again when you rotate.
 
 A key another service gives you, such as a Stripe or AWS key, has to be pasted
 in as text.

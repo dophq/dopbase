@@ -22,8 +22,11 @@ const TOKEN: SecretKind = {
 };
 
 /**
- * The kinds offered in the dialog, Token first as the default. The CLI help
- * for `secret set --generate` lists the same five, so keep them in step.
+ * The kinds offered in the dialog. Token is listed first and is the default
+ * (DEFAULT_SECRET_KIND). The same five appear in the CLI help for
+ * `secret set --generate` (app/src/cli/commands/secret/args.rs) and in the
+ * generated values table in docs/guide/projects-environments-secrets.md;
+ * keep all three in step.
  */
 export const SECRET_KINDS: readonly SecretKind[] = [
   TOKEN,

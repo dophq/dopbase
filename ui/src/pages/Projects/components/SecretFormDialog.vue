@@ -54,7 +54,7 @@ const emit = defineEmits<{
 interface FormState {
   /** Typed in create mode, fixed in edit mode. */
   key: string;
-  /** Whether the typed value or the file is saved. */
+  /** Whether a text value (typed or generated) or the file is saved. */
   kind: SecretValueKind;
   /** Under Text: the typed value, or one the server generates. */
   textSource: "type" | "generate";

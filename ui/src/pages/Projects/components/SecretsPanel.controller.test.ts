@@ -594,6 +594,49 @@ describe("useSecretsPanelController", () => {
     await c.deleteSecret("A");
     expect(c.revealedKey.value).toBeNull();
   });
+
+  it("setSecret clears a revealed value for the same key", async () => {
+    vi.mocked(secretsApi.revealSecret).mockResolvedValueOnce({
+      key: "A",
+      value: "old",
+      version: 1,
+    });
+    vi.mocked(secretsApi.setSecret).mockResolvedValueOnce({
+      ...metadata,
+      key: "A",
+      version: 2,
+    });
+    const c = makeController();
+    await c.reveal("A");
+    await c.setSecret("A", "new");
+    expect(c.revealedKey.value).toBeNull();
+  });
+
+  it("generateSecret clears a revealed value for the same key", async () => {
+    vi.mocked(secretsApi.revealSecret).mockResolvedValueOnce({
+      key: "A",
+      value: "old",
+      version: 1,
+    });
+    vi.mocked(secretsApi.generateSecret).mockResolvedValueOnce({
+      ...metadata,
+      key: "A",
+      version: 2,
+    });
+    const c = makeController();
+    await c.reveal("A");
+    await c.generateSecret("A", { format: "hex", bytes: 32 });
+    expect(c.revealedKey.value).toBeNull();
+  });
+
+  it("reports a failed generate and rethrows it", async () => {
+    vi.mocked(secretsApi.generateSecret).mockRejectedValueOnce(new Error("x"));
+    const c = makeController();
+    await expect(
+      c.generateSecret("A", { format: "hex", bytes: 32 }),
+    ).rejects.toThrow("x");
+    expect(c.actionError.value).toBe("Could not save the secret.");
+  });
 });
 
 describe("useSecretsPanelController — filter and copy", () => {

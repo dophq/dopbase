@@ -96,6 +96,8 @@ All notable changes to Dopbase are documented in this file.
 - `dopbase server start` also stops when its database file is replaced while
   no connection is open. Before, the next connection opened the new file and
   the server carried on.
+- In the Admin UI, a revealed value is hidden once you save a new value for
+  that key. Before, the old value stayed on screen next to the new version.
 
 ## 0.2.3 - 2026-12-05
 

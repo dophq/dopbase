@@ -367,11 +367,21 @@ export function useSecretsPanelController(environmentId: Ref<string>) {
     try {
       if (file) await secretsApi.setSecret(target, key, value, { file });
       else await secretsApi.setSecret(target, key, value);
+      hideOutdatedReveal(target, key);
       await reload(target);
     } catch (cause) {
       reportActionError(cause, "Could not save the secret.");
       throw cause;
     }
+  }
+
+  /**
+   * A value revealed for `key` before a write is no longer the current
+   * one, and copying it by mistake is easy, so it is hidden.
+   */
+  function hideOutdatedReveal(target: string, key: string): void {
+    if (environmentId.value === target && revealedKey.value === key)
+      hideRevealed();
   }
 
   /** Has the server make the next version's value. */
@@ -383,6 +393,7 @@ export function useSecretsPanelController(environmentId: Ref<string>) {
     actionError.value = null;
     try {
       await secretsApi.generateSecret(target, key, generate);
+      hideOutdatedReveal(target, key);
       await reload(target);
     } catch (cause) {
       reportActionError(cause, "Could not save the secret.");
@@ -395,8 +406,7 @@ export function useSecretsPanelController(environmentId: Ref<string>) {
     actionError.value = null;
     try {
       await secretsApi.deleteSecret(target, key);
-      if (environmentId.value === target && revealedKey.value === key)
-        hideRevealed();
+      hideOutdatedReveal(target, key);
       // Even after a switch: the cached list for `target` still has the key.
       await reload(target);
     } catch (cause) {

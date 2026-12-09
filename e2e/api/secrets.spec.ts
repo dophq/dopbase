@@ -608,6 +608,47 @@ test(
 );
 
 test(
+  "PUT with generate stores a random value it never sends back",
+  {
+    tag: "@secrets",
+    annotation: about(
+      "PUT with generate stores a value of the asked format and size, the response holds only metadata, and a request with both value and generate is 422 SECRET_GENERATE_INVALID.",
+    ),
+  },
+  async () => {
+    const env = await app.make.environment();
+    const path = secretPath(env.id, "SESSION_SECRET");
+    let saved: unknown;
+    await step("PUT SESSION_SECRET with generate hex:32", async () => {
+      saved = expectOk(
+        await app.api.put(path, { generate: { format: "hex", bytes: 32 } }),
+      );
+      expect(saved).toMatchObject({ key: "SESSION_SECRET", version: 1 });
+    });
+    await step(
+      "Reveal gives 64 hex characters the PUT never returned",
+      async () => {
+        const { value } = expectOk<{ value: string }>(
+          await app.api.post(`${path}/reveal`),
+        );
+        expect(value).toMatch(/^[0-9a-f]{64}$/);
+        expect(JSON.stringify(saved)).not.toContain(value);
+      },
+    );
+    await step("PUT with both value and generate is 422", async () => {
+      expectError(
+        await app.api.put(secretPath(env.id, "BOTH"), {
+          value: app.value(),
+          generate: { format: "hex" },
+        }),
+        422,
+        "SECRET_GENERATE_INVALID",
+      );
+    });
+  },
+);
+
+test(
   "history keeps DOPBASE_SECRET_HISTORY_VERSIONS versions",
   {
     tag: "@secrets",

@@ -91,9 +91,28 @@ dopbase export payment-service/staging --stdout --format yaml
 ```
 
 File output uses the filename rules above. Stdout defaults to dotenv. Pass
-`--format` to choose another format. Docker format is available only for export
-and must be selected explicitly. All export formats sort keys so repeated
-exports have stable output.
+`--format` to choose another format. Docker and shell formats are available
+only for export and must be selected explicitly. All export formats sort keys so
+repeated exports have stable output.
+
+Add `--only` to export just the keys you name, repeated or separated by commas.
+A named key that isn't stored stops the export before anything is written;
+`--allow-missing` warns and exports the rest:
+
+```bash
+dopbase export payment-service/staging --output .env.ci --only API_KEY,DATABASE_URL
+```
+
+To load secrets into the current shell, use shell format. It writes
+`export KEY='value'` lines in single quotes, so `$` and backticks in a value
+stay as they are:
+
+```bash
+eval "$(dopbase export payment-service/staging --stdout --format shell)"
+```
+
+Don't `source` a dotenv export: a shell expands `$` and runs backticks inside
+its double quotes.
 
 Use Docker format to inject secrets into an existing container:
 

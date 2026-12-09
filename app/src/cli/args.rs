@@ -203,7 +203,7 @@ pub enum Command {
   /// --dry-run to preview the result without changing anything.
   #[command(after_help = import::HELP)]
   Import(ImportArgs),
-  /// Export secrets as dotenv, JSON, YAML, TOML, or a Docker env file.
+  /// Export secrets as dotenv, JSON, YAML, TOML, shell, or a Docker env file.
   ///
   /// Requires --output <FILE> or --stdout. --force overwrites an existing
   /// file. With a saved login, every export asks you to confirm your

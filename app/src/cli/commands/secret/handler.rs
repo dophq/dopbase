@@ -224,7 +224,8 @@ pub(crate) async fn execute(
             file: local.as_ref().map(|local| &local.tag),
           },
         )
-        .await?;
+        .await
+        .map_err(|error| refused_generate(error, generate.is_some()))?;
       if json_output {
         output::print_json(&data)?;
       } else {
@@ -626,6 +627,25 @@ fn status_label(item: &Value) -> &'static str {
     "available"
   } else {
     "expired"
+  }
+}
+
+/// A server older than --generate parses the body as `{ value }` and answers
+/// 422 without a JSON body, which alone doesn't say what went wrong. A
+/// current server can't give --generate a 422: the CLI checks the key, the
+/// format and the size first.
+fn refused_generate(
+  error: anyhow::Error,
+  generating: bool,
+) -> anyhow::Error {
+  if generating
+    && client::response_status(&error) == Some(reqwest::StatusCode::UNPROCESSABLE_ENTITY)
+  {
+    error.context(
+      "The server refused --generate. It may be older than this CLI: upgrade it, or set the value with --stdin or --file",
+    )
+  } else {
+    error
   }
 }
 

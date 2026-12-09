@@ -923,7 +923,7 @@ async fn secret_set_generate_saves_a_value_it_never_prints() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn secret_set_generate_alone_makes_a_base62_token() {
+async fn secret_set_generate_json_output_never_holds_the_value() {
   let fixture = Fixture::new().await;
   let id = fixture.environment().await;
   let saved = fixture
@@ -932,11 +932,7 @@ async fn secret_set_generate_alone_makes_a_base62_token() {
   assert_eq!(saved["version"], 1);
   let value = current_value(&fixture, &id).await;
   let value = value.as_str().unwrap();
-  assert_eq!(value.len(), 43);
-  assert!(
-    value.bytes().all(|byte| byte.is_ascii_alphanumeric()),
-    "{value}"
-  );
+  assert!(!saved.to_string().contains(value), "{saved}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -951,6 +947,8 @@ async fn secret_set_generate_is_refused_by_a_server_without_generate() {
     !String::from_utf8_lossy(&result.stdout).contains("Saved"),
     "{result:?}"
   );
+  let stderr = String::from_utf8_lossy(&result.stderr);
+  assert!(stderr.contains("The server refused --generate"), "{stderr}");
 }
 
 /// The rows `secret history` prints for canned versions, newest first.

@@ -1,12 +1,15 @@
 import { createApp, h, nextTick, reactive } from "vue";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "~/services/http.client";
-import type { SecretFileInput, SecretMetadata } from "~/services";
+import type { GenerateSpec, SecretFileInput, SecretMetadata } from "~/services";
 import SecretFormDialog from "./SecretFormDialog.vue";
 
 const save = vi.fn<
   (key: string, value: string, file?: SecretFileInput) => Promise<void>
 >(async () => undefined);
+const generate = vi.fn<(key: string, spec: GenerateSpec) => Promise<void>>(
+  async () => undefined,
+);
 const closed = vi.fn();
 const historyOpened = vi.fn<(key: string) => void>();
 
@@ -34,6 +37,7 @@ function mount(): void {
         referenceKeys: state.referenceKeys,
         environmentName: "production",
         save,
+        generate,
         // The panel closes the dialog on each of these.
         onClose: () => {
           closed();
@@ -135,6 +139,8 @@ afterEach(() => {
   state.referenceKeys = null;
   save.mockReset();
   save.mockResolvedValue(undefined);
+  generate.mockReset();
+  generate.mockResolvedValue(undefined);
   closed.mockClear();
   historyOpened.mockClear();
 });
@@ -722,5 +728,141 @@ describe("SecretFormDialog save errors", () => {
     await nextTick();
 
     expect(errors).not.toHaveBeenCalled();
+  });
+});
+
+describe("SecretFormDialog generate", () => {
+  /** Picks Generate under Text, and a kind when one is given. */
+  async function chooseGenerate(kind?: string): Promise<void> {
+    document
+      .querySelector<HTMLButtonElement>('button[data-value="generate"]')!
+      .click();
+    await nextTick();
+    if (!kind) return;
+    const select = document.querySelector("select")!;
+    select.value = kind;
+    select.dispatchEvent(new Event("change"));
+    await nextTick();
+  }
+
+  function typeKey(key: string): void {
+    inputValue(
+      document.querySelector<HTMLInputElement>('input[name="key"]')!,
+      key,
+    );
+  }
+
+  function submit(): void {
+    document.querySelector<HTMLFormElement>("form")?.requestSubmit();
+  }
+
+  it("generates a Token by default and sends no value", async () => {
+    await openCreate();
+    typeKey("SESSION_SECRET");
+    await chooseGenerate();
+
+    submit();
+
+    await vi.waitFor(() =>
+      expect(generate).toHaveBeenCalledWith("SESSION_SECRET", {
+        format: "base62",
+        bytes: 32,
+      }),
+    );
+    expect(save).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(state.target).toBeNull());
+  });
+
+  it("generates the kind picked", async () => {
+    await openCreate();
+    typeKey("PAYLOAD_KEY");
+    await chooseGenerate("aes-128");
+
+    submit();
+
+    await vi.waitFor(() =>
+      expect(generate).toHaveBeenCalledWith("PAYLOAD_KEY", {
+        format: "base64",
+        bytes: 16,
+      }),
+    );
+  });
+
+  it("still refuses a key the server wouldn't take", async () => {
+    await openCreate();
+    typeKey("1_BAD");
+    await chooseGenerate();
+
+    submit();
+    await nextTick();
+
+    expect(generate).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain("Use 1 to 128 characters.");
+  });
+
+  it("names the button after what saving does", async () => {
+    await openCreate();
+    await chooseGenerate();
+    expect(button("Generate and save")).toBeDefined();
+    app?.unmount();
+    app = null;
+
+    await openEdit(API_KEY);
+    await chooseGenerate();
+    expect(button("Generate new value")).toBeDefined();
+  });
+
+  it("warns when rotating that running apps keep the old value", async () => {
+    const warning = () =>
+      document.querySelector('[data-testid="secret-rotate-warning"]');
+    await openEdit(API_KEY);
+    expect(warning()).toBeNull();
+
+    await chooseGenerate();
+
+    expect(warning()).not.toBeNull();
+  });
+
+  it("rotates a secret to a new value of the kind picked", async () => {
+    await openEdit(API_KEY);
+    await chooseGenerate("hex");
+
+    submit();
+
+    await vi.waitFor(() =>
+      expect(generate).toHaveBeenCalledWith("API_KEY", {
+        format: "hex",
+        bytes: 32,
+      }),
+    );
+  });
+
+  it("warns that a generated value removes the file tag", async () => {
+    await openEdit(TLS_CERT);
+    await chooseKind("text");
+    expect(
+      document.querySelector('[data-testid="secret-file-tag-warning"]'),
+    ).toBeNull();
+
+    await chooseGenerate();
+
+    expect(
+      document.querySelector('[data-testid="secret-file-tag-warning"]'),
+    ).not.toBeNull();
+  });
+
+  it("keeps the form open and says so when generating fails", async () => {
+    await openEdit(API_KEY);
+    await chooseGenerate();
+    generate.mockRejectedValueOnce(new Error("offline"));
+
+    submit();
+
+    await vi.waitFor(() =>
+      expect(document.body.textContent).toContain(
+        "The secret could not be saved.",
+      ),
+    );
+    expect(state.target).not.toBeNull();
   });
 });

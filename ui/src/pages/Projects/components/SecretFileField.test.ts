@@ -5,6 +5,8 @@ import SecretFileField from "./SecretFileField.vue";
 
 let app: ReturnType<typeof createApp> | null = null;
 const kind = ref<SecretValueKind>("text");
+const textSource = ref<"type" | "generate">("type");
+const generateKind = ref("token");
 const onUpdateFile = vi.fn();
 const onUpdateValue = vi.fn();
 
@@ -14,10 +16,15 @@ function mountField(hint: string | null = null): void {
   app = createApp(() =>
     h(SecretFileField, {
       kind: kind.value,
+      textSource: textSource.value,
+      generateKind: generateKind.value,
       modelValue: "",
       file: null as SecretFileDraft | null,
       hint,
       "onUpdate:kind": (next: SecretValueKind) => (kind.value = next),
+      "onUpdate:textSource": (next: "type" | "generate") =>
+        (textSource.value = next),
+      "onUpdate:generateKind": (next: string) => (generateKind.value = next),
       "onUpdate:modelValue": onUpdateValue,
       "onUpdate:file": onUpdateFile,
     }),
@@ -35,6 +42,8 @@ afterEach(() => {
   app?.unmount();
   app = null;
   kind.value = "text";
+  textSource.value = "type";
+  generateKind.value = "token";
   document.body.innerHTML = "";
   vi.clearAllMocks();
 });
@@ -95,5 +104,36 @@ describe("SecretFileField", () => {
       .querySelector<HTMLInputElement>('input[value="text"]')!
       .dispatchEvent(new Event("change"));
     expect(kind.value).toBe("text");
+  });
+
+  it("swaps the value box for the Kind select under Generate", async () => {
+    mountField();
+    const generate = () =>
+      document.querySelector('[data-testid="secret-generate"]');
+    expect(generate()).toBeNull();
+
+    document
+      .querySelector<HTMLButtonElement>('button[data-value="generate"]')!
+      .click();
+    await nextTick();
+
+    expect(textSource.value).toBe("generate");
+    expect(generate()).not.toBeNull();
+    expect(document.querySelector("textarea")).toBeNull();
+  });
+
+  it("reports the kind picked and shows its hint", async () => {
+    textSource.value = "generate";
+    mountField();
+    const select = document.querySelector("select")!;
+
+    select.value = "hex";
+    select.dispatchEvent(new Event("change"));
+    await nextTick();
+
+    expect(generateKind.value).toBe("hex");
+    expect(
+      document.querySelector('[data-testid="secret-generate"]')?.textContent,
+    ).toContain("For signing secrets that expect hex.");
   });
 });

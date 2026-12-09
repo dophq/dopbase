@@ -4,6 +4,7 @@ import { useQuery } from "@pinia/colada";
 import * as secretsApi from "~/services/secrets.api";
 import type {
   ExportSecretsResponse,
+  GenerateSpec,
   ImportSecretsResponse,
   SecretFile,
   SecretFileInput,
@@ -373,6 +374,22 @@ export function useSecretsPanelController(environmentId: Ref<string>) {
     }
   }
 
+  /** Has the server make the next version's value. */
+  async function generateSecret(
+    key: string,
+    generate: GenerateSpec,
+  ): Promise<void> {
+    const target = environmentId.value;
+    actionError.value = null;
+    try {
+      await secretsApi.generateSecret(target, key, generate);
+      await reload(target);
+    } catch (cause) {
+      reportActionError(cause, "Could not save the secret.");
+      throw cause;
+    }
+  }
+
   async function deleteSecret(key: string): Promise<void> {
     const target = environmentId.value;
     actionError.value = null;
@@ -671,6 +688,7 @@ export function useSecretsPanelController(environmentId: Ref<string>) {
     downloadFile,
     downloadRevealed,
     setSecret,
+    generateSecret,
     deleteSecret,
     exportSecretsFile,
     editorOpen,

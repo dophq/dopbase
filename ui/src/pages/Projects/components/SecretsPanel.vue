@@ -633,6 +633,7 @@ async function confirmDelete(): Promise<void> {
       :reference-keys="referenceKeys"
       :environment-name="environmentName"
       :save="controller.setSecret"
+      :generate="controller.generateSecret"
       @close="formTarget = null"
       @saved="formTarget = null"
       @history="openHistory" />

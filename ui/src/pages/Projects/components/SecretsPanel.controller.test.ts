@@ -22,6 +22,7 @@ beforeEach(() => {
   useReauthentication().dismiss();
   vi.mocked(secretsApi.listSecrets).mockReset();
   vi.mocked(secretsApi.setSecret).mockReset();
+  vi.mocked(secretsApi.generateSecret).mockReset();
   vi.mocked(secretsApi.deleteSecret).mockReset();
   vi.mocked(secretsApi.revealSecret).mockReset();
   vi.mocked(secretsApi.getEnvLayout).mockReset();
@@ -471,6 +472,25 @@ describe("useSecretsPanelController", () => {
       "env_1",
       "DATABASE_URL",
       "new-value",
+    );
+    await vi.waitFor(() => expect(c.secrets.value).toEqual([saved]));
+  });
+
+  it("generateSecret asks for the kind and reloads", async () => {
+    const saved = { ...metadata, version: 3 };
+    vi.mocked(secretsApi.listSecrets)
+      .mockResolvedValueOnce([metadata])
+      .mockResolvedValue([saved]);
+    vi.mocked(secretsApi.generateSecret).mockResolvedValueOnce(saved);
+    const c = makeController();
+    await vi.waitFor(() => expect(c.secrets.value).toEqual([metadata]));
+
+    await c.generateSecret("DATABASE_URL", { format: "hex", bytes: 32 });
+
+    expect(secretsApi.generateSecret).toHaveBeenCalledWith(
+      "env_1",
+      "DATABASE_URL",
+      { format: "hex", bytes: 32 },
     );
     await vi.waitFor(() => expect(c.secrets.value).toEqual([saved]));
   });

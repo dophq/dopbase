@@ -49,6 +49,9 @@ filename in `file`, next to the key and the new version. A plain value has no
 `file`. Downloading a file is a reveal, so it records `secret.revealed`. No
 event holds file content.
 
+A value the server generated adds `generated` with its `format` and `bytes` to
+`secret.created` or `secret.updated`. The value itself is never recorded.
+
 Copying a value from another environment records `secret.copied` on the
 target environment, with the key, the new `version`, `fromEnvironmentId` and
 `fromVersion`. It stores no value. Comparing environments is not audited, the

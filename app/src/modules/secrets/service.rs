@@ -158,7 +158,8 @@ pub async fn set(
   Ok(metadata)
 }
 /// The sent value, or a new random one when the request asks for
-/// `generate`. A generated value is plain text, so it can't be a file.
+/// `generate`. A generated value is always stored as a plain value, so
+/// `generate` with `file` is refused.
 fn value_to_store(
   value: Option<String>,
   generate: Option<&GenerateSpec>,

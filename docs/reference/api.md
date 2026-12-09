@@ -189,10 +189,11 @@ The response is the secret's metadata, as for any `PUT`, and never holds the
 value: reveal the secret to read it. The audit event records
 `"generated": { "format", "bytes" }`. `createOnly` works the same way.
 
-The server answers `422` `SECRET_GENERATE_INVALID` when `bytes` is out of
-range, when the request sends both `value` and `generate` or neither, or when
-it sends `generate` with `file`. An unknown `format` is refused as a malformed
-body.
+The server answers `422` `SECRET_GENERATE_INVALID` when `bytes` is a whole
+number outside 16 to 1024, when the request sends both `value` and `generate`
+or neither, or when it sends `generate` with `file`. An unknown `format`, an
+unknown field inside `generate`, or a `bytes` that isn't a whole number is
+refused as a malformed body.
 
 ## File secrets
 

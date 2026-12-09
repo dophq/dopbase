@@ -84,7 +84,7 @@ pub async fn get(
     (status = 403, description = "Administrator with a valid CSRF token is required", body = crate::http::ErrorBody),
     (status = 404, description = "The environment was not found", body = crate::http::ErrorBody),
     (status = 409, description = "createOnly was set and the key already exists", body = crate::http::ErrorBody),
-    (status = 422, description = "The secret key or value is invalid, or the generate request is (SECRET_GENERATE_INVALID)", body = crate::http::ErrorBody),
+    (status = 422, description = "The secret key or value is invalid, or the generate request is invalid (SECRET_GENERATE_INVALID)", body = crate::http::ErrorBody),
   ),
 )]
 pub async fn set(

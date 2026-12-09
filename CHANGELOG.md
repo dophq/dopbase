@@ -19,6 +19,9 @@ All notable changes to Dopbase are documented in this file.
   are Base62, hex, Base64 and Base64URL, with 16 to 1024 bytes of entropy.
   The response never holds the value; reveal the secret to read it. See
   [generating a value](docs/reference/api.md#generating-a-value).
+- `dopbase secret set ENV KEY --generate[=FORMAT[:BYTES]]` stores a random
+  value the server makes, `base62:32` by default, and never prints it. Run it
+  again to rotate the value.
 - Release binaries and Docker images send server and web UI errors, traces and
   logs to Dopbase's Sentry projects. `DOPBASE_ERROR_REPORTING=false` turns it off;
   builds from source never report. The web UI downloads the reporting code only

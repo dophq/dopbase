@@ -499,6 +499,23 @@ fn secret_commands_parse_format_options() {
     })
   ));
 
+  let shell_export = Cli::try_parse_from([
+    "dopbase",
+    "export",
+    "storefront/development",
+    "--stdout",
+    "--format",
+    "shell",
+  ])
+  .unwrap();
+  assert!(matches!(
+    shell_export.command,
+    Command::Export(ExportArgs {
+      format: Some(ExportFormat::Shell),
+      ..
+    })
+  ));
+
   for command in ["init", "import"] {
     let mut args = vec!["dopbase", command, "storefront/development"];
     if command == "init" {

@@ -59,7 +59,7 @@ reaches only the secrets you grant it.
 ## Quick start
 
 1. Install the CLI on macOS or Linux. On Windows, follow the
-   [Windows steps](./docs/guide/quick-start.md).
+   [Windows steps](https://docs.dopbase.com/guide/quick-start).
 
    ```bash
    curl -fsSL https://dopbase.com/install.sh | sh
@@ -88,11 +88,9 @@ reaches only the secrets you grant it.
    `.env` as an encrypted secret. `run` hands them to your app as environment
    variables and writes no `.env` file.
 
-The [quick-start guide](./docs/guide/quick-start.md) covers each step in
-detail, and [server setup](./docs/cli/setup.md) covers setup without a
-browser.
-
-To learn more, read [how Dopbase works](https://dopbase.com/how-it-works),
+The [quick-start guide](https://docs.dopbase.com/guide/quick-start) covers each step in
+detail, and [server setup](https://docs.dopbase.com/cli/setup) covers setup without a
+browser. To learn more, read [how Dopbase works](https://dopbase.com/how-it-works),
 see how it [gives AI agents only the secrets they need](https://dopbase.com/ai-agents),
 and check [what works today](https://docs.dopbase.com/guide/product-status)
 before you rely on it.
@@ -134,7 +132,7 @@ Every release ships a native build for each of these:
 | Windows  | AMD64         | `dopbase_<version>_windows_amd64.zip`    |
 
 The install script covers macOS and Linux. On Windows, download the zip and
-follow the [Windows steps](./docs/guide/quick-start.md) in the quick-start
+follow the [Windows steps](https://docs.dopbase.com/guide/quick-start) in the quick-start
 guide. There, `dopbase run --command` runs its string with `cmd /C`, so
 variables are written `%NAME%`, and `dopbase env edit` isn't available yet.
 Anything else can run the Docker image.
@@ -164,9 +162,9 @@ A production build embeds the Vue Admin UI in that executable. By default, its
 SQLite database, lock files, configuration, and local master key live under
 `~/.dopbase`. Use `--data-dir` or `DOPBASE_DATA_DIR` to relocate them.
 
-Read the [public documentation](./docs/) for the product model, CLI, self-hosting guidance, security design, and roadmap.
+Read the [public documentation](https://docs.dopbase.com) for the product model, CLI, self-hosting guidance, security design, and roadmap.
 
-See [users and AI agents](./docs/ui/users.md) and [role permissions](./docs/reference/identity.md) for how access works.
+See [users and AI agents](https://docs.dopbase.com/ui/users) and [role permissions](https://docs.dopbase.com/reference/identity) for how access works.
 
 ## How it works
 
@@ -178,7 +176,7 @@ process without writing a shared `.env` file to the runtime.
   <img src="./assets/how-it-works.svg" alt="How Dopbase works: the client authenticates with the server, fetches one environment, and injects its secrets into an isolated application process, while the server keeps encrypted secrets and an audit history" width="100%" />
 </p>
 
-See [server and client](./docs/guide/server-client.md) for the full walkthrough.
+See [server and client](https://docs.dopbase.com/guide/server-client) for the full walkthrough.
 
 ## How secrets are protected
 
@@ -225,8 +223,8 @@ Some things are outside what Dopbase can protect:
   values that were revoked in the meantime.
 - You run TLS, network access, backups, and master-key storage yourself.
 
-Read the [security model](./docs/reference/security.md) for the full design.
-The [September 2026 review](./docs/security/audits/2026-09.md) was done
+Read the [security model](https://docs.dopbase.com/reference/security) for the full design.
+The [September 2026 review](https://docs.dopbase.com/security/audits/2026-09) was done
 internally; Dopbase has not had an independent security audit yet.
 
 ## Demo
@@ -310,7 +308,7 @@ Run 'dopbase help <command>' for details on any command.
 
 `server start` runs in the terminal until you press Ctrl+C. To keep the server
 running, use the Docker image or a service manager such as systemd. See
-[server lifecycle](./docs/cli/serve.md) for a systemd unit and the commands
+[server lifecycle](https://docs.dopbase.com/cli/serve) for a systemd unit and the commands
 that were removed with the background server.
 
 ## Upgrading
@@ -320,7 +318,7 @@ that were removed with the background server.
 > Reinstalling or replacing the binary isn't enough: 0.2.0 won't start on a
 > 0.1.x data directory. Back up on 0.1.x, install 0.2.0 on an empty data
 > directory, and restore the backup there. Follow the
-> [upgrade guide](./docs/self-hosting/upgrade-to-0-2.md) step by step.
+> [upgrade guide](https://docs.dopbase.com/self-hosting/upgrade-to-0-2) step by step.
 
 Databases and backups from before 0.1.0 are not supported.
 

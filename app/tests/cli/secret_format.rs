@@ -82,6 +82,14 @@ fn explicit_format_overrides_the_extension() {
 }
 
 #[test]
+fn a_sh_filename_still_exports_dotenv() {
+  assert_eq!(
+    ExportFormat::for_output(Some(Path::new("secrets.sh")), None),
+    ExportFormat::Dotenv
+  );
+}
+
+#[test]
 fn parses_all_supported_formats() {
   for (text, format) in [
     ("A=one\nB=\"two three\"\n", SecretFormat::Dotenv),

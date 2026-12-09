@@ -331,31 +331,42 @@ async fn export_only_stops_on_a_missing_key_and_keeps_the_file() {
   let (fixture, id, token) = only_fixture().await;
   let path = fixture.directory.path().join(".env.ci");
   fs::write(&path, b"existing-file-marker").unwrap();
-  let export = |extra: &'static [&'static str]| {
-    let mut command = fixture.command();
-    command
-      .env("DOPBASE_TOKEN", &token)
-      .args(["export", &id, "--force", "--output"])
-      .arg(&path)
-      .args(["--only", "API_KEY,NOPE"])
-      .args(extra);
-    output(command, None)
-  };
-
-  let refused = export(&[]).await;
+  let mut command = fixture.command();
+  command
+    .env("DOPBASE_TOKEN", &token)
+    .args(["export", &id, "--force", "--output"])
+    .arg(&path)
+    .args(["--only", "API_KEY,NOPE"]);
+  let refused = output(command, None).await;
   failure(
     &refused,
     "--only key(s) not stored in this environment: NOPE",
   );
   assert_eq!(fs::read(&path).unwrap(), b"existing-file-marker");
+}
 
-  let allowed = export(&["--allow-missing"]).await;
+#[tokio::test(flavor = "multi_thread")]
+async fn export_only_allow_missing_keeps_the_warning_off_stdout() {
+  use super::support::output;
+  let (fixture, id, token) = only_fixture().await;
+  let mut command = fixture.command();
+  command.env("DOPBASE_TOKEN", &token).args([
+    "export",
+    &id,
+    "--stdout",
+    "--format",
+    "shell",
+    "--only",
+    "API_KEY,NOPE",
+    "--allow-missing",
+  ]);
+  let allowed = output(command, None).await;
   assert!(allowed.status.success(), "{allowed:?}");
+  assert_eq!(allowed.stdout, b"export API_KEY='only-private-marker'\n");
   assert!(
     String::from_utf8_lossy(&allowed.stderr).contains("not stored, skipped: NOPE"),
     "{allowed:?}"
   );
-  assert_eq!(fs::read(&path).unwrap(), b"API_KEY=only-private-marker\n");
 }
 
 #[tokio::test(flavor = "multi_thread")]

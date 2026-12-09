@@ -17,7 +17,8 @@ import {
 } from "~/utils/file-secret";
 import { ApiError } from "~/services/http.client";
 import { isValidSecretKey } from "~/utils/validation";
-import type { SecretFileInput, SecretMetadata } from "~/services";
+import { DEFAULT_SECRET_KIND, secretKind } from "~/utils/secret-kinds";
+import type { GenerateSpec, SecretFileInput, SecretMetadata } from "~/services";
 
 /** What the dialog opens for: a new secret, or a new version of one. */
 export type SecretFormTarget =
@@ -40,6 +41,8 @@ const props = defineProps<{
   environmentName: string;
   /** Stores the value, or the file when one is given. */
   save: (key: string, value: string, file?: SecretFileInput) => Promise<void>;
+  /** Has the server make the value and store it. */
+  generate: (key: string, spec: GenerateSpec) => Promise<void>;
 }>();
 
 const emit = defineEmits<{
@@ -51,8 +54,12 @@ const emit = defineEmits<{
 interface FormState {
   /** Typed in create mode, fixed in edit mode. */
   key: string;
-  /** Whether the typed value or the file is saved. */
+  /** Whether a text value (typed or generated) or the file is saved. */
   kind: SecretValueKind;
+  /** Under Text: the typed value, or one the server generates. */
+  textSource: "type" | "generate";
+  /** The kind to generate, from SECRET_KINDS. */
+  generateKind: string;
   value: string;
   useEmptyValue: boolean;
   valueDraft: string;
@@ -76,6 +83,8 @@ watch(
       key: target.mode === "edit" ? target.secret.key : "",
       // A file secret most likely gets a new file.
       kind: target.mode === "edit" && target.secret.file ? "file" : "text",
+      textSource: "type",
+      generateKind: DEFAULT_SECRET_KIND,
       value: "",
       useEmptyValue: false,
       valueDraft: "",
@@ -104,16 +113,44 @@ const existingSecret = computed(() => {
   return props.secrets.find((secret) => secret.key === key) ?? null;
 });
 
-/** A typed or empty value over a file secret turns it back into a plain value. */
+/** The form generates its value on the server instead of sending one. */
+const generating = computed(
+  () => form.value?.kind === "text" && form.value.textSource === "generate",
+);
+
+/**
+ * A typed, empty or generated value over a file secret turns it back into a
+ * plain value.
+ */
 const typedOverFile = computed(() => {
   const current = form.value;
   return (
     current !== null &&
     editing.value?.file !== undefined &&
     current.kind === "text" &&
-    (current.value !== "" || current.useEmptyValue)
+    (generating.value || current.value !== "" || current.useEmptyValue)
   );
 });
+
+const submitLabel = computed(() => {
+  if (generating.value)
+    return editing.value ? "Generate new value" : "Generate and save";
+  return editing.value ? "Save new version" : "Save secret";
+});
+
+function onTextSource(source: "type" | "generate"): void {
+  const current = form.value;
+  if (!current) return;
+  current.textSource = source;
+  current.error = null;
+}
+
+function onGenerateKind(id: string): void {
+  const current = form.value;
+  if (!current) return;
+  current.generateKind = id;
+  current.error = null;
+}
 
 function onFormValue(value: string): void {
   if (!form.value) return;
@@ -171,20 +208,36 @@ async function submit(): Promise<void> {
     current.error = "Choose a file to upload.";
     return;
   }
+  if (generating.value) {
+    await send(current, () =>
+      props.generate(key, secretKind(current.generateKind).generate),
+    );
+    return;
+  }
   const value = current.trimSpaces ? current.value.trim() : current.value;
   if (current.kind === "text" && !current.useEmptyValue && value.length === 0) {
     current.error = "Enter a value or select Use empty value.";
     return;
   }
+  const file = current.kind === "file" ? current.file : null;
+  await send(current, () =>
+    file
+      ? props.save(key, file.value, {
+          name: file.name,
+          encoding: file.encoding,
+        })
+      : props.save(key, value),
+  );
+}
+
+/** Runs one save, and says on the form why it failed. */
+async function send(
+  current: FormState,
+  write: () => Promise<void>,
+): Promise<void> {
   saving.value = true;
   try {
-    const file = current.kind === "file" ? current.file : null;
-    if (file)
-      await props.save(key, file.value, {
-        name: file.name,
-        encoding: file.encoding,
-      });
-    else await props.save(key, value);
+    await write();
     emit("saved");
   } catch (cause) {
     current.error =
@@ -264,6 +317,8 @@ async function submit(): Promise<void> {
       </DbExpand>
       <SecretFileField
         :kind="form.kind"
+        :text-source="form.textSource"
+        :generate-kind="form.generateKind"
         :model-value="form.value"
         :file="form.file"
         :disabled="form.useEmptyValue"
@@ -276,8 +331,18 @@ async function submit(): Promise<void> {
         :reference-keys="formReferenceKeys"
         :environment-name="environmentName"
         @update:kind="onFormKind"
+        @update:text-source="onTextSource"
+        @update:generate-kind="onGenerateKind"
         @update:model-value="onFormValue"
         @update:file="onFormFile" />
+      <DbExpand gap="1rem" class="-mt-2">
+        <p
+          v-if="generating && editing"
+          class="text-xs text-warn"
+          data-testid="secret-rotate-warning">
+          Running apps keep the old value until they start again.
+        </p>
+      </DbExpand>
       <DbExpand gap="1rem" class="-mt-2">
         <p
           v-if="typedOverFile && editing"
@@ -289,7 +354,7 @@ async function submit(): Promise<void> {
       </DbExpand>
       <DbExpand gap="1rem">
         <div
-          v-if="form.kind === 'text'"
+          v-if="form.kind === 'text' && !generating"
           class="flex flex-wrap items-center gap-x-6 gap-y-2">
           <DbCheckbox
             v-model="form.trimSpaces"
@@ -313,7 +378,7 @@ async function submit(): Promise<void> {
           Cancel
         </DbButton>
         <DbButton variant="primary" type="submit" :loading="saving">
-          {{ editing ? "Save new version" : "Save secret" }}
+          {{ submitLabel }}
         </DbButton>
       </div>
     </form>

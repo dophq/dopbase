@@ -146,6 +146,12 @@ describe("secrets api", () => {
     expect(sent().body).toEqual({ value: "v", createOnly: true, file });
   });
 
+  it("asks the server to generate a value and sends none", async () => {
+    await secrets.generateSecret("e1", "A", { format: "hex", bytes: 16 });
+    expect(sent()).toMatchObject({ path: `${E}/A`, method: "PUT" });
+    expect(sent().body).toEqual({ generate: { format: "hex", bytes: 16 } });
+  });
+
   // Safari before 17, Chrome before 113 and Firefox before 112 have no
   // URLSearchParams.size.
   describe("on a browser without URLSearchParams.size", () => {

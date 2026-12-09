@@ -22,6 +22,10 @@ All notable changes to Dopbase are documented in this file.
 - `dopbase secret set ENV KEY --generate[=FORMAT[:BYTES]]` stores a random
   value the server makes, `base62:32` by default, and never prints it. Run it
   again to rotate the value.
+- The secret dialog in the Admin UI can generate a value: choose Text, then
+  Generate, and pick a kind such as Token or AES-256 key. Reveal the secret
+  to copy it. See
+  [generated values](docs/guide/projects-environments-secrets.md#generated-values).
 - Release binaries and Docker images send server and web UI errors, traces and
   logs to Dopbase's Sentry projects. `DOPBASE_ERROR_REPORTING=false` turns it off;
   builds from source never report. The web UI downloads the reporting code only
@@ -92,6 +96,8 @@ All notable changes to Dopbase are documented in this file.
 - `dopbase server start` also stops when its database file is replaced while
   no connection is open. Before, the next connection opened the new file and
   the server carried on.
+- In the Admin UI, a revealed value is hidden once you save a new value for
+  that key. Before, the old value stayed on screen next to the new version.
 
 ## 0.2.3 - 2026-12-05
 

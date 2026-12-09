@@ -93,6 +93,36 @@ you to confirm your password every time you use `--reveal`. A
 [personal token](/reference/identity#personal-tokens) with read on the
 environment reveals without a prompt.
 
+### Generated values
+
+Dopbase can make a random value for a secret your app makes up itself: a
+session or JWT secret, an API token, a database password, a webhook signing
+secret or an encryption key. The value is made on the server and never shown
+when you save it. Reveal the secret to copy it.
+
+In the Admin UI, choose **Text**, then **Generate** in **Add secret** or
+**Edit value**, and pick a kind:
+
+| Kind           | Value                              | CLI            |
+| -------------- | ---------------------------------- | -------------- |
+| Token          | 43 letters and digits              | `base62:32`    |
+| URL-safe token | 43 characters, Base64URL           | `base64url:32` |
+| Hex            | 64 characters, `0-9` and `a-f`     | `hex:32`       |
+| AES-256 key    | 44 characters, decodes to 32 bytes | `base64:32`    |
+| AES-128 key    | 24 characters, decodes to 16 bytes | `base64:16`    |
+
+```bash
+dopbase secret set payment-service/production SESSION_SECRET --generate
+dopbase secret set payment-service/production PAYLOAD_KEY --generate=base64:32
+```
+
+To rotate a generated secret, generate it again. The new value is stored as a
+new version. Running apps keep the old value until they start again. Dopbase
+doesn't remember which kind made a value, so pick it again when you rotate.
+
+A key another service gives you, such as a Stripe or AWS key, has to be pasted
+in as text.
+
 ### Files
 
 Some secrets are files: a TLS certificate, an SSH or Apple `.p8` key, an

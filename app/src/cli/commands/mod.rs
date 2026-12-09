@@ -39,6 +39,16 @@ use super::{args::*, local_config, output};
 use anyhow::{Result, bail};
 use serde::Serialize;
 
+/// Clap parser for a secret key named in `--only`, `--preserve-env` or
+/// `--mount`, so every command gives the same message for a bad name.
+pub(crate) fn parse_key(value: &str) -> Result<String, String> {
+  if crate::utils::env_layout::valid_key(value) {
+    Ok(value.to_owned())
+  } else {
+    Err("keys use letters, numbers, and '_', and cannot start with a number".into())
+  }
+}
+
 pub async fn execute(cli: Cli) -> Result<i32> {
   let server_argument = cli.server.clone();
   let data_dir = cli.data_dir.clone();

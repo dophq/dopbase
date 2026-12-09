@@ -2,15 +2,26 @@ name: CI
 
 # Every pull request runs the checks for the areas it changed, whatever its
 # base, so a pull request stacked on a feature branch is checked too. A release
-# pull request into main also runs the e2e suites once those checks pass. A
-# push to main or a release branch runs the Rust jobs only, so new pull
-# requests have a Cargo cache to start from.
+# pull request into main also runs the e2e suites once those checks pass.
+#
+# A push to main or a release branch refills the Cargo and Bun caches pull
+# requests start from. Those caches are keyed on the lockfiles, the Cargo
+# manifest and the toolchain, so the push runs only when one of them or this
+# file changed. Branch rules don't require a pull request to be up to date
+# with its base, so the tip of a release branch is checked by the release
+# pull request into main, which reruns on every merge. If GitHub evicted the
+# caches, run this workflow by hand on the branch.
 on:
   pull_request:
   push:
     branches:
       - main
       - "release/*"
+    paths:
+      - app/Cargo.toml
+      - app/Cargo.lock
+      - bun.lock
+      - .github/workflows/ci.yml
   workflow_dispatch:
 
 permissions:

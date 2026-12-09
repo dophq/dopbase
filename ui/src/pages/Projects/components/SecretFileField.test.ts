@@ -84,6 +84,22 @@ describe("SecretFileField", () => {
     expect(kind.value).toBe("file");
   });
 
+  it("switches to File and takes a file dropped on the Generate panel", async () => {
+    textSource.value = "generate";
+    mountField();
+
+    drop(document.querySelector('[data-testid="secret-generate"]')!, [
+      new File(["pem"], "server.pem"),
+    ]);
+
+    await vi.waitFor(() =>
+      expect(onUpdateFile).toHaveBeenCalledWith(
+        expect.objectContaining({ name: "server.pem" }),
+      ),
+    );
+    expect(kind.value).toBe("file");
+  });
+
   it("shows the hint under the upload box", () => {
     kind.value = "file";
     mountField("Shown under the box.");

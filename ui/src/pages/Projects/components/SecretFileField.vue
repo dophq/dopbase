@@ -25,7 +25,7 @@ const props = defineProps<{
   textSource: "type" | "generate";
   /** The id of the kind to generate, from SECRET_KINDS. */
   generateKind: string;
-  /** The typed value. Kept, but not saved, while File is chosen. */
+  /** The typed value. Kept, but not saved, while File or Generate is chosen. */
   modelValue: string;
   file: SecretFileDraft | null;
   /** Disables typing, for a secret saved with an empty value. */
@@ -87,7 +87,7 @@ async function onTextDrop(event: DragEvent): Promise<void> {
         value="text"
         :checked="kind === 'text'"
         label="Text"
-        description="Type or paste the value."
+        description="Type, paste or generate the value."
         @select="emit('update:kind', 'text')" />
       <DbRadioCard
         name="secret-value-kind"
@@ -105,7 +105,11 @@ async function onTextDrop(event: DragEvent): Promise<void> {
           @update:file="emit('update:file', $event)" />
         <p v-if="hint" class="text-xs text-ink-muted">{{ hint }}</p>
       </div>
-      <div v-else class="flex flex-col gap-3">
+      <div
+        v-else
+        class="flex flex-col gap-3"
+        @dragover.prevent
+        @drop.prevent="onTextDrop">
         <DbSegment
           :model-value="textSource"
           :options="sourceOptions"
@@ -127,7 +131,7 @@ async function onTextDrop(event: DragEvent): Promise<void> {
             </p>
           </div>
         </div>
-        <div v-else @dragover.prevent @drop.prevent="onTextDrop">
+        <div v-else>
           <SecretValueField
             v-if="referenceKeys"
             :model-value="modelValue"

@@ -21,6 +21,8 @@ pub(crate) async fn execute(
     format,
     force,
     raw,
+    only,
+    allow_missing,
   } = args;
   if output.is_none() && !stdout {
     bail!("export requires --output <FILE> or --stdout");
@@ -40,7 +42,7 @@ pub(crate) async fn execute(
     api::secrets::export_resolved(id)
   };
   let data = api.request(Method::POST, &path, None).await?;
-  let entries = parse_entries(&data)?;
+  let entries = pick(parse_entries(&data)?, &only, allow_missing)?;
   let rendered = secret_format::render(&entries, format)?;
   if stdout {
     // A reader such as `head` may close the pipe once it has what it needs.
@@ -62,6 +64,45 @@ pub(crate) async fn execute(
     }
   }
   Ok(0)
+}
+
+/// Keeps the `--only` keys. A named key that isn't stored stops the export
+/// before anything is written, unless `allow_missing`, which warns instead.
+/// References were already filled in on the server from the whole
+/// environment, so a kept key that points at a dropped one is still right.
+pub fn pick(
+  entries: Vec<SecretInput>,
+  only: &[String],
+  allow_missing: bool,
+) -> Result<Vec<SecretInput>> {
+  if only.is_empty() {
+    return Ok(entries);
+  }
+  let mut missing: Vec<&str> = only
+    .iter()
+    .map(String::as_str)
+    .filter(|key| !entries.iter().any(|entry| entry.key == *key))
+    .collect();
+  missing.sort_unstable();
+  missing.dedup();
+  if !missing.is_empty() {
+    if !allow_missing {
+      bail!(
+        "--only key(s) not stored in this environment: {}. Nothing was exported. Pass --allow-missing to export the rest.",
+        missing.join(", ")
+      );
+    }
+    output::print_warning(&format!(
+      "--only key(s) not stored, skipped: {}",
+      missing.join(", ")
+    ));
+  }
+  Ok(
+    entries
+      .into_iter()
+      .filter(|entry| only.contains(&entry.key))
+      .collect(),
+  )
 }
 
 fn parse_entries(value: &Value) -> Result<Vec<SecretInput>> {

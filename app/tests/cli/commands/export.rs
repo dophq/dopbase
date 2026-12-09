@@ -289,6 +289,75 @@ async fn export_writes_final_values_and_raw_keeps_references() {
   );
 }
 
+/// A runner token for an environment holding `DB_USER`, `DB_URL` (which
+/// refers to `DB_USER`) and `API_KEY`.
+async fn only_fixture() -> (super::support::Fixture, String, String) {
+  let fixture = super::support::Fixture::new().await;
+  let id = fixture.environment().await;
+  fixture
+    .request(
+      reqwest::Method::POST,
+      &format!("/api/v1/environments/{id}/secrets/import"),
+      Some(json!({"mode":"merge","entries":[
+        {"key":"DB_USER","value":"app"},
+        {"key":"DB_URL","value":"pgsql://${DB_USER}@db"},
+        {"key":"API_KEY","value":"only-private-marker"}
+      ]})),
+    )
+    .await;
+  let created = fixture
+    .json(&["token", "create", &id, "--name", "pipeline"])
+    .await;
+  let token = created["plaintextToken"].as_str().unwrap().to_owned();
+  (fixture, id, token)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn export_only_writes_the_named_keys_with_references_filled_in() {
+  use super::support::output;
+  let (fixture, id, token) = only_fixture().await;
+  let mut command = fixture.command();
+  command.env("DOPBASE_TOKEN", &token).args([
+    "export", &id, "--stdout", "--format", "shell", "--only", "DB_URL",
+  ]);
+  let exported = output(command, None).await;
+  assert!(exported.status.success(), "{exported:?}");
+  assert_eq!(exported.stdout, b"export DB_URL='pgsql://app@db'\n");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn export_only_stops_on_a_missing_key_and_keeps_the_file() {
+  use super::support::{failure, output};
+  let (fixture, id, token) = only_fixture().await;
+  let path = fixture.directory.path().join(".env.ci");
+  fs::write(&path, b"existing-file-marker").unwrap();
+  let export = |extra: &'static [&'static str]| {
+    let mut command = fixture.command();
+    command
+      .env("DOPBASE_TOKEN", &token)
+      .args(["export", &id, "--force", "--output"])
+      .arg(&path)
+      .args(["--only", "API_KEY,NOPE"])
+      .args(extra);
+    output(command, None)
+  };
+
+  let refused = export(&[]).await;
+  failure(
+    &refused,
+    "--only key(s) not stored in this environment: NOPE",
+  );
+  assert_eq!(fs::read(&path).unwrap(), b"existing-file-marker");
+
+  let allowed = export(&["--allow-missing"]).await;
+  assert!(allowed.status.success(), "{allowed:?}");
+  assert!(
+    String::from_utf8_lossy(&allowed.stderr).contains("not stored, skipped: NOPE"),
+    "{allowed:?}"
+  );
+  assert_eq!(fs::read(&path).unwrap(), b"API_KEY=only-private-marker\n");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn runner_export_uses_injected_and_saved_credentials_and_audits_the_snapshot() {
   use super::support::{failure, output, success};

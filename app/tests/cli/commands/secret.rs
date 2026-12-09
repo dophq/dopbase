@@ -818,6 +818,41 @@ mod canned {
     super::super::support::serve(router).await
   }
 
+  /// A server from before `generate`: a PUT must carry `value`, so axum
+  /// refuses a body without it the way that server did.
+  pub async fn start_without_generate() -> (String, tokio::task::JoinHandle<()>) {
+    #[derive(serde::Deserialize)]
+    struct OldSetSecret {
+      #[expect(dead_code, reason = "only its presence is checked")]
+      value: String,
+    }
+    let router = Router::new()
+      .route(
+        "/api/v1/auth/session",
+        get(|| async { data(json!({"email":"admin@dopbase.com"})) }),
+      )
+      .route(
+        "/api/v1/environments/resolve",
+        get(|| async {
+          data(json!({
+            "id": "env_canned",
+            "projectId": "prj_canned",
+            "projectName": "canned",
+            "name": "local"
+          }))
+        }),
+      )
+      .route(
+        "/api/v1/environments/{id}/secrets/{key}",
+        put(
+          |Path((_, key)): Path<(String, String)>, Json(_): Json<OldSetSecret>| async move {
+            data(json!({"key": key, "version": 1}))
+          },
+        ),
+      );
+    super::super::support::serve(router).await
+  }
+
   /// A client directory signed in to `url`.
   pub fn signed_in(url: &str) -> tempfile::TempDir {
     use app::cli::{
@@ -865,6 +900,55 @@ async fn secret_set_warns_when_the_server_stored_a_file_as_a_plain_secret() {
   assert!(result.status.success(), "{result:?}");
   let stderr = String::from_utf8_lossy(&result.stderr);
   assert!(stderr.contains("too old to remember files"), "{stderr}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn secret_set_generate_saves_a_value_it_never_prints() {
+  let fixture = Fixture::new().await;
+  let id = fixture.environment().await;
+  let mut command = fixture.command();
+  command.args(["secret", "set", &id, "API_KEY", "--generate=hex:16"]);
+  let result = output(command, None).await;
+  assert!(result.status.success(), "{result:?}");
+  let value = current_value(&fixture, &id).await;
+  let value = value.as_str().unwrap();
+  assert_eq!(hex::decode(value).unwrap().len(), 16);
+  let printed = format!(
+    "{}{}",
+    String::from_utf8_lossy(&result.stdout),
+    String::from_utf8_lossy(&result.stderr)
+  );
+  assert!(printed.contains("hex, 16 bytes"), "{printed}");
+  assert!(!printed.contains(value), "{printed}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn secret_set_generate_json_output_never_holds_the_value() {
+  let fixture = Fixture::new().await;
+  let id = fixture.environment().await;
+  let saved = fixture
+    .json(&["secret", "set", &id, "API_KEY", "--generate"])
+    .await;
+  assert_eq!(saved["version"], 1);
+  let value = current_value(&fixture, &id).await;
+  let value = value.as_str().unwrap();
+  assert!(!saved.to_string().contains(value), "{saved}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn secret_set_generate_is_refused_by_a_server_without_generate() {
+  let (url, _server) = canned::start_without_generate().await;
+  let directory = canned::signed_in(&url);
+  let mut command = canned::command(&url, &directory);
+  command.args(["secret", "set", "canned/local", "API_KEY", "--generate"]);
+  let result = output(command, None).await;
+  assert!(!result.status.success(), "{result:?}");
+  assert!(
+    !String::from_utf8_lossy(&result.stdout).contains("Saved"),
+    "{result:?}"
+  );
+  let stderr = String::from_utf8_lossy(&result.stderr);
+  assert!(stderr.contains("The server refused --generate"), "{stderr}");
 }
 
 /// The rows `secret history` prints for canned versions, newest first.

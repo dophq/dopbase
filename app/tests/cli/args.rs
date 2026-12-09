@@ -1507,6 +1507,16 @@ fn file_flags_parse_and_refuse_combinations_that_make_no_sense() {
   for arguments in [
     // A value comes from one place.
     vec!["secret", "set", "a/b", "KEY", "--file", "f", "--stdin"],
+    vec!["secret", "set", "a/b", "KEY", "--generate", "--stdin"],
+    vec![
+      "secret",
+      "set",
+      "a/b",
+      "KEY",
+      "--generate=hex",
+      "--file",
+      "f",
+    ],
     // Writing a file means revealing the value.
     vec!["secret", "get", "a/b", "KEY", "--output", "f"],
     // --force only means something with a file to overwrite.
@@ -1563,4 +1573,77 @@ fn rollback_reads_two_values_by_whether_the_second_is_a_version() {
     target(&["app/prod", "API_KEY", "3"]),
     (Some("app/prod".into()), "API_KEY".into(), Some(3))
   );
+}
+
+#[test]
+fn secret_set_generate_reads_a_format_and_an_optional_size() {
+  use app::{modules::secrets::model::GenerateSpec, utils::generator::GenerateFormat};
+  let parsed = |extra: &[&str]| -> GenerateSpec {
+    let mut argv = vec!["dopbase", "secret", "set", "a/b", "KEY"];
+    argv.extend_from_slice(extra);
+    let Command::Secret {
+      command: SecretCommand::Set {
+        generate: Some(spec),
+        ..
+      },
+    } = Cli::try_parse_from(argv).unwrap().command
+    else {
+      panic!("expected secret set with --generate");
+    };
+    spec
+  };
+  let spec = parsed(&["--generate"]);
+  assert_eq!((spec.format, spec.bytes), (GenerateFormat::Base62, 32));
+  let spec = parsed(&["--generate=hex"]);
+  assert_eq!((spec.format, spec.bytes), (GenerateFormat::Hex, 32));
+  let spec = parsed(&["--generate=base64:16"]);
+  assert_eq!((spec.format, spec.bytes), (GenerateFormat::Base64, 16));
+  let spec = parsed(&["--generate=BASE64URL:1024"]);
+  assert_eq!((spec.format, spec.bytes), (GenerateFormat::Base64url, 1024));
+}
+
+#[test]
+fn secret_set_generate_refuses_unknown_formats_and_sizes() {
+  for (value, reason) in [
+    ("base32", "is not a format"),
+    ("hex:15", "from 16 to 1024"),
+    ("hex:1025", "from 16 to 1024"),
+    ("hex:abc", "is not a number of bytes"),
+    ("hex:", "is not a number of bytes"),
+  ] {
+    let error = Cli::try_parse_from([
+      "dopbase",
+      "secret",
+      "set",
+      "a/b",
+      "KEY",
+      &format!("--generate={value}"),
+    ])
+    .err()
+    .unwrap_or_else(|| panic!("{value} should be refused"));
+    assert_eq!(error.kind(), ErrorKind::ValueValidation, "{value}: {error}");
+    assert!(error.to_string().contains(reason), "{value}: {error}");
+  }
+}
+
+#[test]
+fn secret_set_generate_before_the_environment_leaves_it_alone() {
+  use app::utils::generator::GenerateFormat;
+  let Command::Secret {
+    command:
+      SecretCommand::Set {
+        environment,
+        key,
+        generate: Some(spec),
+        ..
+      },
+  } = Cli::try_parse_from(["dopbase", "secret", "set", "--generate", "a/b", "KEY"])
+    .unwrap()
+    .command
+  else {
+    panic!("expected secret set with --generate");
+  };
+  assert_eq!(environment.as_deref(), Some("a/b"));
+  assert_eq!(key, "KEY");
+  assert_eq!((spec.format, spec.bytes), (GenerateFormat::Base62, 32));
 }

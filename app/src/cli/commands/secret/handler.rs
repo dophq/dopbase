@@ -4,7 +4,7 @@ use crate::utils::env_layout::valid_key;
 use crate::{
   cli::{client, local_config},
   constants::api as api_paths,
-  modules::secrets::model::{SecretFile, SecretFileInput},
+  modules::secrets::model::{GenerateSpec, SecretFile, SecretFileInput},
 };
 use anyhow::{Context, Result, bail};
 use reqwest::Method;
@@ -16,10 +16,16 @@ use std::{
 };
 use zeroize::Zeroizing;
 
-/// The body of a secret write. `file` marks the value as a file.
+/// The body of a secret write: a value, or `generate` for the server to
+/// make one. `file` marks the value as a file. Leaving `value` out when
+/// generating means a server too old for `generate` refuses the request
+/// instead of storing an empty secret.
 #[derive(Serialize)]
 struct SetSecret<'a> {
-  value: &'a str,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  value: Option<&'a str>,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  generate: Option<GenerateSpec>,
   #[serde(skip_serializing_if = "Option::is_none")]
   file: Option<&'a SecretFileInput>,
 }
@@ -183,16 +189,17 @@ pub(crate) async fn execute(
       key,
       stdin,
       file,
+      generate,
     } => {
       // A file is read before anything else, so a file that can't be
       // stored stops the command without touching the server.
       let local = file.as_deref().map(secret_file::read).transpose()?;
-      let typed = match &local {
-        Some(_) => None,
-        None if stdin => Some(Zeroizing::new(prompt::read_secret_stdin(&key)?)),
-        None => {
+      let typed = match (&local, generate) {
+        (Some(_), _) | (None, Some(_)) => None,
+        (None, None) if stdin => Some(Zeroizing::new(prompt::read_secret_stdin(&key)?)),
+        (None, None) => {
           if !io::stdin().is_terminal() {
-            bail!("use --stdin or --file when setting a secret non-interactively");
+            bail!("use --stdin, --file or --generate when setting a secret non-interactively");
           }
           Some(prompt::password(
             "Secret value:",
@@ -201,10 +208,10 @@ pub(crate) async fn execute(
           )?)
         }
       };
-      let value: &str = match (&local, &typed) {
-        (Some(local), _) => &local.value,
-        (None, Some(typed)) => typed,
-        (None, None) => "",
+      let value: Option<&str> = match (&local, &typed) {
+        (Some(local), _) => Some(&local.value),
+        (None, Some(typed)) => Some(typed),
+        (None, None) => None,
       };
       let env = environment::resolve_environment(&api, &environment).await?;
       let data = api
@@ -213,16 +220,24 @@ pub(crate) async fn execute(
           &api_paths::secrets::item(environment::env_id(&env)?, &key),
           &SetSecret {
             value,
+            generate,
             file: local.as_ref().map(|local| &local.tag),
           },
         )
-        .await?;
+        .await
+        .map_err(|error| refused_generate(error, generate.is_some()))?;
       if json_output {
         output::print_json(&data)?;
       } else {
         let saved: Saved = serde_json::from_value(data).context("unexpected secret response")?;
         output::print_success(&format!("Saved {key} in {environment}."));
         let mut fields = vec![("Version:", saved.version.to_string())];
+        if let Some(spec) = generate {
+          fields.push((
+            "Generated:",
+            format!("{}, {} bytes", spec.format.as_str(), spec.bytes),
+          ));
+        }
         if let Some(file) = &saved.file {
           fields.push((
             "File:",
@@ -612,6 +627,25 @@ fn status_label(item: &Value) -> &'static str {
     "available"
   } else {
     "expired"
+  }
+}
+
+/// A server older than --generate parses the body as `{ value }` and answers
+/// 422 without a JSON body, which alone doesn't say what went wrong. A
+/// current server can't give --generate a 422: the CLI checks the key, the
+/// format and the size first.
+fn refused_generate(
+  error: anyhow::Error,
+  generating: bool,
+) -> anyhow::Error {
+  if generating
+    && client::response_status(&error) == Some(reqwest::StatusCode::UNPROCESSABLE_ENTITY)
+  {
+    error.context(
+      "The server refused --generate. It may be older than this CLI: upgrade it, or set the value with --stdin or --file",
+    )
+  } else {
+    error
   }
 }
 

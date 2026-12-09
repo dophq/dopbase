@@ -403,18 +403,19 @@ that isn't a valid secret key name stops the command before it contacts the
 server, so `dopbase secret get payment-service/staging` says that KEY is
 missing instead of looking for a secret with that name.
 
-| Command                                                               | Purpose                                                   |
-| --------------------------------------------------------------------- | --------------------------------------------------------- |
-| `dopbase secret list <ENVIRONMENT_REF>`                               | List keys and safe metadata                               |
-| `dopbase secret set <ENVIRONMENT_REF> <KEY>`                          | Create or update a value                                  |
-| `dopbase secret set <ENVIRONMENT_REF> <KEY> --file <PATH>`            | Store a file as the value                                 |
-| `dopbase secret get <ENVIRONMENT_REF> <KEY>`                          | Read safe metadata                                        |
-| `dopbase secret get <ENVIRONMENT_REF> <KEY> --reveal`                 | Explicitly reveal a value                                 |
-| `dopbase secret get <ENVIRONMENT_REF> <KEY> --reveal --output <PATH>` | Write the value, or the original file, to a file          |
-| `dopbase secret delete <ENVIRONMENT_REF> <KEY>`                       | Delete one secret                                         |
-| `dopbase secret history <ENVIRONMENT_REF> <KEY>`                      | List the stored versions of a secret                      |
-| `dopbase secret get <ENVIRONMENT_REF> <KEY> --version <N>`            | Read one version's metadata, or its value with `--reveal` |
-| `dopbase secret rollback <ENVIRONMENT_REF> <KEY> [VERSION]`           | Restore an earlier value as a new version                 |
+| Command                                                                  | Purpose                                                   |
+| ------------------------------------------------------------------------ | --------------------------------------------------------- |
+| `dopbase secret list <ENVIRONMENT_REF>`                                  | List keys and safe metadata                               |
+| `dopbase secret set <ENVIRONMENT_REF> <KEY>`                             | Create or update a value                                  |
+| `dopbase secret set <ENVIRONMENT_REF> <KEY> --file <PATH>`               | Store a file as the value                                 |
+| `dopbase secret set <ENVIRONMENT_REF> <KEY> --generate[=FORMAT[:BYTES]]` | Have the server make a random value                       |
+| `dopbase secret get <ENVIRONMENT_REF> <KEY>`                             | Read safe metadata                                        |
+| `dopbase secret get <ENVIRONMENT_REF> <KEY> --reveal`                    | Explicitly reveal a value                                 |
+| `dopbase secret get <ENVIRONMENT_REF> <KEY> --reveal --output <PATH>`    | Write the value, or the original file, to a file          |
+| `dopbase secret delete <ENVIRONMENT_REF> <KEY>`                          | Delete one secret                                         |
+| `dopbase secret history <ENVIRONMENT_REF> <KEY>`                         | List the stored versions of a secret                      |
+| `dopbase secret get <ENVIRONMENT_REF> <KEY> --version <N>`               | Read one version's metadata, or its value with `--reveal` |
+| `dopbase secret rollback <ENVIRONMENT_REF> <KEY> [VERSION]`              | Restore an earlier value as a new version                 |
 
 `secret set` securely prompts for a value when attached to a terminal. Use
 `--stdin` for automation:
@@ -441,6 +442,31 @@ dopbase secret set mobile/production ANDROID_KEYSTORE --file ./release.jks
 file secret comes back as the original file, decoded if it was binary, and any
 other secret is written as its value. An existing file is kept unless you
 pass `--force`. See [Files](/guide/projects-environments-secrets#files).
+
+`--generate` has the server make a random value and store it. After `=` it
+takes a format (`base62`, `hex`, `base64` or `base64url`) and, after a colon,
+the bytes of entropy from 16 to 1024. On its own it means `base62:32`. The value
+is never printed: the command shows the version and how the value was made,
+and `secret get --reveal` reads it. Running it again on the same key stores a
+new version, which is how you rotate a value. `--generate` cannot be combined
+with `--stdin` or `--file`.
+
+```bash
+dopbase secret set payment-service/production SESSION_SECRET --generate
+dopbase secret set payment-service/production WEBHOOK_SECRET --generate=hex
+dopbase secret set payment-service/production PAYLOAD_KEY --generate=base64:32
+```
+
+| Kind           | `--generate`   | Value                              |
+| -------------- | -------------- | ---------------------------------- |
+| Token          | `base62:32`    | 43 letters and digits              |
+| URL-safe token | `base64url:32` | 43 characters                      |
+| Hex            | `hex:32`       | 64 characters                      |
+| AES-256 key    | `base64:32`    | 44 characters, decodes to 32 bytes |
+| AES-128 key    | `base64:16`    | 24 characters, decodes to 16 bytes |
+
+A server too old to generate values refuses the request, and nothing is
+stored.
 
 Dopbase does not provide a plaintext `--value` argument. With a saved login,
 `--reveal` requires interactive password confirmation on every invocation and

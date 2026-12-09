@@ -3,6 +3,8 @@ use std::path::PathBuf;
 use clap::{ArgMatches, Args, Command, FromArgMatches, Subcommand, error::ErrorKind};
 
 use crate::constants::help::ENVIRONMENT_ARG_HELP;
+use crate::modules::secrets::model::GenerateSpec;
+use crate::utils::generator::{DEFAULT_GENERATE_BYTES, GENERATE_BYTES, GenerateFormat};
 
 #[derive(Subcommand, Debug)]
 pub enum SecretCommand {
@@ -12,7 +14,8 @@ pub enum SecretCommand {
     #[arg(value_name = "ENVIRONMENT_REF", help = ENVIRONMENT_ARG_HELP)]
     environment: Option<String>,
   },
-  /// Set a secret through a masked prompt, from standard input, or from a file.
+  /// Set a secret through a masked prompt, from standard input, from a file,
+  /// or to a random value the server makes.
   #[command(after_help = SET_HELP, allow_missing_positional = true)]
   Set {
     #[arg(value_name = "ENVIRONMENT_REF", help = ENVIRONMENT_ARG_HELP)]
@@ -25,6 +28,21 @@ pub enum SecretCommand {
     /// Store this file. A binary file is base64-encoded for you.
     #[arg(long, value_name = "PATH", conflicts_with = "stdin")]
     file: Option<PathBuf>,
+    /// Have the server make a random value: base62, hex, base64 or base64url,
+    /// with :BYTES of entropy from 16 to 1024. Defaults to base62:32. The
+    /// value is never printed; use `secret get --reveal` to read it.
+    // The format needs `=`, so `--generate ENV KEY` keeps ENV as the
+    // environment instead of reading it as a format.
+    #[arg(
+      long,
+      value_name = "FORMAT[:BYTES]",
+      num_args = 0..=1,
+      require_equals = true,
+      default_missing_value = "base62",
+      value_parser = parse_generate,
+      conflicts_with_all = ["stdin", "file"]
+    )]
+    generate: Option<GenerateSpec>,
   },
   /// Show secret metadata, or print its value with --reveal.
   #[command(after_help = GET_HELP, allow_missing_positional = true)]
@@ -254,12 +272,25 @@ Examples:
   printf '%s' \"$API_KEY\" | dopbase secret set payment-service/production API_KEY --stdin
   dopbase secret set payment-service/production TLS_CERT --file ./server.pem
   dopbase secret set payment-service/production ANDROID_KEYSTORE --file ./release.jks
+  dopbase secret set payment-service/production SESSION_SECRET --generate
+  dopbase secret set payment-service/production WEBHOOK_SECRET --generate=hex
+  dopbase secret set payment-service/production PAYLOAD_KEY --generate=base64:32
 
-Without --stdin, Dopbase uses a masked prompt and displays * for each character.
+Without --stdin, --file or --generate,
+Dopbase uses a masked prompt and displays * for each character.
 
 With --file, Dopbase stores the file and remembers its name, in lower case
 with spaces turned into -. A text file is stored as it is. A binary file is stored as base64 text. A text file can be up
 to 64 KB and a binary file up to 48 KB.
+
+With --generate, the server makes the value and never sends it back. Give
+a format after =, as in --generate=hex. These match the kinds in the Admin UI:
+
+  Token            base62:32      43 letters and digits
+  URL-safe token   base64url:32   43 characters
+  Hex              hex:32         64 characters
+  AES-256 key      base64:32      44 characters, decodes to 32 bytes
+  AES-128 key      base64:16      24 characters, decodes to 16 bytes
 
 With --stdin, Dopbase reads the value until EOF. In a terminal, paste or type
 the value, then press Ctrl+D. On Windows, press Ctrl+Z, then Enter. Piped input
@@ -304,3 +335,32 @@ Examples:
   dopbase secret delete payment-service/production API_KEY
   dopbase secret delete payment-service/production API_KEY --yes
 ";
+
+/// `FORMAT` or `FORMAT:BYTES` for --generate. A format without a size gets
+/// `DEFAULT_GENERATE_BYTES`, the same default the server uses.
+fn parse_generate(value: &str) -> Result<GenerateSpec, String> {
+  let (name, bytes) = match value.split_once(':') {
+    Some((name, bytes)) => (
+      name,
+      bytes
+        .parse::<u32>()
+        .map_err(|_| format!("{bytes:?} is not a number of bytes"))?,
+    ),
+    None => (value, DEFAULT_GENERATE_BYTES),
+  };
+  let format = GenerateFormat::ALL
+    .into_iter()
+    .find(|format| format.as_str().eq_ignore_ascii_case(name))
+    .ok_or_else(|| {
+      let names: Vec<&str> = GenerateFormat::ALL.map(GenerateFormat::as_str).to_vec();
+      format!("{name:?} is not a format; use {}", names.join(", "))
+    })?;
+  if !GENERATE_BYTES.contains(&bytes) {
+    return Err(format!(
+      "bytes must be from {} to {}",
+      GENERATE_BYTES.start(),
+      GENERATE_BYTES.end()
+    ));
+  }
+  Ok(GenerateSpec { format, bytes })
+}

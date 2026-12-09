@@ -92,6 +92,11 @@ The [quick-start guide](./docs/guide/quick-start.md) covers each step in
 detail, and [server setup](./docs/cli/setup.md) covers setup without a
 browser.
 
+To learn more, read [how Dopbase works](https://dopbase.com/how-it-works),
+see how it [gives AI agents only the secrets they need](https://dopbase.com/ai-agents),
+and check [what works today](https://docs.dopbase.com/guide/product-status)
+before you rely on it.
+
 ## Docker
 
 Run your own server in a container instead of a terminal:

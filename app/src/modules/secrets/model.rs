@@ -77,8 +77,10 @@ pub struct SetSecretRequest {
   #[serde(default)]
   pub file: Option<SecretFileInput>,
 }
-/// What a generated value looks like.
+/// What a generated value looks like. An unknown field is refused, so a
+/// misspelt `bytes` can't quietly fall back to the default size.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct GenerateSpec {
   pub format: GenerateFormat,
   /// Bytes of entropy, 16 to 1024. Defaults to 32.

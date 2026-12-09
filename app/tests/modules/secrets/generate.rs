@@ -156,15 +156,6 @@ async fn a_bad_generate_request_is_refused_and_writes_nothing() {
       "{key}: {body}"
     );
   }
-  let (status, body) = put(
-    &router,
-    &token,
-    &id,
-    "ODD",
-    json!({"generate":{"format":"base32"}}),
-  )
-  .await;
-  assert!((400..500).contains(&status), "{body}");
   let (status, body, _) = call(
     &router,
     "GET",
@@ -175,6 +166,51 @@ async fn a_bad_generate_request_is_refused_and_writes_nothing() {
   .await;
   assert_eq!(status, 200, "{body}");
   assert_eq!(body["data"], json!([]), "{body}");
+}
+
+#[tokio::test]
+async fn a_malformed_generate_request_is_a_422_and_writes_nothing() {
+  let (_dir, _state, router, token, id) = admin_environment().await;
+  for (key, request) in [
+    ("UNKNOWN_FORMAT", json!({"generate":{"format":"base32"}})),
+    (
+      "MISSPELLED_BYTES",
+      json!({"generate":{"format":"hex","length":64}}),
+    ),
+    (
+      "TEXT_BYTES",
+      json!({"generate":{"format":"hex","bytes":"64"}}),
+    ),
+  ] {
+    let (status, body) = put(&router, &token, &id, key, request).await;
+    assert_eq!(status, 422, "{key}: {body}");
+  }
+  let (status, body, _) = call(
+    &router,
+    "GET",
+    &format!("/api/v1/environments/{id}/secrets"),
+    Some(&token),
+    None,
+  )
+  .await;
+  assert_eq!(status, 200, "{body}");
+  assert_eq!(body["data"], json!([]), "{body}");
+}
+
+#[tokio::test]
+async fn the_largest_size_is_accepted() {
+  let (_dir, _state, router, token, id) = admin_environment().await;
+  let (status, body) = put(
+    &router,
+    &token,
+    &id,
+    "LARGE",
+    json!({"generate":{"format":"hex","bytes":1024}}),
+  )
+  .await;
+  assert_eq!(status, 200, "{body}");
+  let value = revealed(&router, &token, &id, "LARGE").await;
+  assert_eq!(hex::decode(&value).unwrap().len(), 1024);
 }
 
 #[tokio::test]

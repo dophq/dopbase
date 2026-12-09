@@ -1856,6 +1856,8 @@ mod secrets_copy;
 mod secrets_export;
 #[path = "modules/secrets/files.rs"]
 mod secrets_files;
+#[path = "modules/secrets/generate.rs"]
+mod secrets_generate;
 #[path = "modules/secrets/import.rs"]
 mod secrets_import;
 #[path = "modules/secrets/references.rs"]

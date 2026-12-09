@@ -4,8 +4,9 @@ use crate::utils::time::Stamp;
 use crate::{
   constants::{
     errors::{
-      IMPORT_DUPLICATE_KEY, SECRET_COUNT_LIMIT_MESSAGE, SECRET_FILE_INVALID, SECRET_IS_FILE,
-      SECRET_LIMIT_EXCEEDED, SECRET_TOTAL_SIZE_LIMIT_MESSAGE, TOKEN_SCOPE_INVALID,
+      IMPORT_DUPLICATE_KEY, SECRET_COUNT_LIMIT_MESSAGE, SECRET_FILE_INVALID,
+      SECRET_GENERATE_INVALID, SECRET_IS_FILE, SECRET_LIMIT_EXCEEDED,
+      SECRET_TOTAL_SIZE_LIMIT_MESSAGE, TOKEN_SCOPE_INVALID,
     },
     limits::{
       MAX_COMPARE_ENVIRONMENTS, MAX_ENV_LAYOUT_BYTES, MAX_SECRET_COLLECTION_BYTES,
@@ -98,13 +99,18 @@ pub async fn set(
   key: String,
   request: SetSecretRequest,
 ) -> Result<SecretMetadata, HttpError> {
+  let SetSecretRequest {
+    value,
+    generate,
+    create_only,
+    file,
+  } = request;
   let input = SecretInput {
     key: key.clone(),
-    value: request.value,
+    value: value_to_store(value, generate.as_ref(), file.is_some())?,
   };
   validate_entry(&input)?;
-  let file = request
-    .file
+  let file = file
     .as_ref()
     .map(|file| store::file_tag(file, &input.value))
     .transpose()?;
@@ -114,7 +120,7 @@ pub async fn set(
   let env = environment_in(&mut tx, identity, id, Level::Write).await?;
   let current = current_version(&mut tx, id, &key).await?;
   let existed = current.is_some();
-  if request.create_only && existed {
+  if create_only && existed {
     return Err(version_conflict());
   }
   store::require_room(&mut tx, id, &[(&key, input.value.len())], &[]).await?;
@@ -145,22 +151,65 @@ pub async fn set(
     Some(id),
     Some("secret"),
     Some(&key),
-    set_detail(&key, &metadata),
+    set_detail(&key, &metadata, generate.as_ref()),
   )
   .await?;
   tx.commit().await?;
   Ok(metadata)
 }
-/// What a create or update event records: the key, the new version and,
-/// for a file, its name. Never the value.
+/// The sent value, or a new random one when the request asks for
+/// `generate`. A generated value is plain text, so it can't be a file.
+fn value_to_store(
+  value: Option<String>,
+  generate: Option<&GenerateSpec>,
+  is_file: bool,
+) -> Result<String, HttpError> {
+  use crate::utils::generator;
+  match (value, generate) {
+    (Some(value), None) => Ok(value),
+    (None, Some(spec)) => {
+      if is_file {
+        return Err(generate_invalid(
+          "A generated value can't be stored as a file.",
+        ));
+      }
+      if !generator::GENERATE_BYTES.contains(&spec.bytes) {
+        return Err(generate_invalid(&format!(
+          "generate.bytes must be from {} to {}.",
+          generator::GENERATE_BYTES.start(),
+          generator::GENERATE_BYTES.end()
+        )));
+      }
+      generator::secret_value(spec.format, spec.bytes).map_err(|error| {
+        tracing::error!(%error, "secret generation failed");
+        HttpError::internal()
+      })
+    }
+    (Some(_), Some(_)) => Err(generate_invalid("Send value or generate, not both.")),
+    (None, None) => Err(generate_invalid("Send value or generate.")),
+  }
+}
+fn generate_invalid(message: &str) -> HttpError {
+  HttpError::validation(BTreeMap::from([(
+    SECRET_GENERATE_INVALID.to_owned(),
+    message.to_owned(),
+  )]))
+}
+/// What a create or update event records: the key, the new version, a
+/// file's name, and how a generated value was made. Never the value.
 fn set_detail(
   key: &str,
   metadata: &SecretMetadata,
+  generated: Option<&GenerateSpec>,
 ) -> serde_json::Value {
-  match &metadata.file {
-    Some(file) => serde_json::json!({"key":key,"version":metadata.version,"file":file.name}),
-    None => serde_json::json!({"key":key,"version":metadata.version}),
+  let mut detail = serde_json::json!({"key":key,"version":metadata.version});
+  if let Some(file) = &metadata.file {
+    detail["file"] = file.name.clone().into();
   }
+  if let Some(spec) = generated {
+    detail["generated"] = serde_json::json!(spec);
+  }
+  detail
 }
 /// Which of `rows` are files, by key.
 pub(crate) fn file_map(rows: &[repository::SecretRow]) -> BTreeMap<String, SecretFile> {

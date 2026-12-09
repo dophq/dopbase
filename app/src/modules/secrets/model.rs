@@ -58,7 +58,13 @@ pub struct SecretMetadata {
 #[derive(Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct SetSecretRequest {
-  pub value: String,
+  /// The value to store. Send it or `generate`, not both.
+  #[serde(default)]
+  pub value: Option<String>,
+  /// Have the server make a random value instead of sending one. The
+  /// response never includes it; reveal the secret to read it.
+  #[serde(default)]
+  pub generate: Option<GenerateSpec>,
   /// Only create the key. If it exists by the time the write runs, the
   /// request is refused with `SECRET_VERSION_CONFLICT` and nothing changes,
   /// so a value someone else just set isn't overwritten. Defaults to
@@ -71,6 +77,18 @@ pub struct SetSecretRequest {
   #[serde(default)]
   pub file: Option<SecretFileInput>,
 }
+/// What a generated value looks like.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, ToSchema)]
+pub struct GenerateSpec {
+  pub format: GenerateFormat,
+  /// Bytes of entropy, 16 to 1024. Defaults to 32.
+  #[serde(default = "default_generate_bytes")]
+  pub bytes: u32,
+}
+fn default_generate_bytes() -> u32 {
+  crate::utils::generator::DEFAULT_GENERATE_BYTES
+}
+pub use crate::utils::generator::GenerateFormat;
 #[derive(Serialize, ToSchema)]
 pub struct RevealedSecret {
   pub key: String,

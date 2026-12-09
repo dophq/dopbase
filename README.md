@@ -46,42 +46,125 @@
   <sub>The Admin UI ships inside the Dopbase executable, so there is no separate frontend to deploy.</sub>
 </p>
 
-Delete the .env, run with secrets, and give agents access to only the secrets they need. Dopbase keeps application secrets organized by project and environment on infrastructure you control. Runtime data stays separate from the executable: its SQLite database, configuration, and master key live under `~/.dopbase` by default.
+Dopbase replaces your `.env` files. Secrets live on your own server or on
+Dopbase Cloud, grouped by project and environment, and `dopbase run` hands
+them to your app when it starts. An AI coding agent gets its own token that
+reaches only the secrets you grant it.
 
 > [!IMPORTANT]
-> **Running 0.1.10 or earlier?** There is no automatic upgrade to 0.2.0.
-> Reinstalling or replacing the binary isn't enough: 0.2.0 won't start on a
-> 0.1.x data directory. Back up on 0.1.x, install 0.2.0 on an empty data
-> directory, and restore the backup there. Follow the
-> [upgrade guide](./docs/self-hosting/upgrade-to-0-2.md) step by step.
+> **Running 0.1.10 or earlier?** 0.2.0 won't start on a 0.1.x data
+> directory. Read [Upgrading](#upgrading) before you install.
+
+## Contents
+
+- [Quick start](#quick-start)
+- [Supported platforms](#supported-platforms)
+- [Why Dopbase](#why-dopbase)
+- [How it works](#how-it-works)
+- [How secrets are protected](#how-secrets-are-protected)
+- [Demo](#demo)
+- [CLI reference](#cli-reference)
+- [Upgrading](#upgrading)
+- [Development](#development)
+- [Security](#security), [License](#license) and [Community](#community)
 
 ## Quick start
 
-Install the latest release on macOS or Linux and start it:
+These five steps take you from nothing installed to an app running with its
+secrets. Only step 2 differs between Dopbase Cloud and your own server.
+
+### 1. Install the CLI
+
+On macOS or Linux:
 
 ```bash
 curl -fsSL https://dopbase.com/install.sh | sh
+dopbase -v
+```
+
+On Windows, download the zip from the
+[latest release](https://github.com/dopbase/dopbase/releases/latest) and follow
+the [Windows steps](./docs/guide/quick-start.md).
+
+### 2. Choose a server
+
+**Dopbase Cloud.** Sign up at [dopbase.com](https://dopbase.com), copy your
+workspace URL and connect the CLI to it:
+
+```bash
+dopbase connect <WORKSPACE_URL>
+```
+
+There's nothing else to install or keep running. Go to step 3.
+
+**Your own server.** Start one on this machine:
+
+```bash
 dopbase server start
 ```
 
-On fresh storage, startup prints the existing protected web setup link. Open it
-to create root or restore a backup. The server continues running after setup.
-An initialized instance starts normally.
+The first start prints a setup link. Open it and create the root account.
+Leave this terminal open; Ctrl+C stops the server. The CLI uses this local
+server by default, so you don't need `connect`. To keep a server running in
+the background, use the [Docker image](https://hub.docker.com/r/dopbase/dopbase)
+or [systemd](./docs/cli/serve.md).
 
-To create root without browser setup, run
-`DOPBASE_ROOT_EMAIL=admin@dopbase.com dopbase server start`. Save the generated
-password shown once, then sign in. Later starts ignore this bootstrap input and
-preserve credentials. Docker, systemd, or redirected output can retain the
-generated password in logs.
+<details>
+<summary>Set up without a browser</summary>
 
-`dopbase server setup` remains available for guided terminal setup;
-`server setup --email` generates a password and exits, while
-`server setup --web --email` prefills the existing browser form. With the web UI
-disabled, supply a root email or complete CLI setup first. Interrupted factory
-resets still require explicit setup.
+The setup link also lets you restore a backup instead of creating root. To
+skip the browser, give a root email when you start the server:
 
-The [quick-start guide](./docs/guide/quick-start.md)
-covers sign-in, importing a `.env` file, and running an application with its secrets.
+```bash
+DOPBASE_ROOT_EMAIL=admin@dopbase.com dopbase server start
+```
+
+It creates root and prints a generated password once, so save it. Later starts
+ignore the email and keep the account. Docker, systemd or redirected output can
+keep that password in logs.
+
+`dopbase server setup` walks you through setup in the terminal.
+`server setup --email` generates a password and exits, and
+`server setup --web --email` prefills the browser form. With the web UI
+disabled, give a root email or finish terminal setup first. An interrupted
+factory reset still needs explicit setup.
+
+</details>
+
+### 3. Sign in
+
+In a new terminal:
+
+```bash
+dopbase login
+```
+
+### 4. Add your project
+
+From a folder that has a `.env` file:
+
+```bash
+cd my-app
+dopbase init
+```
+
+`init` asks for a name such as `my-app/development`, creates that project and
+environment, and stores every line of `.env` as an encrypted secret. Then it
+offers to delete the `.env` file. It doesn't set up the server; that's step 2.
+
+### 5. Run your app
+
+```bash
+dopbase run my-app/development -- npm start
+```
+
+Your app gets its secrets as environment variables, and no `.env` file is
+written. `dopbase secret list my-app/development` shows the names you stored,
+and your server's address opens the Admin UI in a browser.
+
+Next, [import JSON, YAML or TOML files](./docs/guide/import-env.md),
+[give an AI agent its own token](./docs/ui/users.md), or read the full
+[quick-start guide](./docs/guide/quick-start.md).
 
 ## Supported platforms
 
@@ -98,79 +181,6 @@ follow the [Windows steps](./docs/guide/quick-start.md) in the quick-start
 guide. There, `dopbase run --command` runs its string with `cmd /C`, so
 variables are written `%NAME%`, and `dopbase env edit` isn't available yet.
 Anything else can run the Docker image.
-
-## CLI reference
-
-```text
-Dopbase keeps application secrets in one binary: run a server, store secrets per project and environment, and inject them into any command with `run`.
-
-Usage: dopbase [OPTIONS] <COMMAND>
-
-Commands:
-  server   Set up, start and inspect a local Dopbase server
-  connect  Save the server this CLI talks to, or `local` for this machine's own
-  status   Show the active server, connection state, login, and default environment
-  login    Authenticate with the active server
-  logout   End the saved login on the server that issued it and remove it
-  init     Create a project, its first environment, and import secrets
-  project  Manage projects (create, list, show, rename, delete)
-  env      Manage environments inside a project (create, clone, edit, list, rename, delete)
-  secret   Manage secrets in an environment (list, set, get, delete, history, rollback)
-  import   Bulk-import secrets into an environment from a dotenv, JSON, YAML, or TOML source
-  export   Export secrets as dotenv, JSON, YAML, TOML, or a Docker env file
-  token    Manage runner tokens for an environment, and your personal tokens
-  access   Show what you, or the personal token in DOPBASE_TOKEN, can reach
-  audit    List, export and verify the audit log (administrator only)
-  run      Run a command with an environment's secrets injected as env vars
-  cache    Inspect and clean the encrypted runtime cache for the active server
-  admin    Offline server administration
-  update   Check GitHub for a newer Dopbase release (informational only)
-  backup   Create an encrypted backup snapshot of the Dopbase instance
-  restore  Restore the instance from an encrypted .dop backup file
-  help     Print this message or the help of the given subcommand(s)
-
-Options:
-  -v, --version
-          Print the installed Dopbase version
-
-          [alias: -V]
-
-      --server <SERVER>
-          Server for this invocation, overriding the saved server and DOPBASE_SERVER. This does not apply to local server commands
-
-      --data-dir <DIR>
-          Directory for Dopbase state and configuration
-
-      --json
-          Print machine-readable JSON instead of human-readable output, where supported
-
-  -h, --help
-          Print help (see a summary with '-h')
-
-Quickstart:
-  dopbase server setup                     # initialize the local instance once
-  dopbase server start                     # start on http://localhost:8840, Ctrl+C stops it
-  dopbase login                            # authenticate with the active server
-  dopbase init myapp/dev --from .env       # create a project + environment from a secrets file
-  dopbase secret set myapp/dev API_KEY     # prompts for the value, the web UI works too
-  dopbase run myapp/dev -- node server.js  # run with secrets injected as env vars
-
-Common server options:
-  --host <HOST>    Bind host (default: 127.0.0.1)
-  --port <PORT>    Listen port (default: 8840)
-  --no-web-ui      Disable the web UI for server start
-
-Run 'dopbase help <command>' for details on any command.
-```
-
-Fresh instances enter automatic setup during `server start`; completed resets
-use the same flow. Pending resets still require explicit setup. `init` creates
-a project and its first environment; it does not initialize the server.
-
-`server start` runs in the terminal until you press Ctrl+C. To keep the server
-running, use the Docker image or a service manager such as systemd. See
-[server lifecycle](./docs/cli/serve.md) for a systemd unit and the commands
-that were removed with the background server.
 
 ## Why Dopbase
 
@@ -199,21 +209,7 @@ SQLite database, lock files, configuration, and local master key live under
 
 Read the [public documentation](./docs/) for the product model, CLI, self-hosting guidance, security design, and roadmap.
 
-Dopbase 0.2.0 adds roles, grants and groups, so you can give people access per
-project or per environment. Personal tokens let scripts and AI agents act as
-their account, AI agents are accounts with an owner, and protected environments
-stay closed to project-wide grants below project manager. Single sign-on and
-people management are optional features, off by default. The audit log is a
-hash chain that `dopbase audit verify` checks, and backups are encrypted.
-0.2.1 adds file secrets, such as a `.pem` key, which `dopbase run --mount`
-hands to a command as a temporary file. 0.2.2 adds `dopbase run --command` for
-shell strings and opt-in secret references such as `${DB_PASS}`. 0.2.3 makes
-the password prompt before sensitive actions configurable and off by default.
-
 See [users and AI agents](./docs/ui/users.md) and [role permissions](./docs/reference/identity.md) for how access works.
-To move a 0.1.x instance to 0.2.0, follow
-[Upgrade to 0.2.0](./docs/self-hosting/upgrade-to-0-2.md). Databases and backups
-from before 0.1.0 are not supported.
 
 ## How it works
 
@@ -286,17 +282,117 @@ internally; Dopbase has not had an independent security audit yet.
   <a href="https://github.com/dopbase/dopbase/raw/refs/heads/main/assets/demo-dopbase-1912.mp4">See full demo (MP4 download)</a>
 </p>
 
-## Repository layout
+## CLI reference
 
-| Path         | Purpose                                             | Current state                 |
-| ------------ | --------------------------------------------------- | ----------------------------- |
-| `app/`       | Rust service and command-line application           | v0.2.3 backend implementation |
-| `app/tests/` | Rust integration tests                              | Backend and CLI test suite    |
-| `ui/`        | Vue administration interface and its unit tests     | Embedded Admin UI             |
-| `docs/`      | VitePress product documentation                     | Active public specification   |
-| `e2e/`       | End-to-end tests for the CLI, REST API and Admin UI | Runs the release binary       |
+<details>
+<summary>Output of <code>dopbase --help</code></summary>
+
+```text
+Dopbase keeps application secrets in one binary: run a server, store secrets per project and environment, and inject them into any command with `run`.
+
+Usage: dopbase [OPTIONS] <COMMAND>
+
+Commands:
+  server   Set up, start and inspect a local Dopbase server
+  connect  Save the server this CLI talks to, or `local` for this machine's own
+  status   Show the active server, connection state, login, and default environment
+  login    Authenticate with the active server
+  logout   End the saved login on the server that issued it and remove it
+  init     Create a project, its first environment, and import secrets
+  project  Manage projects (create, list, show, rename, delete)
+  env      Manage environments inside a project (create, clone, edit, list, rename, delete)
+  secret   Manage secrets in an environment (list, set, get, delete, history, rollback)
+  import   Bulk-import secrets into an environment from a dotenv, JSON, YAML, or TOML source
+  export   Export secrets as dotenv, JSON, YAML, TOML, or a Docker env file
+  token    Manage runner tokens for an environment, and your personal tokens
+  access   Show what you, or the personal token in DOPBASE_TOKEN, can reach
+  audit    List, export and verify the audit log (administrator only)
+  run      Run a command with an environment's secrets injected as env vars
+  cache    Inspect and clean the encrypted runtime cache for the active server
+  admin    Offline server administration
+  update   Check GitHub for a newer Dopbase release (informational only)
+  backup   Create an encrypted backup snapshot of the Dopbase instance
+  restore  Restore the instance from an encrypted .dop backup file
+  help     Print this message or the help of the given subcommand(s)
+
+Options:
+  -v, --version
+          Print the installed Dopbase version
+
+          [alias: -V]
+
+      --server <SERVER>
+          Server for this invocation, overriding the saved server and DOPBASE_SERVER. This does not apply to local server commands
+
+      --data-dir <DIR>
+          Directory for Dopbase state and configuration
+
+      --json
+          Print machine-readable JSON instead of human-readable output, where supported
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Quickstart:
+  dopbase server setup                     # initialize the local instance once
+  dopbase server start                     # start on http://localhost:8840, Ctrl+C stops it
+  dopbase login                            # authenticate with the active server
+  dopbase init myapp/dev --from .env       # create a project + environment from a secrets file
+  dopbase secret set myapp/dev API_KEY     # prompts for the value, the web UI works too
+  dopbase run myapp/dev -- node server.js  # run with secrets injected as env vars
+
+Common server options:
+  --host <HOST>    Bind host (default: 127.0.0.1)
+  --port <PORT>    Listen port (default: 8840)
+  --no-web-ui      Disable the web UI for server start
+
+Run 'dopbase help <command>' for details on any command.
+```
+
+</details>
+
+`server start` runs in the terminal until you press Ctrl+C. To keep the server
+running, use the Docker image or a service manager such as systemd. See
+[server lifecycle](./docs/cli/serve.md) for a systemd unit and the commands
+that were removed with the background server.
+
+## Upgrading
+
+> [!IMPORTANT]
+> **Running 0.1.10 or earlier?** There is no automatic upgrade to 0.2.0.
+> Reinstalling or replacing the binary isn't enough: 0.2.0 won't start on a
+> 0.1.x data directory. Back up on 0.1.x, install 0.2.0 on an empty data
+> directory, and restore the backup there. Follow the
+> [upgrade guide](./docs/self-hosting/upgrade-to-0-2.md) step by step.
+
+Databases and backups from before 0.1.0 are not supported.
+
+### Recent releases
+
+Dopbase 0.2.0 adds roles, grants and groups, so you can give people access per
+project or per environment. Personal tokens let scripts and AI agents act as
+their account, AI agents are accounts with an owner, and protected environments
+stay closed to project-wide grants below project manager. Single sign-on and
+people management are optional features, off by default. The audit log is a
+hash chain that `dopbase audit verify` checks, and backups are encrypted.
+0.2.1 adds file secrets, such as a `.pem` key, which `dopbase run --mount`
+hands to a command as a temporary file. 0.2.2 adds `dopbase run --command` for
+shell strings and opt-in secret references such as `${DB_PASS}`. 0.2.3 makes
+the password prompt before sensitive actions configurable and off by default.
+
+Every release is described in [CHANGELOG.md](./CHANGELOG.md).
 
 ## Development
+
+### Repository layout
+
+| Path         | Purpose                                             | Current state               |
+| ------------ | --------------------------------------------------- | --------------------------- |
+| `app/`       | Rust service and command-line application           | Server and CLI              |
+| `app/tests/` | Rust integration tests                              | Backend and CLI test suite  |
+| `ui/`        | Vue administration interface and its unit tests     | Embedded Admin UI           |
+| `docs/`      | VitePress product documentation                     | Active public specification |
+| `e2e/`       | End-to-end tests for the CLI, REST API and Admin UI | Runs the release binary     |
 
 You need **Bun** and a Rust toolchain with Rust 2024 edition support.
 

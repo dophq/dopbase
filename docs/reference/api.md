@@ -167,6 +167,34 @@ exists by the time the write runs, the request is refused with `409`
 set is kept. The Compare tab sends it when you type a value for a missing key.
 Without `createOnly`, `PUT` creates the key or stores a new version as before.
 
+## Generating a value
+
+`PUT /api/v1/environments/{id}/secrets/{key}` can send `generate` instead of
+`value`, and the server makes a random value:
+
+```json
+{ "generate": { "format": "base62", "bytes": 32 } }
+```
+
+| Format      | Characters              | 32 bytes gives | 16 bytes gives |
+| ----------- | ----------------------- | -------------- | -------------- |
+| `base62`    | `A-Z`, `a-z`, `0-9`     | 43 characters  | 22 characters  |
+| `hex`       | `0-9`, `a-f`            | 64 characters  | 32 characters  |
+| `base64`    | Base64 with `=` padding | 44 characters  | 24 characters  |
+| `base64url` | URL-safe, no padding    | 43 characters  | 22 characters  |
+
+`bytes` is the entropy, from 16 to 1024, and defaults to 32. A 32-byte
+`base64` value decodes to an AES-256 key, and a 16-byte one to an AES-128 key.
+The response is the secret's metadata, as for any `PUT`, and never holds the
+value: reveal the secret to read it. The audit event records
+`"generated": { "format", "bytes" }`. `createOnly` works the same way.
+
+The server answers `422` `SECRET_GENERATE_INVALID` when `bytes` is a whole
+number outside 16 to 1024, when the request sends both `value` and `generate`
+or neither, or when it sends `generate` with `file`. An unknown `format`, an
+unknown field inside `generate`, or a `bytes` that isn't a whole number is
+refused as a malformed body.
+
 ## File secrets
 
 A secret's value is always text. A value can carry a file tag that says which

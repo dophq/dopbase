@@ -44,6 +44,7 @@ jobs:
     outputs:
       checks: ${{ steps.filter.outputs.checks }}
       app: ${{ steps.filter.outputs.app }}
+      app_windows: ${{ steps.filter.outputs.app_windows }}
       ui: ${{ steps.filter.outputs.ui }}
       docs: ${{ steps.filter.outputs.docs }}
       e2e_types: ${{ steps.filter.outputs.e2e_types }}
@@ -68,7 +69,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          checks=false app=false ui=false docs=false
+          checks=false app=false app_windows=false ui=false docs=false
           e2e_types=false scripts_types=false repo=false suites=false
 
           case "$EVENT_NAME" in
@@ -81,7 +82,10 @@ jobs:
               shared='^(package\.json|bun\.lock|\.github/workflows/ci\.yml)$'
               checks=true
               # The binary embeds ui/dist, so a UI change reruns the Rust job.
+              # The Windows job only adds the code behind cfg(windows), which
+              # a UI change can't reach, so it skips UI-only changes.
               app=$(hit "^(app|ui)/|$shared")
+              app_windows=$(hit "^app/|$shared")
               ui=$(hit "^ui/|$shared")
               docs=$(hit "^docs/|$shared")
               e2e_types=$(hit "^e2e/|$shared")
@@ -92,10 +96,10 @@ jobs:
               fi
               ;;
             push)
-              app=true
+              app=true app_windows=true
               ;;
             *)
-              checks=true app=true ui=true docs=true
+              checks=true app=true app_windows=true ui=true docs=true
               e2e_types=true scripts_types=true repo=true suites=true
               ;;
           esac
@@ -103,6 +107,7 @@ jobs:
           {
             echo "checks=$checks"
             echo "app=$app"
+            echo "app_windows=$app_windows"
             echo "ui=$ui"
             echo "docs=$docs"
             echo "e2e_types=$e2e_types"
@@ -269,7 +274,7 @@ jobs:
   app-windows:
     name: Rust clippy and tests on Windows
     needs: changes
-    if: needs.changes.outputs.app == 'true'
+    if: needs.changes.outputs.app_windows == 'true'
     runs-on: windows-2025
     timeout-minutes: 60
     defaults:

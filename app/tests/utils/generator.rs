@@ -68,6 +68,17 @@ mod secret_values {
   }
 
   #[test]
+  fn sizes_outside_the_range_are_refused() {
+    for bytes in [15, 1025, u32::MAX] {
+      let error = secret_value(GenerateFormat::Hex, bytes).unwrap_err();
+      assert_eq!(
+        error.to_string(),
+        format!("generated values hold 16 to 1024 bytes, not {bytes}")
+      );
+    }
+  }
+
+  #[test]
   fn two_values_are_never_the_same() {
     for format in [
       GenerateFormat::Base62,

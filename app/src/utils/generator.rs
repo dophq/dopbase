@@ -46,12 +46,19 @@ const BASE62: &[u8; 62] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnop
 
 /// A random value holding `bytes` bytes of entropy, written in `format`.
 /// None of the alphabets has `$`, so a generated value never reads as a
-/// `${KEY}` reference.
+/// `${KEY}` reference. A size outside [`GENERATE_BYTES`] is refused here
+/// too, so no caller can make it allocate up to 4 GiB.
 pub fn secret_value(
   format: GenerateFormat,
   bytes: u32,
 ) -> anyhow::Result<String> {
   use base64::engine::{Engine as _, general_purpose};
+  anyhow::ensure!(
+    GENERATE_BYTES.contains(&bytes),
+    "generated values hold {} to {} bytes, not {bytes}",
+    GENERATE_BYTES.start(),
+    GENERATE_BYTES.end()
+  );
   let length = usize::try_from(bytes)?;
   let random = || -> anyhow::Result<Vec<u8>> {
     let mut random = vec![0_u8; length];

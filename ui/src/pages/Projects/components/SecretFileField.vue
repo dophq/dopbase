@@ -3,7 +3,6 @@ import { computed, nextTick, ref } from "vue";
 import SecretFileDrop from "./SecretFileDrop.vue";
 import SecretValueField from "./SecretValueField.vue";
 import {
-  DbAlert,
   DbExpand,
   DbRadioCard,
   DbSegment,
@@ -59,7 +58,7 @@ const kindOptions = SECRET_KINDS.map((kind) => ({
   label: kind.label,
 }));
 
-const generateHint = computed(() => secretKind(props.generateKind).hint);
+const generateAbout = computed(() => secretKind(props.generateKind).about);
 
 function onSource(value: string): void {
   emit("update:textSource", value === "generate" ? "generate" : "type");
@@ -123,16 +122,10 @@ async function onTextDrop(event: DragEvent): Promise<void> {
               label="Kind"
               :options="kindOptions"
               @update:model-value="emit('update:generateKind', $event)" />
-            <p class="text-xs text-ink-muted">
-              {{ generateHint }} Made on the server when you save; reveal it to
-              copy.
+            <p class="text-xs text-ink-muted" data-testid="secret-kind-about">
+              {{ generateAbout }} Reveal it after saving to copy.
             </p>
           </div>
-          <DbAlert tone="info">
-            Good for secrets your app makes up itself: session and JWT secrets,
-            API tokens, database passwords, webhook signing secrets and
-            encryption keys. Paste a key another service gives you instead.
-          </DbAlert>
         </div>
         <div v-else @dragover.prevent @drop.prevent="onTextDrop">
           <SecretValueField

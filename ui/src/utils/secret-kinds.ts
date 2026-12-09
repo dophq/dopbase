@@ -5,15 +5,19 @@ export interface SecretKind {
   id: string;
   /** One line in the Kind select. */
   label: string;
-  /** What the kind is for, shown under the select. */
-  hint: string;
+  /**
+   * What sets the kind apart and when to pick it, for the note under the
+   * select. With the note's closing sentence it must fit two lines.
+   */
+  about: string;
   generate: GenerateSpec;
 }
 
 const TOKEN: SecretKind = {
   id: "token",
   label: "Token · letters and digits, 43 characters",
-  hint: "For session secrets, API tokens and passwords.",
+  about:
+    "Letters and digits only, so it works anywhere. Use it for session and JWT secrets, API tokens and passwords.",
   generate: { format: "base62", bytes: 32 },
 };
 
@@ -26,25 +30,29 @@ export const SECRET_KINDS: readonly SecretKind[] = [
   {
     id: "url-safe-token",
     label: "URL-safe token · Base64URL, 43 characters",
-    hint: "For tokens that travel in a URL.",
+    about:
+      "As strong as Token, with - and _ added. Use it when a library asks for base64url.",
     generate: { format: "base64url", bytes: 32 },
   },
   {
     id: "hex",
     label: "Hex · 0–9 and a–f, 64 characters",
-    hint: "For signing secrets that expect hex.",
+    about:
+      "Only 0–9 and a–f. Use it when a service expects a hex string, like many webhook signing secrets.",
     generate: { format: "hex", bytes: 32 },
   },
   {
     id: "aes-256",
     label: "AES-256 key · Base64, 44 characters",
-    hint: "Decodes to a 32-byte key for AES-GCM.",
+    about:
+      "A 32-byte encryption key for AES-256-GCM, written in Base64. Decode it before use; it isn't a password.",
     generate: { format: "base64", bytes: 32 },
   },
   {
     id: "aes-128",
     label: "AES-128 key · Base64, 24 characters",
-    hint: "Decodes to a 16-byte key for AES-GCM.",
+    about:
+      "A 16-byte key for AES-128-GCM, written in Base64. Use it only when a system needs 128-bit keys.",
     generate: { format: "base64", bytes: 16 },
   },
 ];

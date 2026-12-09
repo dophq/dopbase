@@ -122,7 +122,7 @@ describe("SecretFileField", () => {
     expect(document.querySelector("textarea")).toBeNull();
   });
 
-  it("reports the kind picked and shows its hint", async () => {
+  it("reports the kind picked and explains it in the note", async () => {
     textSource.value = "generate";
     mountField();
     const select = document.querySelector("select")!;
@@ -133,7 +133,7 @@ describe("SecretFileField", () => {
 
     expect(generateKind.value).toBe("hex");
     expect(
-      document.querySelector('[data-testid="secret-generate"]')?.textContent,
-    ).toContain("For signing secrets that expect hex.");
+      document.querySelector('[data-testid="secret-kind-about"]')?.textContent,
+    ).toContain("expects a hex string");
   });
 });

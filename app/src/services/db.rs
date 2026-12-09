@@ -227,9 +227,26 @@ impl DbClient {
     if let Some(file) = file.clone() {
       // A connection on a deleted file would keep writing into it, so it
       // is closed instead of handed out. One stat per acquire.
+      let reused = file.clone();
       pool_options = pool_options.before_acquire(move |_, _| {
-        let present = file.is_present();
+        let present = reused.is_present();
         Box::pin(async move { Ok(present) })
+      });
+      // A new connection opens whatever file is at the path now. Once idle
+      // connections have closed, that is the only place a file copied over
+      // the database shows.
+      pool_options = pool_options.after_connect(move |_, _| {
+        let present = file.is_present();
+        Box::pin(async move {
+          if present {
+            Ok(())
+          } else {
+            Err(sqlx::Error::Io(io::Error::new(
+              io::ErrorKind::NotFound,
+              "the database file was deleted or replaced",
+            )))
+          }
+        })
       });
     }
     // Only `create` makes the file. A pool that made it again after it was

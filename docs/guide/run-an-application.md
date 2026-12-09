@@ -325,7 +325,9 @@ code](#names-that-load-code) must be named in `--only` as well.
 The files live in a folder only you can open. On Linux that is under
 `$XDG_RUNTIME_DIR` when it is set, which is memory only. Otherwise, and on
 macOS, it is your temporary directory, so the file is on disk while the
-command runs. On Windows it is the temporary folder in your user profile.
+command runs. On Windows it is the temporary folder in your user profile, and
+only you, SYSTEM and Administrators can open it. Dopbase refuses a folder there
+that someone else made.
 
 A plain `dopbase run` replaces itself with your command. A mounted run can't,
 because something has to delete the files afterwards, so Dopbase stays running
@@ -333,10 +335,10 @@ as the parent, passes the terminal through, forwards a stop signal to the
 command, and exits with the command's exit code. With no terminal, the signal
 goes to the command's whole process group, as for `--command`. On Windows,
 Ctrl+C and Ctrl+Break reach the command straight from the console, and Dopbase
-waits for it to exit before deleting the files. When the console window closes
-or the session ends, Dopbase ends the command first so it can still delete them.
-If Dopbase itself is killed before it can clean up, the next `dopbase run`
-removes what was left. On Windows the command and everything it started end
+waits for it to exit before deleting the files. When the console window closes,
+Dopbase ends the command first so it can still delete them. Signing out or
+shutting down may not leave Dopbase that chance. If it can't clean up, or is
+killed first, the next `dopbase run` removes what was left. On Windows the command and everything it started end
 with Dopbase, so they can't keep reading the secrets after that.
 
 On Windows a key named after a device, such as `CON`, `NUL`, `AUX` or `COM1`,

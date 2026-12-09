@@ -215,3 +215,201 @@ fn unique_temporary(path: &Path) -> Result<PathBuf> {
   }
   bail!("could not allocate a unique temporary file")
 }
+
+/// Creates the folder `path`, whose parent must exist, so that only the
+/// current user can open it from the moment it exists. On Unix that is mode
+/// 0700. On Windows it is a protected DACL for the user, SYSTEM and
+/// Administrators, as in the user's own profile, that everything created
+/// inside inherits. The user owns it even from an elevated prompt, where
+/// new files would otherwise belong to Administrators.
+pub fn create_dir(path: &Path) -> std::io::Result<()> {
+  #[cfg(unix)]
+  {
+    use std::os::unix::fs::DirBuilderExt;
+    fs::DirBuilder::new().mode(0o700).create(path)
+  }
+  #[cfg(windows)]
+  {
+    windows::create_dir(path)
+  }
+}
+
+/// Whether `path` is a folder the current user owns and nobody else can
+/// open, as [`create_dir`] makes it. A symlink is not.
+pub fn is_private_dir(path: &Path) -> std::io::Result<bool> {
+  let metadata = fs::symlink_metadata(path)?;
+  if !metadata.is_dir() {
+    return Ok(false);
+  }
+  #[cfg(unix)]
+  {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    Ok(
+      metadata.uid() == nix::unistd::geteuid().as_raw()
+        && metadata.permissions().mode() & 0o077 == 0,
+    )
+  }
+  #[cfg(windows)]
+  {
+    windows::is_private_dir(path)
+  }
+}
+
+#[cfg(windows)]
+mod windows {
+  use std::{io, os::windows::ffi::OsStrExt, path::Path, ptr};
+  use windows_sys::{
+    Win32::{
+      Foundation::{CloseHandle, HANDLE, LocalFree},
+      Security::{
+        Authorization::{
+          ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
+          GetNamedSecurityInfoW, SDDL_REVISION_1, SE_FILE_OBJECT,
+        },
+        DACL_SECURITY_INFORMATION, EqualSid, GetSecurityDescriptorControl, GetTokenInformation,
+        OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, SE_DACL_PROTECTED,
+        SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER, TokenUser,
+      },
+      Storage::FileSystem::CreateDirectoryW,
+      System::Threading::{GetCurrentProcess, OpenProcessToken},
+    },
+    core::PWSTR,
+  };
+
+  pub(super) fn create_dir(path: &Path) -> io::Result<()> {
+    let sid = UserSid::current()?.text()?;
+    let sddl =
+      wide(format!("O:{sid}D:P(A;OICI;FA;;;{sid})(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)").as_ref());
+    let mut descriptor: PSECURITY_DESCRIPTOR = ptr::null_mut();
+    // SAFETY: `sddl` ends with a NUL. On success `descriptor` points at a
+    // buffer the system allocated, freed below.
+    let converted = unsafe {
+      ConvertStringSecurityDescriptorToSecurityDescriptorW(
+        sddl.as_ptr(),
+        SDDL_REVISION_1,
+        &mut descriptor,
+        ptr::null_mut(),
+      )
+    };
+    if converted == 0 {
+      return Err(io::Error::last_os_error());
+    }
+    let attributes = SECURITY_ATTRIBUTES {
+      nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+      lpSecurityDescriptor: descriptor,
+      bInheritHandle: 0,
+    };
+    let path = wide(path.as_os_str());
+    // SAFETY: `path` ends with a NUL and `attributes` points at the
+    // descriptor converted above, which lives until the free below.
+    let created = unsafe { CreateDirectoryW(path.as_ptr(), &attributes) };
+    let error = io::Error::last_os_error();
+    // SAFETY: the conversion above allocated it, and nothing uses it after.
+    unsafe { LocalFree(descriptor) };
+    if created == 0 { Err(error) } else { Ok(()) }
+  }
+
+  pub(super) fn is_private_dir(path: &Path) -> io::Result<bool> {
+    let user = UserSid::current()?;
+    let path = wide(path.as_os_str());
+    let mut owner: PSID = ptr::null_mut();
+    let mut descriptor: PSECURITY_DESCRIPTOR = ptr::null_mut();
+    // SAFETY: `path` ends with a NUL. On success `owner` points inside
+    // `descriptor`, which the system allocated and is freed below.
+    let status = unsafe {
+      GetNamedSecurityInfoW(
+        path.as_ptr(),
+        SE_FILE_OBJECT,
+        OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+        &mut owner,
+        ptr::null_mut(),
+        ptr::null_mut(),
+        ptr::null_mut(),
+        &mut descriptor,
+      )
+    };
+    if status != 0 {
+      return Err(io::Error::from_raw_os_error(
+        i32::try_from(status).unwrap_or(i32::MAX),
+      ));
+    }
+    let mut control = 0;
+    let mut revision = 0;
+    // SAFETY: `descriptor` came from the call above; `owner` and
+    // `user.sid()` are valid SIDs while both buffers live.
+    let private = unsafe {
+      GetSecurityDescriptorControl(descriptor, &mut control, &mut revision) != 0
+        && control & SE_DACL_PROTECTED != 0
+        && EqualSid(owner, user.sid()) != 0
+    };
+    // SAFETY: the call above allocated it, and nothing uses it after.
+    unsafe { LocalFree(descriptor) };
+    Ok(private)
+  }
+
+  /// The current user's SID, held in the `TOKEN_USER` the token returns.
+  /// `u64` keeps the buffer aligned for it.
+  struct UserSid(Vec<u64>);
+
+  impl UserSid {
+    fn current() -> io::Result<Self> {
+      let mut token: HANDLE = ptr::null_mut();
+      // SAFETY: `GetCurrentProcess` returns a pseudo handle that needs no
+      // closing. On success `token` is a handle closed below.
+      if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 {
+        return Err(io::Error::last_os_error());
+      }
+      let mut length = 0;
+      // SAFETY: with no buffer the call only writes the size it needs.
+      unsafe { GetTokenInformation(token, TokenUser, ptr::null_mut(), 0, &mut length) };
+      let words = usize::try_from(length)
+        .map_err(io::Error::other)?
+        .div_ceil(size_of::<u64>());
+      let mut buffer = vec![0_u64; words];
+      // SAFETY: `buffer` holds at least `length` bytes.
+      let read = unsafe {
+        GetTokenInformation(
+          token,
+          TokenUser,
+          buffer.as_mut_ptr().cast(),
+          length,
+          &mut length,
+        )
+      };
+      let error = io::Error::last_os_error();
+      // SAFETY: `token` was opened above and nothing uses it after.
+      unsafe { CloseHandle(token) };
+      if read == 0 {
+        return Err(error);
+      }
+      Ok(Self(buffer))
+    }
+
+    fn sid(&self) -> PSID {
+      // SAFETY: `current` filled the buffer with a `TOKEN_USER`.
+      unsafe { (*self.0.as_ptr().cast::<TOKEN_USER>()).User.Sid }
+    }
+
+    /// The SID as text, such as `S-1-5-21-…`, for an SDDL string.
+    fn text(&self) -> io::Result<String> {
+      let mut text: PWSTR = ptr::null_mut();
+      // SAFETY: `sid` is valid while `self` lives. On success `text` is a
+      // NUL-terminated string the system allocated, freed below.
+      if unsafe { ConvertSidToStringSidW(self.sid(), &mut text) } == 0 {
+        return Err(io::Error::last_os_error());
+      }
+      // SAFETY: `text` is NUL-terminated, so the count stops inside it.
+      let value = unsafe {
+        let length = (0..).take_while(|&index| *text.add(index) != 0).count();
+        String::from_utf16_lossy(std::slice::from_raw_parts(text, length))
+      };
+      // SAFETY: the conversion above allocated it, and nothing uses it after.
+      unsafe { LocalFree(text.cast()) };
+      Ok(value)
+    }
+  }
+
+  fn wide(value: &std::ffi::OsStr) -> Vec<u16> {
+    value.encode_wide().chain(Some(0)).collect()
+  }
+}

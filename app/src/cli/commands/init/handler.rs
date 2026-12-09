@@ -3,7 +3,7 @@ use crate::{
     client::{self, ApiClient, CliCancelled},
     environment_target,
     local_config::ResolvedServer,
-    output, project_config, prompt, secret_format,
+    output, project_config, prompt, secret_format, trust,
   },
   constants::api,
   models::SecretInput,
@@ -211,6 +211,9 @@ fn link_folder(
     }
   }
   fs::write(&path, &text).with_context(|| format!("failed to write {}", path.display()))?;
+  // You picked this server to run init against, so the project file naming
+  // it shouldn't ask you to trust it on the next command here.
+  trust::remember(server)?;
   if json_output {
     return Ok(Some(path));
   }

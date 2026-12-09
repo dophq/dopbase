@@ -53,6 +53,20 @@ fn a_server_you_picked_yourself_is_trusted() {
 }
 
 #[test]
+fn a_project_file_naming_the_server_your_global_file_saves_is_trusted() {
+  let directory = TempDir::new().unwrap();
+  let server = ResolvedServer {
+    config: ClientConfig {
+      server: Some(format!("{URL}/")),
+      ..ClientConfig::default()
+    },
+    ..from_project_file(&directory)
+  };
+
+  assert!(trust::is_trusted(&server).unwrap());
+}
+
+#[test]
 fn a_saved_login_for_the_server_trusts_it() {
   let directory = TempDir::new().unwrap();
   let server = from_project_file(&directory);
@@ -183,6 +197,27 @@ fn an_unconfirmed_project_server_gets_no_request_without_a_terminal() {
     listener.accept().unwrap_err().kind(),
     std::io::ErrorKind::WouldBlock,
     "the project file's server received a request"
+  );
+}
+
+#[test]
+fn a_plain_http_project_server_comes_with_the_unencrypted_warning() {
+  let directory = TempDir::new().unwrap();
+  let url = "http://dopbase.internal:8840";
+  let repo = directory.path().join("repo");
+  std::fs::create_dir_all(&repo).unwrap();
+  std::fs::write(
+    repo.join("dopbase.json"),
+    format!(r#"{{"server":"{url}","environment":"payment-service/development"}}"#),
+  )
+  .unwrap();
+
+  let output = run_in(&directory.path().join("data"), &repo, &["secret", "list"]);
+
+  let stderr = String::from_utf8_lossy(&output.stderr);
+  assert!(
+    stderr.contains(&app::cli::commands::insecure_transport_warning(url)),
+    "{stderr}"
   );
 }
 

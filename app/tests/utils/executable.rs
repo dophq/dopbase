@@ -1,4 +1,4 @@
-use app::utils::executable::find_on_path;
+use app::utils::executable::{find_on_path, startable_pathext};
 use std::{env, ffi::OsString, fs, path::Path};
 use tempfile::TempDir;
 
@@ -69,5 +69,21 @@ fn a_relative_path_entry_is_skipped() {
   assert_eq!(
     find_on_path("main", Some(&path), Some(".rs".as_ref())),
     None
+  );
+}
+
+#[test]
+fn a_script_extension_command_cannot_start_doesnt_hide_a_later_exe() {
+  let first = TempDir::new().unwrap();
+  let second = TempDir::new().unwrap();
+  fs::write(first.path().join("tool.JS"), "").unwrap();
+  fs::write(second.path().join("tool.EXE"), "").unwrap();
+  let path = path_of(&[first.path(), second.path()]);
+  let pathext = startable_pathext(Some(".COM;.EXE;.JS;.vbs;.Cmd;.BAT".as_ref()));
+
+  assert_eq!(pathext, ".COM;.EXE;.Cmd;.BAT");
+  assert_eq!(
+    find_on_path("tool", Some(&path), Some(&pathext)),
+    Some(second.path().join("tool.EXE"))
   );
 }

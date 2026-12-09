@@ -349,6 +349,35 @@ async fn init_links_the_folder_it_runs_in() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn init_trusts_the_server_it_links_the_folder_to() {
+  use super::support::{Fixture, success};
+  let fixture = Fixture::new().await;
+  let source = fixture.directory.path().join("app.env");
+  std::fs::write(&source, "API_KEY=first\n").unwrap();
+  let mut command = fixture.command();
+  command.args([
+    "--json",
+    "init",
+    "storefront/development",
+    "--from",
+    source.to_str().unwrap(),
+  ]);
+  success(&command.output().unwrap());
+  // Signed in with DOPBASE_TOKEN only: no saved login, nothing in the
+  // global file.
+  std::fs::remove_file(fixture.login_file()).unwrap();
+
+  let folder = app::cli::project_config::canonical(fixture.directory.path());
+  let server = app::cli::local_config::ResolvedServer {
+    source: app::cli::local_config::ServerSource::Project,
+    project_file: app::cli::project_config::find(&folder, &fixture.client_dir.join("dopbase.toml"))
+      .unwrap(),
+    ..fixture.resolved()
+  };
+  assert!(app::cli::trust::is_trusted(&server).unwrap());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn init_leaves_a_project_file_already_there_without_a_terminal() {
   use super::support::Fixture;
   let fixture = Fixture::new().await;

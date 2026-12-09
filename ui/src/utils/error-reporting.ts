@@ -2,6 +2,7 @@ import * as Sentry from "@sentry/vue";
 import type { App } from "vue";
 import type { Router } from "vue-router";
 import type { ErrorReportingConfig } from "~/services/bootstrap.api";
+import { ApiError } from "~/services/http.client";
 
 /**
  * Sends the UI's errors and traces to the Sentry project the server names.
@@ -33,7 +34,8 @@ export function startErrorReporting(
       httpBodies: [],
       urlQueryParams: false,
     },
-    beforeSend: (event) => scrubEvent(event, scrub),
+    beforeSend: (event, hint) =>
+      scrubEvent(event, scrub, hint.originalException),
     beforeBreadcrumb: (breadcrumb) => scrubBreadcrumb(breadcrumb, scrub),
     beforeSendSpan: (span) => scrubSpan(span, scrub),
   });
@@ -51,10 +53,12 @@ const URL_OR_PATH =
  * An attribute the SDK copies into element selectors for click breadcrumbs
  * and web vitals spans. The UI puts secret, project and environment names
  * and the CLI approval code into these. Values aren't escaped, so the match
- * runs to the `"]` that ends the attribute rather than the first quote.
+ * runs to the `"]` that ends the attribute rather than the first quote. A
+ * logged element, `[HTMLElement: div[title="..."]]`, closes with one more
+ * `]`.
  */
 const SELECTOR_ATTRIBUTE =
-  /\[(?:aria-label|name|title|alt)="[\s\S]*?"\](?=\[|\s>\s|$)/g;
+  /\[(?:aria-label|name|title|alt)="[\s\S]*?"\](?=\[|\]|\s>\s|$)/g;
 
 /**
  * Cuts `text` down to what can leave the browser. Same-origin URLs and
@@ -105,12 +109,30 @@ function routeOf(url: string, router: Router, origin: string): string {
 
 type Scrub = (text: string) => string;
 
-function scrubEvent<E extends Sentry.Event>(event: E, scrub: Scrub): E {
+/**
+ * An API error's message is the server's text, which can name a secret's
+ * key (an import error names the duplicate key). Its status and code say
+ * what failed without naming anything.
+ */
+function apiErrorSummary(error: ApiError): string {
+  return [error.status, error.firstCode].filter(Boolean).join(" ");
+}
+
+function scrubEvent<E extends Sentry.Event>(
+  event: E,
+  scrub: Scrub,
+  original?: unknown,
+): E {
   if (event.request?.url) event.request.url = scrub(event.request.url);
   if (event.transaction) event.transaction = scrub(event.transaction);
   if (event.message) event.message = scrub(event.message);
   for (const exception of event.exception?.values ?? []) {
-    if (exception.value) exception.value = scrub(exception.value);
+    if (exception.type === "ApiError") {
+      exception.value =
+        original instanceof ApiError
+          ? apiErrorSummary(original)
+          : "The request failed.";
+    } else if (exception.value) exception.value = scrub(exception.value);
     for (const frame of exception.stacktrace?.frames ?? []) {
       if (frame.filename) frame.filename = scrub(frame.filename);
       if (frame.abs_path) frame.abs_path = scrub(frame.abs_path);

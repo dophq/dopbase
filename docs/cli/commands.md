@@ -870,8 +870,8 @@ dopbase run -- npm start
 ```
 
 With a runner token, a positional reference or `DOPBASE_ENV` only checks the
-token. A reference to another environment stops `run` before the child starts,
-and the saved default is ignored.
+token. A reference to another environment stops `run` before the child starts.
+The project file's environment and the saved default are ignored.
 
 Automation may set `DOPBASE_ENV` instead:
 

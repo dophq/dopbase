@@ -1,3 +1,4 @@
+use app::utils::private_file;
 use std::sync::{Arc, Barrier};
 
 #[test]
@@ -112,4 +113,30 @@ fn create_if_missing_reports_other_write_errors_with_the_path() {
   let error = app::utils::private_file::write_if_missing(&path, b"reference").unwrap_err();
   assert!(format!("{error:#}").contains(&path.display().to_string()));
   assert_eq!(std::fs::read(parent).unwrap(), b"keep");
+}
+
+#[test]
+fn a_folder_created_private_is_private() {
+  let directory = tempfile::TempDir::new().unwrap();
+  let path = directory.path().join("data");
+
+  private_file::create_dir(&path).unwrap();
+
+  assert!(private_file::is_private_dir(&path).unwrap());
+}
+
+#[test]
+fn a_folder_others_can_open_is_not_private() {
+  let directory = tempfile::TempDir::new().unwrap();
+  let path = directory.path().join("shared");
+  std::fs::create_dir(&path).unwrap();
+  // On Windows a plain new folder inherits its parent's entries instead of
+  // having a protected list of its own.
+  #[cfg(unix)]
+  {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+  }
+
+  assert!(!private_file::is_private_dir(&path).unwrap());
 }

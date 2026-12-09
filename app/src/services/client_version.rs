@@ -45,13 +45,15 @@ pub fn require_cli(
   }
 }
 
-/// The refusal a CLI at `found` gets from a route that needs `min`.
+/// The refusal a CLI at `found` gets from a route that needs `min`. Every
+/// CLI has `dopbase update`, and it knows the steps for its own platform,
+/// which this server can't tell from the request.
 pub fn upgrade_message(
   min: Version,
   found: Version,
 ) -> String {
   format!(
-    "This server needs Dopbase CLI {} or newer, and this one is {}. Update it with: curl -fsSL https://dopbase.com/install.sh | sh",
+    "This server needs Dopbase CLI {} or newer, and this one is {}. Run dopbase update to see how to update it.",
     version::display(min),
     version::display(found)
   )

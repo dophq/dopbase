@@ -244,6 +244,10 @@ fn any_saved(directory: &Path) -> Result<bool> {
 
 /// Moves the old single login file into `logins/`. The new file is written
 /// before the old one is deleted, so a failure leaves the login in place.
+///
+/// Two commands started together after an upgrade can both read the old
+/// file. A login already in `logins/` is newer than it, so it stays, and an
+/// old file the other command already deleted counts as moved.
 fn migrate_legacy(directory: &Path) -> Result<()> {
   let legacy_path = directory.join(LEGACY_SESSION_FILENAME);
   let stored = match fs::read(&legacy_path) {
@@ -258,18 +262,25 @@ fn migrate_legacy(directory: &Path) -> Result<()> {
   if legacy.token.is_empty() {
     bail!("saved Dopbase session is invalid. Run dopbase logout and dopbase login");
   }
-  write_slot(
-    directory,
-    &slot_path(directory, &legacy.server_url, Slot::Login),
-    &SessionPayload {
-      server: legacy.server_url,
-      token: legacy.token,
-      email: legacy.email,
-      folder: None,
-    },
-  )?;
-  fs::remove_file(&legacy_path)
-    .with_context(|| format!("failed to remove {}", legacy_path.display()))
+  let login_path = slot_path(directory, &legacy.server_url, Slot::Login);
+  if !login_path.exists() {
+    write_slot(
+      directory,
+      &login_path,
+      &SessionPayload {
+        server: legacy.server_url,
+        token: legacy.token,
+        email: legacy.email,
+        folder: None,
+      },
+    )?;
+  }
+  match fs::remove_file(&legacy_path) {
+    Err(error) if error.kind() != ErrorKind::NotFound => {
+      Err(error).with_context(|| format!("failed to remove {}", legacy_path.display()))
+    }
+    _ => Ok(()),
+  }
 }
 
 fn decrypt<T: for<'de> Deserialize<'de>>(

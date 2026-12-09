@@ -4,8 +4,9 @@
 
 use super::{
   client::CliCancelled,
-  local_config::{ResolvedServer, ServerSource},
-  prompt, session,
+  commands::insecure_transport_warning,
+  local_config::{self, ResolvedServer, ServerSource},
+  output, prompt, session,
 };
 use crate::constants::config::ENV_SERVER;
 use anyhow::{Context, Result, bail};
@@ -23,6 +24,11 @@ const TRUSTED_SERVERS_FILENAME: &str = "trusted-servers";
 pub fn ensure(server: &ResolvedServer) -> Result<()> {
   if is_trusted(server)? {
     return Ok(());
+  }
+  // `connect` warns about the same URL. Without this, one yes here would
+  // send passwords and secrets unencrypted without that warning ever shown.
+  if server.url.starts_with("http://") {
+    output::print_warning(&insecure_transport_warning(&server.url));
   }
   if !io::stdin().is_terminal() {
     bail!(
@@ -46,6 +52,17 @@ pub fn ensure(server: &ResolvedServer) -> Result<()> {
 /// Whether credentials may go to the active server without asking.
 pub fn is_trusted(server: &ResolvedServer) -> Result<bool> {
   if !matches!(server.source, ServerSource::Project) {
+    return Ok(true);
+  }
+  // A project file naming the server your global file saves picks nothing
+  // you didn't pick yourself.
+  if server
+    .config
+    .server
+    .as_deref()
+    .and_then(|saved| local_config::normalize(saved).ok())
+    .is_some_and(|saved| saved == server.url)
+  {
     return Ok(true);
   }
   // A saved credential counts only once it decrypts and names this server.

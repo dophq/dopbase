@@ -43,11 +43,14 @@ $expected = ((Select-String -Path checksums.txt -SimpleMatch "  $zip").Line -spl
 if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $expected) { throw "Checksum mismatch" }
 $dir = "$env:LOCALAPPDATA\Programs\Dopbase"
 Expand-Archive $zip -DestinationPath $dir -Force
-[Environment]::SetEnvironmentVariable("Path", [Environment]::GetEnvironmentVariable("Path", "User") + ";$dir", "User")
+$path = [Environment]::GetEnvironmentVariable("Path", "User")
+if (($path -split ";") -notcontains $dir) {
+  [Environment]::SetEnvironmentVariable("Path", ((@($path, $dir) | Where-Object { $_ }) -join ";"), "User")
+}
 ```
 
-Open a new terminal so it sees the new `PATH`. There is no PowerShell
-installer yet.
+Open a new terminal so it sees the new `PATH`. Run the same steps to update;
+the folder is only added to `PATH` once. There is no PowerShell installer yet.
 
 Add the reported installation directory to `PATH` if the installer asks you
 to, then confirm the installation:

@@ -2,6 +2,7 @@ import * as Sentry from "@sentry/vue";
 import { createApp } from "vue";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { router } from "~/router";
+import { ApiError } from "~/services/http.client";
 import { scrubText, startErrorReporting } from "./error-reporting";
 
 vi.mock("@sentry/vue", () => ({
@@ -68,6 +69,16 @@ describe("scrubText", () => {
         ORIGIN,
       ),
     ).toBe('td.px-2 > button.inline-flex[type="button"]');
+  });
+
+  it("drops those attributes from an element logged inside other text", () => {
+    expect(
+      scrubText(
+        'Clicked [HTMLElement: button[title="Delete payments?"]] twice',
+        router,
+        ORIGIN,
+      ),
+    ).toBe("Clicked [HTMLElement: button] twice");
   });
 
   it("replaces this server's hostname", () => {
@@ -144,6 +155,27 @@ describe("startErrorReporting", () => {
     expect(event.debug_meta?.images?.[0]).toMatchObject({
       code_file: "/assets/a.js",
     });
+  });
+
+  it("sends an API error's code instead of the server's message", () => {
+    const error = new ApiError(
+      400,
+      { SECRET_IMPORT_INVALID: "STRIPE_SECRET_KEY is listed twice." },
+      "STRIPE_SECRET_KEY is listed twice.",
+    );
+    const event = start().beforeSend!(
+      {
+        type: undefined,
+        exception: {
+          values: [{ type: "ApiError", value: error.message }],
+        },
+      },
+      { originalException: error },
+    ) as Sentry.ErrorEvent;
+
+    expect(event.exception?.values?.[0]?.value).toBe(
+      "400 SECRET_IMPORT_INVALID",
+    );
   });
 
   it("scrubs breadcrumbs as they are recorded", () => {

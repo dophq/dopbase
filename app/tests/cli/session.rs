@@ -396,6 +396,22 @@ fn an_old_single_login_moves_to_its_server_on_first_read() {
   assert!(login_path(&server).exists());
 }
 
+/// Two commands started together after an upgrade both find the old file.
+/// The one that moves it second must not replace a login saved meanwhile.
+#[test]
+fn an_old_login_does_not_replace_a_newer_one_for_the_same_server() {
+  let directory = TempDir::new().unwrap();
+  let server = server(&directory, "https://dopbase.example.com");
+  session::save(&server, "dbs_newer", None).unwrap();
+  write_legacy(
+    &directory,
+    br#"{"server_url":"https://dopbase.example.com","token":"dbs_legacy"}"#,
+  );
+
+  assert_eq!(session::load(&server).unwrap().unwrap().token, "dbs_newer");
+  assert!(!directory.path().join("session").exists());
+}
+
 #[test]
 fn an_old_login_for_another_server_moves_but_stays_with_it() {
   let directory = TempDir::new().unwrap();

@@ -178,9 +178,7 @@ impl ResolvedServer {
   }
 
   /// The environment the project file picks, without the global default.
-  /// A runner token checks against this one only: the global default
-  /// belongs to the person, not the repository.
-  pub fn project_environment(&self) -> Option<EnvironmentSelection> {
+  fn project_environment(&self) -> Option<EnvironmentSelection> {
     let file = self.project_file.as_ref()?;
     if let Some((branch, environment)) = file.branch_environment() {
       return Some(EnvironmentSelection {

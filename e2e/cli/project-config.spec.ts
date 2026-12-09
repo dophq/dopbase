@@ -1291,15 +1291,18 @@ test(
 );
 
 test(
-  "a project's runner token is checked against the project file's environment",
+  "a project's runner token ignores the project file's environment",
   {
     tag: "@config",
     annotation: about(
-      "A runner token reaches one environment. When the project file names another, `run` refuses and names the file the environment came from.",
+      "A committed project file often names a development environment. A runner token in that checkout still runs its own environment, so a production deploy from the repository starts.",
     ),
   },
   async () => {
-    const { project, env } = await environments(["staging", "production"]);
+    const { project, env, where } = await environments([
+      "staging",
+      "production",
+    ]);
     const { token } = await runnerToken(env.staging);
     const c = await client({ signedIn: true });
     const dir = await repo({
@@ -1310,15 +1313,10 @@ test(
     await saveFolderToken(c, dir, token).ok();
     const result = await step(
       "dopbase run with a staging token, file says production",
-      async () => runWhere(c, dir).fails(1),
+      async () => runWhere(c, dir).ok(),
     );
-    await step("It refuses and names the project file", async () => {
-      expect(result.stderr).toContain(
-        `The runner token cannot access ${project.name}/production.`,
-      );
-      expect(result.stderr).toContain(
-        `${project.name}/production came from ${join(dir, "dopbase.json")}.`,
-      );
+    await step("It runs the token's own environment", async () => {
+      expect(result.stdout).toBe(where.staging);
     });
   },
 );

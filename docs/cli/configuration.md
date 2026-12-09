@@ -140,9 +140,13 @@ computer hasn't used, Dopbase asks before it sends any credential:
 ? Trust this server https://dopbase.example.com and continue? (y/N)
 ```
 
+For a plain `http://` server, the question comes after the same warning
+`dopbase connect` shows: the traffic isn't encrypted.
+
 A yes adds the server to `trusted-servers` beside `dopbase.toml`, and Dopbase
-doesn't ask again. A server you already have a login or a folder token for
-counts as confirmed. Without a terminal the command stops and tells you to
+doesn't ask again. A server you already have a login or a folder token for,
+or the one your global file saves, counts as confirmed, and so does the
+server `dopbase init` writes into the project file. Without a terminal the command stops and tells you to
 confirm it in a terminal or set `DOPBASE_SERVER`. A server from `--server`,
 `DOPBASE_SERVER` or the global file is your own choice, so Dopbase never asks
 about it.
@@ -252,8 +256,10 @@ saved here.
 
 On macOS and Linux, the data directory, `logins/` and `folders/` are mode
 `0700`, and `session-key` and every saved login and folder token are mode
-`0600`. On Windows they inherit the access control of your user profile
-folder, which other standard users can't open. Keeping the key in its own file
+`0600`. On Windows, a data directory Dopbase creates can only be opened by
+you, SYSTEM and Administrators, and everything in it inherits that. A folder
+that already exists, such as one you made for `--data-dir`, keeps the access
+it has. Keeping the key in its own file
 protects a copied login file by itself, but an attacker that can read both
 can decrypt the token. Use
 `DOPBASE_TOKEN` when a deployment platform or CI system manages the credential.
@@ -405,8 +411,9 @@ A bare name from any of these gets the project in front: the project file's
 `project`, or the global one while its server is active.
 
 A runner token skips this order. It always runs its own environment, ignores the
-saved default, and treats a positional reference or `DOPBASE_ENV` as a check: one
-that names another environment stops the run.
+project file's environment and the saved default, and treats a positional
+reference or `DOPBASE_ENV` as a check: one that names another environment stops
+the run.
 
 Set or clear the default with `dopbase env default <ENVIRONMENT_REF>` and
 `dopbase env default --clear`. The default belongs to the saved server, so a

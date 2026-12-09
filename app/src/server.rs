@@ -150,16 +150,24 @@ pub fn router(state: AppState) -> Router {
     );
     router = router.merge(SwaggerUi::new(api::docs::UI).url(api::docs::OPENAPI, openapi));
   }
-  router
+  let router = router
     .fallback(static_fallback)
     .layer(DefaultBodyLimit::max(3 * 1024 * 1024))
     .layer(middleware::from_fn(request_timeout))
     .layer(middleware::from_fn(middlewares::cli_version::check))
-    .layer(TraceLayer::new_for_http())
-    .layer(middleware::from_fn(
-      middlewares::error_reporting::transaction,
-    ))
-    .layer(NewSentryLayer::<axum::extract::Request>::new_from_top())
+    .layer(TraceLayer::new_for_http());
+  // `main` starts Sentry from the same setting. Without it both layers
+  // would do their work on every request for nothing.
+  let router = if state.config.error_reporting.is_some() {
+    router
+      .layer(middleware::from_fn(
+        middlewares::error_reporting::transaction,
+      ))
+      .layer(NewSentryLayer::<axum::extract::Request>::new_from_top())
+  } else {
+    router
+  };
+  router
     .layer(PropagateRequestIdLayer::new(request_id.clone()))
     .layer(SetRequestIdLayer::new(request_id, MakeRequestUuid))
     .layer(middleware::map_response(normalize_error_response))

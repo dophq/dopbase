@@ -58,7 +58,7 @@ fn the_refusal_names_both_versions_and_how_to_update() {
   assert_eq!(error.status, 400);
   assert_eq!(
     error.errors[CLI_UPGRADE_REQUIRED],
-    "This server needs Dopbase CLI 0.2.0 or newer, and this one is 0.1.9. Update it with: curl -fsSL https://dopbase.com/install.sh | sh"
+    "This server needs Dopbase CLI 0.2.0 or newer, and this one is 0.1.9. Run dopbase update to see how to update it."
   );
   assert!(require_cli(&HeaderMap::new(), MIN_CLI_VERSION).is_ok());
 }

@@ -233,12 +233,18 @@ jobs:
             --component clippy
           rustup default "${RUST_VERSION}"
 
+      # A pull request into a release branch restores the branch's cache and
+      # doesn't save its own, which only that pull request could read: those
+      # entries filled the repository's 10 GB cache until GitHub evicted the
+      # branch caches. The release pull request into main and stacked pull
+      # requests have no branch cache to read, so they keep saving.
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           workspaces: app -> target
           key: ci
           cache-workspace-crates: false
+          save-if: ${{ github.event_name != 'pull_request' || !startsWith(github.base_ref, 'release/') }}
 
       - name: Install Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -300,6 +306,8 @@ jobs:
           workspaces: app -> target
           key: ci-windows
           cache-workspace-crates: false
+          # Saves as in the Linux job.
+          save-if: ${{ github.event_name != 'pull_request' || !startsWith(github.base_ref, 'release/') }}
 
       - name: Install Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0

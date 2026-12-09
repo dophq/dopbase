@@ -68,6 +68,16 @@ mod secret_values {
   }
 
   #[test]
+  fn format_names_match_what_the_api_reads() {
+    for format in GenerateFormat::ALL {
+      assert_eq!(
+        serde_json::to_value(format).unwrap(),
+        serde_json::json!(format.as_str())
+      );
+    }
+  }
+
+  #[test]
   fn sizes_outside_the_range_are_refused() {
     for bytes in [15, 1025, u32::MAX] {
       let error = secret_value(GenerateFormat::Hex, bytes).unwrap_err();

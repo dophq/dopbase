@@ -36,6 +36,20 @@ pub enum GenerateFormat {
   Base64url,
 }
 
+impl GenerateFormat {
+  pub const ALL: [Self; 4] = [Self::Base62, Self::Hex, Self::Base64, Self::Base64url];
+
+  /// The name the API and `--generate` use, the same as its serde name.
+  pub const fn as_str(self) -> &'static str {
+    match self {
+      Self::Base62 => "base62",
+      Self::Hex => "hex",
+      Self::Base64 => "base64",
+      Self::Base64url => "base64url",
+    }
+  }
+}
+
 /// The range a caller may ask for, in bytes of entropy. 16 bytes is the
 /// smallest key AES takes; 1024 keeps every format under the 64 KiB value
 /// limit with room to spare.

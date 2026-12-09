@@ -1604,7 +1604,13 @@ fn secret_set_generate_reads_a_format_and_an_optional_size() {
 
 #[test]
 fn secret_set_generate_refuses_unknown_formats_and_sizes() {
-  for value in ["base32", "hex:15", "hex:1025", "hex:abc", "hex:"] {
+  for (value, reason) in [
+    ("base32", "is not a format"),
+    ("hex:15", "from 16 to 1024"),
+    ("hex:1025", "from 16 to 1024"),
+    ("hex:abc", "is not a number of bytes"),
+    ("hex:", "is not a number of bytes"),
+  ] {
     let error = Cli::try_parse_from([
       "dopbase",
       "secret",
@@ -1616,6 +1622,7 @@ fn secret_set_generate_refuses_unknown_formats_and_sizes() {
     .err()
     .unwrap_or_else(|| panic!("{value} should be refused"));
     assert_eq!(error.kind(), ErrorKind::ValueValidation, "{value}: {error}");
+    assert!(error.to_string().contains(reason), "{value}: {error}");
   }
 }
 

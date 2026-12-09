@@ -276,7 +276,8 @@ Examples:
   dopbase secret set payment-service/production WEBHOOK_SECRET --generate=hex
   dopbase secret set payment-service/production PAYLOAD_KEY --generate=base64:32
 
-Without --stdin, Dopbase uses a masked prompt and displays * for each character.
+Without --stdin, --file or --generate,
+Dopbase uses a masked prompt and displays * for each character.
 
 With --file, Dopbase stores the file and remembers its name, in lower case
 with spaces turned into -. A text file is stored as it is. A binary file is stored as base64 text. A text file can be up
@@ -336,7 +337,7 @@ Examples:
 ";
 
 /// `FORMAT` or `FORMAT:BYTES` for --generate. A format without a size gets
-/// the server's default of 32 bytes.
+/// `DEFAULT_GENERATE_BYTES`, the same default the server uses.
 fn parse_generate(value: &str) -> Result<GenerateSpec, String> {
   let (name, bytes) = match value.split_once(':') {
     Some((name, bytes)) => (
@@ -347,17 +348,13 @@ fn parse_generate(value: &str) -> Result<GenerateSpec, String> {
     ),
     None => (value, DEFAULT_GENERATE_BYTES),
   };
-  let format = match name.to_ascii_lowercase().as_str() {
-    "base62" => GenerateFormat::Base62,
-    "hex" => GenerateFormat::Hex,
-    "base64" => GenerateFormat::Base64,
-    "base64url" => GenerateFormat::Base64url,
-    _ => {
-      return Err(format!(
-        "{name:?} is not a format; use base62, hex, base64 or base64url"
-      ));
-    }
-  };
+  let format = GenerateFormat::ALL
+    .into_iter()
+    .find(|format| format.as_str().eq_ignore_ascii_case(name))
+    .ok_or_else(|| {
+      let names: Vec<&str> = GenerateFormat::ALL.map(GenerateFormat::as_str).to_vec();
+      format!("{name:?} is not a format; use {}", names.join(", "))
+    })?;
   if !GENERATE_BYTES.contains(&bytes) {
     return Err(format!(
       "bytes must be from {} to {}",

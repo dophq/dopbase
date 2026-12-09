@@ -4,7 +4,7 @@ use crate::utils::env_layout::valid_key;
 use crate::{
   cli::{client, local_config},
   constants::api as api_paths,
-  modules::secrets::model::{GenerateFormat, GenerateSpec, SecretFile, SecretFileInput},
+  modules::secrets::model::{GenerateSpec, SecretFile, SecretFileInput},
 };
 use anyhow::{Context, Result, bail};
 use reqwest::Method;
@@ -234,7 +234,7 @@ pub(crate) async fn execute(
         if let Some(spec) = generate {
           fields.push((
             "Generated:",
-            format!("{}, {} bytes", format_name(spec.format), spec.bytes),
+            format!("{}, {} bytes", spec.format.as_str(), spec.bytes),
           ));
         }
         if let Some(file) = &saved.file {
@@ -637,13 +637,4 @@ fn describe_version(item: &Value) -> String {
     actor_label(item),
     output::timestamp(item, "createdAt")
   )
-}
-
-fn format_name(format: GenerateFormat) -> &'static str {
-  match format {
-    GenerateFormat::Base62 => "base62",
-    GenerateFormat::Hex => "hex",
-    GenerateFormat::Base64 => "base64",
-    GenerateFormat::Base64url => "base64url",
-  }
 }

@@ -58,6 +58,7 @@ reaches only the secrets you grant it.
 ## Contents
 
 - [Quick start](#quick-start)
+- [Docker](#docker)
 - [Supported platforms](#supported-platforms)
 - [Why Dopbase](#why-dopbase)
 - [How it works](#how-it-works)
@@ -70,101 +71,64 @@ reaches only the secrets you grant it.
 
 ## Quick start
 
-These five steps take you from nothing installed to an app running with its
-secrets. Only step 2 differs between Dopbase Cloud and your own server.
+1. Install the CLI on macOS or Linux. On Windows, follow the
+   [Windows steps](./docs/guide/quick-start.md).
 
-### 1. Install the CLI
+   ```bash
+   curl -fsSL https://dopbase.com/install.sh | sh
+   ```
 
-On macOS or Linux:
+2. Connect to a server. On Dopbase Cloud, sign up at
+   [dopbase.com](https://dopbase.com) and use your workspace URL:
 
-```bash
-curl -fsSL https://dopbase.com/install.sh | sh
-dopbase -v
-```
+   ```bash
+   dopbase connect <WORKSPACE_URL>
+   ```
 
-On Windows, download the zip from the
-[latest release](https://github.com/dopbase/dopbase/releases/latest) and follow
-the [Windows steps](./docs/guide/quick-start.md).
+   To host it yourself, run `dopbase server start` (or use [Docker](#docker))
+   and open the setup link it prints to create the root account. The CLI
+   talks to this local server by default.
 
-### 2. Choose a server
+3. Sign in, import your `.env` and run your app from the project folder:
 
-**Dopbase Cloud.** Sign up at [dopbase.com](https://dopbase.com), copy your
-workspace URL and connect the CLI to it:
+   ```bash
+   dopbase login
+   dopbase init
+   dopbase run my-app/development -- npm start
+   ```
 
-```bash
-dopbase connect <WORKSPACE_URL>
-```
+   `init` asks for a name like `my-app/development` and stores each line of
+   `.env` as an encrypted secret. `run` hands them to your app as environment
+   variables and writes no `.env` file.
 
-There's nothing else to install or keep running. Go to step 3.
+The [quick-start guide](./docs/guide/quick-start.md) covers each step in
+detail, and [server setup](./docs/cli/setup.md) covers setup without a
+browser.
 
-**Your own server.** Start one on this machine:
+## Docker
 
-```bash
-dopbase server start
-```
-
-The first start prints a setup link. Open it and create the root account.
-Leave this terminal open; Ctrl+C stops the server. The CLI uses this local
-server by default, so you don't need `connect`. To keep a server running in
-the background, use the [Docker image](https://hub.docker.com/r/dopbase/dopbase)
-or [systemd](./docs/cli/serve.md).
-
-<details>
-<summary>Set up without a browser</summary>
-
-The setup link also lets you restore a backup instead of creating root. To
-skip the browser, give a root email when you start the server:
+Run your own server in a container instead of a terminal:
 
 ```bash
-DOPBASE_ROOT_EMAIL=admin@dopbase.com dopbase server start
+docker run -d --name dopbase --init \
+  --stop-timeout 15 \
+  --cap-drop ALL \
+  --security-opt no-new-privileges:true \
+  -e DOPBASE_ROOT_EMAIL=root@dopbase.com \
+  -e DOPBASE_PUBLIC_URL=http://localhost:8840 \
+  -p 127.0.0.1:8840:8840 \
+  -v dopbase-data:/data \
+  dopbase/dopbase:latest
+docker logs dopbase
 ```
 
-It creates root and prints a generated password once, so save it. Later starts
-ignore the email and keep the account. Docker, systemd or redirected output can
-keep that password in logs.
-
-`dopbase server setup` walks you through setup in the terminal.
-`server setup --email` generates a password and exits, and
-`server setup --web --email` prefills the browser form. With the web UI
-disabled, give a root email or finish terminal setup first. An interrupted
-factory reset still needs explicit setup.
-
-</details>
-
-### 3. Sign in
-
-In a new terminal:
-
-```bash
-dopbase login
-```
-
-### 4. Add your project
-
-From a folder that has a `.env` file:
-
-```bash
-cd my-app
-dopbase init
-```
-
-`init` asks for a name such as `my-app/development`, creates that project and
-environment, and stores every line of `.env` as an encrypted secret. Then it
-offers to delete the `.env` file. It doesn't set up the server; that's step 2.
-
-### 5. Run your app
-
-```bash
-dopbase run my-app/development -- npm start
-```
-
-Your app gets its secrets as environment variables, and no `.env` file is
-written. `dopbase secret list my-app/development` shows the names you stored,
-and your server's address opens the Admin UI in a browser.
-
-Next, [import JSON, YAML or TOML files](./docs/guide/import-env.md),
-[give an AI agent its own token](./docs/ui/users.md), or read the full
-[quick-start guide](./docs/guide/quick-start.md).
+The log shows the root account's generated password once, so treat it as
+sensitive. Sign in at http://localhost:8840, then point the CLI at it with
+`dopbase connect http://localhost:8840`. The `dopbase-data` volume holds the
+database and the master key; protect it like the secrets themselves. Pin a
+version tag such as `dopbase/dopbase:0.2.3` in production. Compose,
+configuration and upgrade notes are on
+[Docker Hub](https://hub.docker.com/r/dopbase/dopbase).
 
 ## Supported platforms
 

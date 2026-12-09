@@ -823,6 +823,46 @@ describe("SecretFormDialog generate", () => {
     expect(warning()).not.toBeNull();
   });
 
+  it("doesn't warn about running apps when adding a secret", async () => {
+    await openCreate();
+
+    await chooseGenerate();
+
+    expect(
+      document.querySelector('[data-testid="secret-rotate-warning"]'),
+    ).toBeNull();
+  });
+
+  it("hides Trim whitespace while generating", async () => {
+    await openCreate();
+
+    await chooseGenerate();
+
+    expect(
+      document.querySelector('[data-testid="secret-trim-spaces"]'),
+    ).toBeNull();
+  });
+
+  it("saves a file picked after choosing Generate, without generating", async () => {
+    await openCreate();
+    await chooseGenerate();
+    await pickFiles(new File(["pem"], "server.pem"));
+    await vi.waitFor(() =>
+      expect(
+        document.querySelector('[data-testid="secret-file-chip"]'),
+      ).not.toBeNull(),
+    );
+
+    submit();
+    await nextTick();
+
+    expect(save).toHaveBeenCalledWith("SERVER_PEM", "pem", {
+      name: "server.pem",
+      encoding: "text",
+    });
+    expect(generate).not.toHaveBeenCalled();
+  });
+
   it("rotates a secret to a new value of the kind picked", async () => {
     await openEdit(API_KEY);
     await chooseGenerate("hex");

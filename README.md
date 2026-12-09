@@ -22,19 +22,6 @@
 </p>
 
 <p align="center">
-  <a href="#quick-start">Quick start</a> |
-  <a href="#cli-reference">CLI reference</a> |
-  <a href="#demo">Demo</a> |
-  <a href="#why-dopbase">Why Dopbase</a> |
-  <a href="https://dopbase.com/how-it-works">How it works</a> |
-  <a href="https://docs.dopbase.com">Documentation</a> |
-  <a href="./SECURITY.md">Security</a> |
-  <a href="https://github.com/dopbase/dopbase/discussions">Discussions</a> |
-  <a href="./CONTRIBUTING.md">Contributing</a> |
-  <a href="./CODE_OF_CONDUCT.md">Code of conduct</a>
-</p>
-
-<p align="center">
   <img src="./assets/product-of-the-day.svg" alt="Product of the Day: Secret Manager" width="260" />
 </p>
 
@@ -46,7 +33,7 @@
   <sub>The Admin UI ships inside the Dopbase executable, so there is no separate frontend to deploy.</sub>
 </p>
 
-Dopbase replaces your `.env` files. Secrets live on your own server or on
+[Dopbase](https://dopbase.com) replaces your `.env` files. Secrets live on your own server or on
 Dopbase Cloud, grouped by project and environment, and `dopbase run` hands
 them to your app when it starts. An AI coding agent gets its own token that
 reaches only the secrets you grant it.
@@ -79,10 +66,10 @@ reaches only the secrets you grant it.
    ```
 
 2. Connect to a server. On Dopbase Cloud, sign up at
-   [dopbase.com](https://dopbase.com) and use your workspace URL:
+   [dopbase.com](https://console.dopbase.com/signup) and use your workspace URL:
 
    ```bash
-   dopbase connect <WORKSPACE_URL>
+   dopbase connect <SERVER_URL|WORKSPACE_URL>
    ```
 
    To host it yourself, run `dopbase server start` (or use [Docker](#docker))
@@ -119,6 +106,7 @@ docker run -d --name dopbase --init \
   -p 127.0.0.1:8840:8840 \
   -v dopbase-data:/data \
   dopbase/dopbase:latest
+
 docker logs dopbase
 ```
 

@@ -193,9 +193,18 @@ pub mod secrets {
     super::with_query(&export(environment_id), "files", "exclude")
   }
 
-  /// The export with `${KEY}` references filled in, as an app gets them.
-  pub fn export_resolved(environment_id: &str) -> String {
-    super::with_query(&export(environment_id), "references", "resolve")
+  /// The export the `export` command asks for: `${KEY}` references filled
+  /// in, as an app gets them, unless `raw`, and only `keys` unless empty.
+  pub fn export_for(
+    environment_id: &str,
+    raw: bool,
+    keys: &[String],
+  ) -> String {
+    let references = if raw { "" } else { "resolve" };
+    super::with_params(
+      &export(environment_id),
+      &[("references", references), ("keys", &keys.join(","))],
+    )
   }
 
   pub fn runtime(environment_id: &str) -> String {

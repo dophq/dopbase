@@ -326,6 +326,29 @@ async fn export_only_writes_the_named_keys_with_references_filled_in() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn export_only_is_audited_as_only_the_named_keys() {
+  use super::support::output;
+  let (fixture, id, token) = only_fixture().await;
+  let mut command = fixture.command();
+  command
+    .env("DOPBASE_TOKEN", &token)
+    .args(["export", &id, "--stdout", "--only", "DB_URL"]);
+  let exported = output(command, None).await;
+  assert!(exported.status.success(), "{exported:?}");
+  let audits = fixture
+    .request(
+      reqwest::Method::GET,
+      "/api/v1/audit-events?action=secret.exported",
+      None,
+    )
+    .await;
+  assert_eq!(
+    audits["items"][0]["metadata"],
+    json!({"count":1,"keys":["DB_URL"]})
+  );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn export_only_stops_on_a_missing_key_and_keeps_the_file() {
   use super::support::{failure, output};
   let (fixture, id, token) = only_fixture().await;

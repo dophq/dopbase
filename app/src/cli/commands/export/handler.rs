@@ -39,11 +39,7 @@ pub(crate) async fn execute(
   let env = environment::resolve_environment(&api, &environment).await?;
   let id = environment::env_id(&env)?;
   // Final values, as `dopbase run` gets them, unless asked for the stored text.
-  let path = if raw {
-    api::secrets::export(id)
-  } else {
-    api::secrets::export_resolved(id)
-  };
+  let path = api::secrets::export_for(id, raw, &only);
   let data = api.request(Method::POST, &path, None).await?;
   let mut entries = pick(parse_entries(&data)?, &only, allow_missing)?;
   if matches!(format, ExportFormat::Shell) {
@@ -74,9 +70,11 @@ pub(crate) async fn execute(
 
 /// Keeps the `--only` keys. A named key that isn't stored stops the export
 /// before anything is written, unless `allow_missing`, which warns instead.
-/// Without `--raw` the server filled in references from the whole
-/// environment, so a kept key that points at a dropped one still comes out
-/// complete. With `--raw` it keeps the `${KEY}` text.
+/// The server already sent only these keys; a server older than the `keys`
+/// filter sends them all, so they are filtered here too. Without `--raw` the
+/// server filled in references from the whole environment, so a kept key
+/// that points at a dropped one still comes out complete. With `--raw` it
+/// keeps the `${KEY}` text.
 fn pick(
   entries: Vec<SecretInput>,
   only: &[String],

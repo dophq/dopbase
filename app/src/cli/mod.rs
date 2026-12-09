@@ -24,6 +24,7 @@ pub mod secret_file;
 pub mod secret_format;
 #[doc(hidden)]
 pub mod session;
+mod shell_env;
 #[doc(hidden)]
 pub mod trust;
 #[doc(hidden)]

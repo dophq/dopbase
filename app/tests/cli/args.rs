@@ -195,6 +195,45 @@ fn run_selection_flags_reject_empty_or_invalid_keys() {
 }
 
 #[test]
+fn export_only_repeats_and_splits_on_commas() {
+  let cli = Cli::try_parse_from([
+    "dopbase",
+    "export",
+    "env_482731",
+    "--stdout",
+    "--only",
+    "API_KEY,DATABASE_URL",
+    "--only",
+    "OPTIONAL_KEY",
+    "--allow-missing",
+  ])
+  .unwrap();
+  let Command::Export(ExportArgs {
+    only,
+    allow_missing,
+    ..
+  }) = cli.command
+  else {
+    panic!("expected export command");
+  };
+  assert_eq!(only, ["API_KEY", "DATABASE_URL", "OPTIONAL_KEY"]);
+  assert!(allow_missing);
+}
+
+#[test]
+fn export_only_rejects_invalid_keys_and_a_lone_allow_missing() {
+  for arguments in [
+    &["--only", "1KEY"][..],
+    &["--only", "API_KEY,,DATABASE_URL"],
+    &["--allow-missing"],
+  ] {
+    let mut argv = vec!["dopbase", "export", "env_482731", "--stdout"];
+    argv.extend_from_slice(arguments);
+    assert!(Cli::try_parse_from(&argv).is_err(), "{arguments:?}");
+  }
+}
+
+#[test]
 fn login_does_not_accept_the_short_token_flag() {
   assert!(Cli::try_parse_from(["dopbase", "login", "-t"]).is_err());
 }
@@ -495,6 +534,23 @@ fn secret_commands_parse_format_options() {
     docker_export.command,
     Command::Export(ExportArgs {
       format: Some(ExportFormat::Docker),
+      ..
+    })
+  ));
+
+  let shell_export = Cli::try_parse_from([
+    "dopbase",
+    "export",
+    "storefront/development",
+    "--stdout",
+    "--format",
+    "shell",
+  ])
+  .unwrap();
+  assert!(matches!(
+    shell_export.command,
+    Command::Export(ExportArgs {
+      format: Some(ExportFormat::Shell),
       ..
     })
   ));

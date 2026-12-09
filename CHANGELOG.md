@@ -6,6 +6,14 @@ All notable changes to Dopbase are documented in this file.
 
 ### Added
 
+- `dopbase export --only API_KEY,DATABASE_URL` writes just those secrets, in
+  any format. A key that isn't stored stops the export before anything is
+  written; `--allow-missing` warns and exports the rest. The audit log still
+  records the whole environment as exported. See
+  [import and export](docs/cli/commands.md#import-and-export).
+- `dopbase export --format shell` writes `export KEY='value'` lines that a
+  shell can `source` or `eval` without expanding `$` or running backticks in
+  values.
 - Release binaries and Docker images send server and web UI errors, traces and
   logs to Dopbase's Sentry projects. `DOPBASE_ERROR_REPORTING=false` turns it off;
   builds from source never report. The web UI downloads the reporting code only

@@ -551,6 +551,43 @@ secrets to another environment:
 dopbase export payment-service/staging --stdout --raw
 ```
 
+To export only some secrets, name them with `--only`. Repeat the flag or
+separate keys with commas, as with `dopbase run --only`:
+
+```bash
+dopbase export payment-service/staging --output .env.ci --only API_KEY,DATABASE_URL
+```
+
+A named key that isn't stored stops the export before anything is written, and
+an existing output file stays as it was. Add `--allow-missing` to warn about
+those keys and export the rest. References are still filled in from the whole
+environment, so a `DATABASE_URL` that refers to an unnamed `DB_USER` comes out
+complete. With `--raw`, it keeps the `${DB_USER}` text. The whole environment still leaves the server, so the audit log
+records every secret in it as exported.
+
+To load secrets into the current shell, use shell format:
+
+```bash
+secrets=$(dopbase export payment-service/staging --stdout --format shell) &&
+  eval "$secrets"
+```
+
+Capture the output first, as above. `eval "$(dopbase export ...)"` succeeds even
+when the export fails, so a script would carry on without its secrets.
+
+Shell format writes `export KEY='value'` lines with every value in single
+quotes, so `$`, backticks and `\` in a value stay as they are when the output is
+sourced or passed to `eval` in `sh`, `bash` or `zsh`. Line breaks are kept inside
+the quotes. It refuses a value with a NUL byte or a key that isn't a shell
+variable name. Dotenv output isn't safe to source: a shell expands `$` and runs
+backticks inside its double quotes.
+
+Keys are exported as stored. Shell format doesn't skip the names `dopbase run`
+leaves out, such as `PATH`, `PROMPT_COMMAND` or `LD_PRELOAD`, and they stay set in
+your shell. Anyone who can write secrets in the environment can set them, so
+check the output before you load an environment someone else writes to. A
+read-only name such as `UID`, or `status` in zsh, stops `eval` partway.
+
 To inject secrets into an existing container, use Docker format:
 
 ```bash
@@ -565,8 +602,9 @@ dopbase export payment-service/staging --stdout --format docker |
 
 `--output` and `--stdout` are mutually exclusive. File output infers its format
 from the filename, while stdout defaults to dotenv. `--format` overrides either
-default. Docker format is selected explicitly with `--format docker`; it is not
-available for import or init. All output formats sort keys for stable exports.
+default. Docker and shell formats are selected explicitly with
+`--format docker` and `--format shell`; a `.sh` filename still gives dotenv, and
+neither format is available for import or init. All output formats sort keys for stable exports.
 Global `--json` controls command status output and cannot be combined with
 plaintext `--stdout`.
 

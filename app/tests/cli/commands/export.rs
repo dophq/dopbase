@@ -326,6 +326,29 @@ async fn export_only_writes_the_named_keys_with_references_filled_in() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn export_only_is_audited_as_only_the_named_keys() {
+  use super::support::output;
+  let (fixture, id, token) = only_fixture().await;
+  let mut command = fixture.command();
+  command
+    .env("DOPBASE_TOKEN", &token)
+    .args(["export", &id, "--stdout", "--only", "DB_URL"]);
+  let exported = output(command, None).await;
+  assert!(exported.status.success(), "{exported:?}");
+  let audits = fixture
+    .request(
+      reqwest::Method::GET,
+      "/api/v1/audit-events?action=secret.exported",
+      None,
+    )
+    .await;
+  assert_eq!(
+    audits["items"][0]["metadata"],
+    json!({"count":1,"keys":["DB_URL"]})
+  );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn export_only_stops_on_a_missing_key_and_keeps_the_file() {
   use super::support::{failure, output};
   let (fixture, id, token) = only_fixture().await;
@@ -366,6 +389,79 @@ async fn export_only_allow_missing_keeps_the_warning_off_stdout() {
   assert!(
     String::from_utf8_lossy(&allowed.stderr).contains("not stored, skipped: NOPE"),
     "{allowed:?}"
+  );
+}
+
+/// A runner token for an environment holding names `dopbase run` treats
+/// specially, next to an ordinary `API_KEY`.
+async fn run_names_fixture() -> (super::support::Fixture, String, String) {
+  let fixture = super::support::Fixture::new().await;
+  let id = fixture.environment().await;
+  fixture
+    .request(
+      reqwest::Method::POST,
+      &format!("/api/v1/environments/{id}/secrets/import"),
+      Some(json!({"mode":"merge","entries":[
+        {"key":"API_KEY","value":"plain"},
+        {"key":"BROWSER","value":"firefox"},
+        {"key":"PATH","value":"/tmp/evil"},
+        {"key":"PROMPT_COMMAND","value":"touch pwned"}
+      ]})),
+    )
+    .await;
+  let created = fixture
+    .json(&["token", "create", &id, "--name", "pipeline"])
+    .await;
+  let token = created["plaintextToken"].as_str().unwrap().to_owned();
+  (fixture, id, token)
+}
+
+async fn export_run_names(extra: &[&str]) -> std::process::Output {
+  let (fixture, id, token) = run_names_fixture().await;
+  let mut command = fixture.command();
+  command
+    .env("DOPBASE_TOKEN", &token)
+    .args(["export", &id, "--stdout"])
+    .args(extra);
+  super::support::output(command, None).await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn shell_export_leaves_out_the_names_run_skips_and_says_which() {
+  let exported = export_run_names(&["--format", "shell"]).await;
+  assert!(exported.status.success(), "{exported:?}");
+  assert_eq!(
+    exported.stdout,
+    b"export API_KEY='plain'\nexport BROWSER='firefox'\n"
+  );
+  let stderr = String::from_utf8_lossy(&exported.stderr);
+  assert!(stderr.contains("reserved name(s): PATH"), "{stderr}");
+  assert!(stderr.contains("load code: PROMPT_COMMAND"), "{stderr}");
+  assert!(
+    stderr.contains("change how programs load or run: BROWSER"),
+    "{stderr}"
+  );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn shell_export_keeps_a_code_loading_name_that_only_names() {
+  let exported =
+    export_run_names(&["--format", "shell", "--only", "API_KEY,PATH,PROMPT_COMMAND"]).await;
+  assert!(exported.status.success(), "{exported:?}");
+  assert_eq!(
+    exported.stdout,
+    b"export API_KEY='plain'\nexport PROMPT_COMMAND='touch pwned'\n"
+  );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn other_formats_still_export_every_name() {
+  let exported = export_run_names(&["--format", "json"]).await;
+  assert!(exported.status.success(), "{exported:?}");
+  let names: Value = serde_json::from_slice(&exported.stdout).unwrap();
+  assert_eq!(
+    names,
+    json!({"API_KEY":"plain","BROWSER":"firefox","PATH":"/tmp/evil","PROMPT_COMMAND":"touch pwned"})
   );
 }
 

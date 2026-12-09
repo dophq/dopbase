@@ -167,6 +167,16 @@ exists by the time the write runs, the request is refused with `409`
 set is kept. The Compare tab sends it when you type a value for a missing key.
 Without `createOnly`, `PUT` creates the key or stores a new version as before.
 
+## Exporting some keys
+
+`POST /api/v1/environments/{id}/secrets/export?keys=API_KEY,DATABASE_URL`
+returns only those keys. A key that isn't stored is left out without an error.
+With `references=resolve`, references still read the other keys, so a
+`DATABASE_URL` that refers to `DB_USER` comes back filled in. The response has
+no `envLayout`, and `secret.exported` records `count` and `keys` for those keys
+only. A list that names nothing, such as `keys=,`, returns
+`400 EXPORT_KEYS_INVALID`.
+
 ## Generating a value
 
 `PUT /api/v1/environments/{id}/secrets/{key}` can send `generate` instead of

@@ -9,27 +9,28 @@
       "email": "ada@dopbase.com",
       "password": "ada-fixture-password-1",
       "role": "admin",
-      "id": "usr_01M6Z5H1YF7AQ9FXC79SZRXKWC"
+      "id": "usr_01M9CQA6MG9E0JWYB0N3BQF4HK"
     },
     {
       "email": "max@dopbase.com",
       "password": "max-fixture-password-1",
       "role": "member",
-      "id": "usr_01M6Z5H1Z7FM2FQR3NGC0G4840"
+      "id": "usr_01M9CQA6N1XY67PM0AHS0NGC1M"
     }
   ],
   "agent": {
-    "id": "aia_01M6Z5H1ZY727JYJGCRSVV23J1",
+    "id": "aia_01M9CQA6NJR25RS0SRJMXK78AW",
     "name": "deploy-bot",
-    "token": "dpa_dLnCK-o4MoK5P6msOhL68ucm-BVkmXav1-B3yfP-lJo"
+    "token": "dpa_HfoiEScJtMmnz_bHMZRxov2vAr8yXahidHH3WcZ-Jq4",
+    "tokenMadeAt": "2026-12-09T06:19:36.498Z"
   },
   "project": {
-    "id": "prj_01M6Z5H1ZZ4S6Q90KAADGAFB27",
+    "id": "prj_01M9CQA6NKZY147P4VXAVCEQF1",
     "name": "shop"
   },
   "environments": {
-    "dev": "env_993746",
-    "prod": "env_233287"
+    "dev": "env_229413",
+    "prod": "env_428985"
   },
   "secrets": {
     "dev": {
@@ -47,8 +48,8 @@
     "value": "upgrade_fixture_removed_e1f79758cc42e6fe"
   },
   "runnerToken": {
-    "id": "tok_01M6Z5H205JSB4NBPBJEM0J0T4",
-    "token": "dbs_gfGUY7xJq_7OaF_U3IsMenUEPhE9d9Of64VnFCUnA3c"
+    "id": "tok_01M9CQA6NQPPPGRN81ZHEFZYSC",
+    "token": "dbs_LsCOq9IE-NsHeZbTTwz8t1llDH1K-xk0IVymg7jjE_g"
   },
   "auditEventsBefore": 22,
   "backupKey": "before-0-2.dop"

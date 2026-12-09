@@ -223,6 +223,11 @@ pub struct ExportQuery {
   /// `resolve` fills in `${KEY}` references. Without it values come back
   /// as stored.
   pub references: Option<ExportReferences>,
+  /// Comma-separated keys to export, such as `API_KEY,DB_URL`. Only these
+  /// are sent and recorded in the audit log, and the layout is left out. A
+  /// key that isn't stored is simply absent. With `references=resolve`, the
+  /// keys left out still fill in references.
+  pub keys: Option<String>,
 }
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in=Query)]

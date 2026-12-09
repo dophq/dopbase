@@ -8,12 +8,14 @@ All notable changes to Dopbase are documented in this file.
 
 - `dopbase export --only API_KEY,DATABASE_URL` writes just those secrets, in
   any format. A key that isn't stored stops the export before anything is
-  written; `--allow-missing` warns and exports the rest. The audit log still
-  records the whole environment as exported. See
+  written; `--allow-missing` warns and exports the rest. Only those keys leave
+  the server, and the audit log records just them. The export API takes the
+  same list as `?keys=`. See
   [import and export](docs/cli/commands.md#import-and-export).
 - `dopbase export --format shell` writes `export KEY='value'` lines that a
   shell can `source` or `eval` without expanding `$` or running backticks in
-  values.
+  values. Like `dopbase run`, it leaves out reserved names such as `PATH`, and
+  names that load code such as `PROMPT_COMMAND` unless `--only` names them.
 - The secrets API can make a value for you: send
   `generate: { "format": "base62", "bytes": 32 }` in place of `value`. Formats
   are Base62, hex, Base64 and Base64URL, with 16 to 1024 bytes of entropy.

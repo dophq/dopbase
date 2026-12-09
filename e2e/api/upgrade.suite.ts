@@ -20,6 +20,10 @@ import {
   QUIET,
 } from "./support.ts";
 
+const DAY = 24 * 60 * 60 * 1000;
+/** The AI agent role's longest token lifetime (`rol_ai_agent` in the baseline migration). */
+const AGENT_TOKEN_DAYS = 90;
+
 /** Restores the fixture for `version` on a fresh 0.2.0 and checks what came across. */
 export function upgradeSuite(version: string): void {
   const FIXTURE = join(import.meta.dirname, `../fixtures/upgrade/v${version}`);
@@ -357,6 +361,15 @@ export function upgradeSuite(version: string): void {
         await step(
           `The ${seed.version} agent token lists names but can't reveal (403)`,
           async () => {
+            // 0.2 ends an AI agent's token 90 days after it was made, so an
+            // older fixture holds a token the server rightly refuses.
+            const lastDay =
+              Date.parse(seed.agent.tokenMadeAt) + AGENT_TOKEN_DAYS * DAY;
+            if (!(Date.now() < lastDay)) {
+              throw new Error(
+                `The ${seed.version} fixture's agent token is past the ${AGENT_TOKEN_DAYS}-day limit. Rebuild it: bun run --cwd e2e fixture:upgrade ${seed.version}`,
+              );
+            }
             const token = await app.apiWithToken(seed.agent.token);
             const keys = expectOk(
               await token.get(`/environments/${seed.environments.dev}/secrets`),

@@ -102,6 +102,69 @@ async fn export_resolves_references_only_when_asked_and_only_while_on() {
   assert_eq!(status, 400);
 }
 
+#[tokio::test]
+async fn export_keys_sends_and_audits_only_those_keys() {
+  let (_dir, state, router) = test_app().await;
+  let (root, env) = instance(&state, &router).await;
+  let dev = &env["payments/dev"];
+  for (key, value) in [
+    ("DB_USER", "app"),
+    ("DB_URL", "pgsql://${DB_USER}@db"),
+    ("API_KEY", "left-out"),
+  ] {
+    let (status, body) = send(
+      &router,
+      "PUT",
+      &format!("/api/v1/environments/{dev}/secrets/{key}"),
+      root.cli(),
+      Some(json!({ "value": value })),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+  }
+  let (status, body) = send(
+    &router,
+    "POST",
+    &format!("/api/v1/environments/{dev}/tokens"),
+    root.cli(),
+    Some(json!({"name":"deploy","role":"runner"})),
+  )
+  .await;
+  assert_eq!(status, 201, "{body}");
+  let token = body["data"]["plaintextToken"].as_str().unwrap().to_owned();
+
+  // References still read the keys left out, and a key that isn't stored
+  // is simply absent.
+  let exported = export(&router, &token, dev, "?keys=DB_URL,NOPE&references=resolve").await;
+  assert_eq!(
+    exported,
+    std::collections::BTreeMap::from([("DB_URL".to_owned(), "pgsql://app@db".to_owned())])
+  );
+  assert_eq!(
+    export(&router, &token, dev, "?keys=API_KEY").await,
+    std::collections::BTreeMap::from([("API_KEY".to_owned(), "left-out".to_owned())])
+  );
+  let audited: String = sqlx::query_scalar(
+    "SELECT json(metadata) FROM audit_events WHERE action='secret.exported' ORDER BY seq DESC LIMIT 1",
+  )
+  .fetch_one(state.db.pool())
+  .await
+  .unwrap();
+  let audited: Value = serde_json::from_str(&audited).unwrap();
+  assert_eq!(audited["count"], 1);
+  assert_eq!(audited["keys"], json!(["API_KEY"]));
+
+  let (status, _) = send(
+    &router,
+    "POST",
+    &format!("/api/v1/environments/{dev}/secrets/export?keys=,"),
+    super::grants_access::As::Token(&token),
+    None,
+  )
+  .await;
+  assert_eq!(status, 400);
+}
+
 async fn reveal(
   router: &Router,
   token: &str,

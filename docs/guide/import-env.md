@@ -112,8 +112,9 @@ secrets=$(dopbase export payment-service/staging --stdout --format shell) &&
   eval "$secrets"
 ```
 
-Capturing the output first stops a script when the export fails. Shell format
-doesn't skip names such as `PATH` or `PROMPT_COMMAND` the way `dopbase run` does.
+Capturing the output first stops a script when the export fails. Like
+`dopbase run`, shell format leaves out names such as `PATH` and
+`PROMPT_COMMAND`.
 See [import and export](/cli/commands#import-and-export).
 
 Don't `source` a dotenv export: a shell expands `$` and runs backticks inside

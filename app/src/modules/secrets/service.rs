@@ -4,7 +4,7 @@ use crate::utils::time::Stamp;
 use crate::{
   constants::{
     errors::{
-      IMPORT_DUPLICATE_KEY, SECRET_COUNT_LIMIT_MESSAGE, SECRET_FILE_INVALID,
+      EXPORT_KEYS_INVALID, IMPORT_DUPLICATE_KEY, SECRET_COUNT_LIMIT_MESSAGE, SECRET_FILE_INVALID,
       SECRET_GENERATE_INVALID, SECRET_IS_FILE, SECRET_LIMIT_EXCEEDED,
       SECRET_TOTAL_SIZE_LIMIT_MESSAGE, TOKEN_SCOPE_INVALID,
     },
@@ -1358,7 +1358,9 @@ pub async fn export(
   id: &str,
   files: Option<ExportFiles>,
   references: Option<ExportReferences>,
+  keys: Option<&str>,
 ) -> Result<ExportSecretsResponse, HttpError> {
+  let keys = export_keys(keys)?;
   let (actor_type, actor_id, actor_label) = match identity {
     AuthIdentity::Admin { .. } => {
       require_recent_browser_auth(state, identity)?;
@@ -1387,15 +1389,30 @@ pub async fn export(
   let Snapshot {
     revision,
     mut rows,
-    env_layout,
+    mut env_layout,
   } = snapshot(state, id).await?;
   // Left-out files are never decrypted.
   if files == Some(ExportFiles::Exclude) {
     rows.retain(|row| !row.file.is_file());
   }
+  let resolve = references == Some(ExportReferences::Resolve);
+  let named = |key: &str| keys.as_ref().is_none_or(|keys| keys.contains(key));
+  // Filling in references reads the keys left out, so only then are they
+  // decrypted.
+  if !resolve {
+    rows.retain(|row| named(&row.key));
+  }
   let mut entries = decrypt_rows(state, id, &rows)?;
-  if references == Some(ExportReferences::Resolve) {
+  if resolve {
     super::references::resolve_when_on(state, &mut entries, &rows);
+    entries.retain(|entry| named(&entry.key));
+    rows.retain(|row| named(&row.key));
+  }
+  let mut details = serde_json::json!({"count":entries.len()});
+  if keys.is_some() {
+    // The layout names every key, so a partial export leaves it out.
+    env_layout = None;
+    details["keys"] = entries.iter().map(|entry| entry.key.as_str()).collect();
   }
   common::audit_standalone(
     state.db.pool(),
@@ -1407,7 +1424,7 @@ pub async fn export(
     Some(id),
     Some("environment"),
     Some(id),
-    serde_json::json!({"count":entries.len()}),
+    details,
   )
   .await?;
   Ok(ExportSecretsResponse {
@@ -1416,6 +1433,25 @@ pub async fn export(
     env_layout,
     files: file_map(&rows),
   })
+}
+/// The `keys` an export is limited to, or `None` for every key. Names are
+/// split on commas and trimmed; a list that names nothing is refused.
+fn export_keys(keys: Option<&str>) -> Result<Option<HashSet<&str>>, HttpError> {
+  let Some(keys) = keys else {
+    return Ok(None);
+  };
+  let named: HashSet<&str> = keys
+    .split(',')
+    .map(str::trim)
+    .filter(|key| !key.is_empty())
+    .collect();
+  if named.is_empty() {
+    return Err(HttpError::bad_request(
+      EXPORT_KEYS_INVALID,
+      "Name at least one key in keys, such as keys=API_KEY.",
+    ));
+  }
+  Ok(Some(named))
 }
 pub async fn runtime(
   state: &AppState,

@@ -588,8 +588,10 @@ A named key that isn't stored stops the export before anything is written, and
 an existing output file stays as it was. Add `--allow-missing` to warn about
 those keys and export the rest. References are still filled in from the whole
 environment, so a `DATABASE_URL` that refers to an unnamed `DB_USER` comes out
-complete. With `--raw`, it keeps the `${DB_USER}` text. The whole environment still leaves the server, so the audit log
-records every secret in it as exported.
+complete. With `--raw`, it keeps the `${DB_USER}` text. Only the named keys
+leave the server, and the audit log records just those. A server older than
+0.2.4 sends the whole environment and the CLI drops the rest, so its audit log
+records every secret as exported.
 
 To load secrets into the current shell, use shell format:
 
@@ -608,11 +610,14 @@ the quotes. It refuses a value with a NUL byte or a key that isn't a shell
 variable name. Dotenv output isn't safe to source: a shell expands `$` and runs
 backticks inside its double quotes.
 
-Keys are exported as stored. Shell format doesn't skip the names `dopbase run`
-leaves out, such as `PATH`, `PROMPT_COMMAND` or `LD_PRELOAD`, and they stay set in
-your shell. Anyone who can write secrets in the environment can set them, so
-check the output before you load an environment someone else writes to. A
-read-only name such as `UID`, or `status` in zsh, stops `eval` partway.
+Shell format follows the name rules of `dopbase run`, because whatever `eval`
+sets stays in your shell. It always leaves out reserved names such as `PATH` and
+`HOME`. It leaves out names that load code, such as `PROMPT_COMMAND` and
+`LD_PRELOAD`, unless `--only` names them. A warning on stderr lists what was
+left out. See
+[choose which secrets reach the application](/guide/run-an-application#choose-which-secrets-reach-the-application)
+for the full lists. The other formats write every key as stored. A read-only
+name such as `UID`, or `status` in zsh, still stops `eval` partway.
 
 To inject secrets into an existing container, use Docker format:
 

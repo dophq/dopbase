@@ -92,6 +92,9 @@ All notable changes to Dopbase are documented in this file.
   the tab, it says so.
 - When a server needs a newer CLI, it tells you to run `dopbase update`
   instead of a `curl` install line that doesn't work on Windows.
+- The README has a table of contents and a quick start that goes from
+  install to a running app in five steps, on your own server or on Dopbase
+  Cloud with `dopbase connect`.
 
 ### Fixed
 

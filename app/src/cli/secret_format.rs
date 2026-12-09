@@ -23,7 +23,8 @@ pub enum ExportFormat {
   Yaml,
   Toml,
   Docker,
-  /// `export KEY='value'` lines that a POSIX shell can `source` or `eval`.
+  // `export KEY='value'` lines that a POSIX shell can `source` or `eval`.
+  // A `///` here would show in `--help` as the only described value.
   Shell,
 }
 

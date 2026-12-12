@@ -2,7 +2,15 @@
 
 All notable changes to Dopbase are documented in this file.
 
-## Unreleased
+## 0.2.4 - 2026-12-12
+
+[Dopbase](https://dopbase.com) 0.2.4 runs on Windows x64 and has a PowerShell
+installer. A committed `dopbase.json` picks the server, project and environment
+for a repository, the server can generate secret values, and
+`dopbase export --only` sends just the keys you name. Release builds send
+errors, traces and logs to Dopbase unless `DOPBASE_ERROR_REPORTING=false`.
+Some CLI names changed, listed under **Note**. 0.2.4 doesn't migrate the
+database.
 
 ### Added
 
@@ -34,8 +42,10 @@ All notable changes to Dopbase are documented in this file.
   when reporting is on. See
   [environment variables](docs/cli/environment-variables.md).
 - Windows x64 builds. Each release adds `dopbase_<version>_windows_amd64.zip`
-  with `dopbase.exe`; [Quick start](docs/guide/quick-start.md) has the
-  PowerShell steps to check and install it. There, `dopbase run` finds
+  with `dopbase.exe`. In PowerShell,
+  `irm https://dopbase.com/install.ps1 | iex` checks it against
+  `checksums.txt`, installs it and adds it to your `PATH`; see
+  [Quick start](docs/guide/quick-start.md). On Windows, `dopbase run` finds
   `.cmd` programs such as `npm`, `--command` runs its string with `cmd /C`,
   suggested commands are PowerShell, and Ctrl+C or Ctrl+Break stops the
   server. A command started by `dopbase run` ends with Dopbase, also when the
@@ -57,25 +67,14 @@ All notable changes to Dopbase are documented in this file.
   project only, the choice it offers first. It works only with the server it
   was saved for. When the server refuses it, Dopbase falls back to your login.
 - `dopbase login --token` accepts personal tokens as well as runner tokens.
+- `dopbase connect --yes` switches servers without asking, so scripts and CI
+  can run it. Without a terminal, `connect` used to stop and suggest `--yes`,
+  which it didn't have.
 - `secret`, `import`, `export`, `env edit` and `env show` can leave out
   `ENVIRONMENT_REF`, and `dopbase secret rollback API_KEY 3` works too.
 
-### Changed
+### Improvement
 
-- **Breaking:** `dopbase client connect` is now `dopbase connect`, and
-  `dopbase status` replaces `dopbase client status`. The old forms print the
-  new name and exit with 1. See [Connect](docs/cli/connect.md).
-- **Breaking:** `dopbase connect` keeps your login for each server
-  instead of deleting it. Its `--json` output has `logged_in` in place of
-  `session_removed`.
-- **Breaking:** `~/.dopbase/config.toml` is now `~/.dopbase/dopbase.toml`, with
-  `server` and `environment` keys. The old file isn't read, so run
-  `dopbase connect` and `dopbase env default` again after upgrading.
-- The CLI now calls the server it talks to `server` everywhere. `DOPBASE_URL`
-  is now `DOPBASE_SERVER`, and while the old name is set every client command
-  stops and asks you to rename it. `--json` output uses `server`,
-  `previous_server` and `session_server` instead of `server_url`,
-  `previous_server_url` and `session_server_url`.
 - `dopbase env default` run against `--server` or `DOPBASE_SERVER` also saves
   that server, because the default belongs to it. It saves the project and
   environment by name, and refuses where a project file picks the server.
@@ -93,8 +92,23 @@ All notable changes to Dopbase are documented in this file.
 - When a server needs a newer CLI, it tells you to run `dopbase update`
   instead of a `curl` install line that doesn't work on Windows.
 - The README has a table of contents, a three-step quick start from
-  install to a running app on your own server or on Dopbase Cloud with
-  `dopbase connect`, and a Docker section.
+  install to a running app, and a Docker section.
+
+### Note
+
+- **Breaking:** `dopbase client connect` is now `dopbase connect`, and
+  `dopbase status` replaces `dopbase client status`. The old forms print the
+  new name and exit with 1. See [Connect](docs/cli/connect.md).
+- **Breaking:** `dopbase connect` keeps your login for each server
+  instead of deleting it. Its `--json` output has `logged_in` in place of
+  `session_removed`.
+- **Breaking:** `~/.dopbase/config.toml` is now `~/.dopbase/dopbase.toml`, with
+  `server` and `environment` keys. The old file isn't read, so run
+  `dopbase connect` and `dopbase env default` again after upgrading.
+- **Breaking:** `DOPBASE_URL` is now `DOPBASE_SERVER`. While the old name is
+  set, every client command stops and asks you to rename it. `--json` output
+  uses `server`, `previous_server` and `session_server` instead of
+  `server_url`, `previous_server_url` and `session_server_url`.
 
 ### Fixed
 

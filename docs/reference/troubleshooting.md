@@ -50,8 +50,11 @@ with:
 curl -fsSL https://dopbase.com/install.sh | sh
 ```
 
-On Windows, follow the [Windows steps](/guide/quick-start) in the
-quick-start guide instead.
+On Windows, run this in PowerShell instead:
+
+```powershell
+irm https://dopbase.com/install.ps1 | iex
+```
 
 ## Authentication fails
 

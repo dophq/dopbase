@@ -58,15 +58,20 @@ reaches only the secrets you grant it.
 
 ## Quick start
 
-1. Install the CLI on macOS or Linux. On Windows, follow the
-   [Windows steps](https://docs.dopbase.com/guide/quick-start).
+1. Install the CLI. On macOS or Linux:
 
    ```bash
    curl -fsSL https://dopbase.com/install.sh | sh
    ```
 
-2. Connect to a server. On Dopbase Cloud, sign up at
-   [dopbase.com](https://console.dopbase.com/signup) and use your workspace URL:
+   On Windows, in PowerShell:
+
+   ```powershell
+   irm https://dopbase.com/install.ps1 | iex
+   ```
+
+2. Connect to your server. Skip this step for a server on this machine, which
+   the CLI uses by default:
 
    ```bash
    dopbase connect <SERVER_URL|WORKSPACE_URL>
@@ -131,11 +136,13 @@ Every release ships a native build for each of these:
 | Linux    | AMD64, ARM64  | `dopbase_<version>_linux_<arch>.tar.gz`  |
 | Windows  | AMD64         | `dopbase_<version>_windows_amd64.zip`    |
 
-The install script covers macOS and Linux. On Windows, download the zip and
-follow the [Windows steps](https://docs.dopbase.com/guide/quick-start) in the quick-start
-guide. There, `dopbase run --command` runs its string with `cmd /C`, so
-variables are written `%NAME%`, and `dopbase env edit` isn't available yet.
-Anything else can run the Docker image.
+`install.sh` covers macOS and Linux. On Windows, `install.ps1` checks the zip
+against the release's `checksums.txt`, puts `dopbase.exe` in
+`%LOCALAPPDATA%\Programs\Dopbase` and adds that folder to your user `PATH`.
+Windows 11 on ARM runs the AMD64 build under emulation. On Windows,
+`dopbase run --command` runs its string with `cmd /C`, so variables are
+written `%NAME%`, and `dopbase env edit` isn't available yet. Anything else
+can run the Docker image.
 
 ## Why Dopbase
 

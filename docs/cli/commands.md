@@ -109,8 +109,11 @@ the release with:
 curl -fsSL https://dopbase.com/install.sh | sh
 ```
 
-On Windows, download `dopbase_<version>_windows_amd64.zip` from the release
-page and replace `dopbase.exe` with the one inside.
+On Windows, run this in PowerShell:
+
+```powershell
+irm https://dopbase.com/install.ps1 | iex
+```
 
 The command exits with status 0 whether or not an update is available, and with
 status 1 when the release cannot be queried. Run it with `--json` for

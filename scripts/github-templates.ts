@@ -312,7 +312,9 @@ export function renderReleaseNotes({
     if (!rendered.includes(placeholder)) {
       throw new Error(`Release template is missing ${placeholder}.`);
     }
-    rendered = rendered.replaceAll(placeholder, value);
+    // A replacer function, because a replacement string reads `$&`, `$'`
+    // and "$`" in changelog text as patterns.
+    rendered = rendered.replaceAll(placeholder, () => value);
   }
   if (/{{[A-Z_]+}}/.test(rendered)) {
     throw new Error(

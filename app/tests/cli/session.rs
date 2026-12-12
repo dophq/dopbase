@@ -29,7 +29,7 @@ pub(crate) fn login_path(server: &ResolvedServer) -> PathBuf {
 #[test]
 fn encrypted_session_round_trips_without_plaintext() {
   let directory = TempDir::new().unwrap();
-  let server = server(&directory, "https://dopbase.example.com");
+  let server = server(&directory, "https://example.dopbase.dev");
 
   session::save(&server, TOKEN, Some(EMAIL)).unwrap();
 
@@ -88,7 +88,7 @@ fn session_is_scoped_to_its_normalized_server() {
 #[test]
 fn session_without_cached_email_remains_compatible() {
   let directory = TempDir::new().unwrap();
-  let server = server(&directory, "https://dopbase.example.com");
+  let server = server(&directory, "https://example.dopbase.dev");
   session::save(&server, TOKEN, None).unwrap();
 
   let loaded = session::load(&server).unwrap().unwrap();
@@ -99,7 +99,7 @@ fn session_without_cached_email_remains_compatible() {
 #[test]
 fn tampered_session_fails_closed_without_exposing_contents() {
   let directory = TempDir::new().unwrap();
-  let server = server(&directory, "https://dopbase.example.com");
+  let server = server(&directory, "https://example.dopbase.dev");
   session::save(&server, TOKEN, Some(EMAIL)).unwrap();
   let path = login_path(&server);
   let mut stored = fs::read(&path).unwrap();
@@ -115,7 +115,7 @@ fn tampered_session_fails_closed_without_exposing_contents() {
 #[test]
 fn missing_key_fails_closed_without_exposing_contents() {
   let directory = TempDir::new().unwrap();
-  let server = server(&directory, "https://dopbase.example.com");
+  let server = server(&directory, "https://example.dopbase.dev");
   session::save(&server, TOKEN, Some(EMAIL)).unwrap();
   fs::remove_file(directory.path().join("session-key")).unwrap();
 
@@ -127,7 +127,7 @@ fn missing_key_fails_closed_without_exposing_contents() {
 #[test]
 fn unsupported_session_version_fails_closed() {
   let directory = TempDir::new().unwrap();
-  let server = server(&directory, "https://dopbase.example.com");
+  let server = server(&directory, "https://example.dopbase.dev");
   session::save(&server, TOKEN, Some(EMAIL)).unwrap();
   let path = login_path(&server);
   let mut stored = fs::read(&path).unwrap();
@@ -142,7 +142,7 @@ fn unsupported_session_version_fails_closed() {
 #[test]
 fn remove_is_idempotent_and_deletes_session_material() {
   let directory = TempDir::new().unwrap();
-  let server = server(&directory, "https://dopbase.example.com");
+  let server = server(&directory, "https://example.dopbase.dev");
   session::save(&server, TOKEN, Some(EMAIL)).unwrap();
 
   assert!(session::remove(&server).unwrap());
@@ -158,7 +158,7 @@ fn session_files_are_private_on_unix() {
   use std::os::unix::fs::PermissionsExt;
 
   let directory = TempDir::new().unwrap();
-  let server = server(&directory, "https://dopbase.example.com");
+  let server = server(&directory, "https://example.dopbase.dev");
   session::save(&server, TOKEN, Some(EMAIL)).unwrap();
 
   assert_eq!(
@@ -192,7 +192,7 @@ fn session_files_are_private_on_unix() {
 #[test]
 fn an_empty_token_is_never_saved() {
   let directory = TempDir::new().unwrap();
-  let server = server(&directory, "https://dopbase.example.com");
+  let server = server(&directory, "https://example.dopbase.dev");
 
   let message = session::save(&server, "", Some(EMAIL))
     .unwrap_err()
@@ -204,7 +204,7 @@ fn an_empty_token_is_never_saved() {
 #[test]
 fn saving_over_a_session_whose_key_is_gone_does_not_make_a_new_key() {
   let directory = TempDir::new().unwrap();
-  let server = server(&directory, "https://dopbase.example.com");
+  let server = server(&directory, "https://example.dopbase.dev");
   session::save(&server, TOKEN, Some(EMAIL)).unwrap();
   fs::remove_file(directory.path().join("session-key")).unwrap();
 
@@ -218,7 +218,7 @@ fn saving_over_a_session_whose_key_is_gone_does_not_make_a_new_key() {
 #[test]
 fn a_key_of_the_wrong_length_fails_closed() {
   let directory = TempDir::new().unwrap();
-  let server = server(&directory, "https://dopbase.example.com");
+  let server = server(&directory, "https://example.dopbase.dev");
   session::save(&server, TOKEN, Some(EMAIL)).unwrap();
   fs::write(directory.path().join("session-key"), [7_u8; 16]).unwrap();
 
@@ -284,7 +284,7 @@ pub(crate) fn write_legacy(
 #[test]
 fn a_session_that_decrypts_to_something_else_fails_closed() {
   let directory = TempDir::new().unwrap();
-  let server = server(&directory, "https://dopbase.example.com");
+  let server = server(&directory, "https://example.dopbase.dev");
   session::save(&server, TOKEN, Some(EMAIL)).unwrap();
   write_login(&directory, &server, b"not a session");
 
@@ -295,12 +295,12 @@ fn a_session_that_decrypts_to_something_else_fails_closed() {
 #[test]
 fn a_session_with_an_empty_token_fails_closed() {
   let directory = TempDir::new().unwrap();
-  let server = server(&directory, "https://dopbase.example.com");
+  let server = server(&directory, "https://example.dopbase.dev");
   session::save(&server, TOKEN, Some(EMAIL)).unwrap();
   write_login(
     &directory,
     &server,
-    br#"{"server":"https://dopbase.example.com","token":""}"#,
+    br#"{"server":"https://example.dopbase.dev","token":""}"#,
   );
 
   let message = session::load(&server).err().unwrap().to_string();
@@ -310,7 +310,7 @@ fn a_session_with_an_empty_token_fails_closed() {
 #[test]
 fn remove_reports_a_session_path_it_cannot_delete() {
   let directory = TempDir::new().unwrap();
-  let server = server(&directory, "https://dopbase.example.com");
+  let server = server(&directory, "https://example.dopbase.dev");
   fs::create_dir_all(login_path(&server)).unwrap();
 
   let message = session::remove(&server).unwrap_err().to_string();
@@ -380,13 +380,13 @@ fn a_folder_token_is_not_the_login() {
 #[test]
 fn an_old_single_login_moves_to_its_server_on_first_read() {
   let directory = TempDir::new().unwrap();
-  let server = server(&directory, "https://dopbase.example.com");
+  let server = server(&directory, "https://example.dopbase.dev");
   // The key from a real save, then the old file in its place.
   session::save(&server, "dbs_placeholder", None).unwrap();
   fs::remove_file(login_path(&server)).unwrap();
   write_legacy(
     &directory,
-    br#"{"server_url":"https://dopbase.example.com","token":"dbs_legacy","email":"root@dopbase.com"}"#,
+    br#"{"server_url":"https://example.dopbase.dev","token":"dbs_legacy","email":"root@dopbase.com"}"#,
   );
 
   let loaded = session::load(&server).unwrap().unwrap();
@@ -401,11 +401,11 @@ fn an_old_single_login_moves_to_its_server_on_first_read() {
 #[test]
 fn an_old_login_does_not_replace_a_newer_one_for_the_same_server() {
   let directory = TempDir::new().unwrap();
-  let server = server(&directory, "https://dopbase.example.com");
+  let server = server(&directory, "https://example.dopbase.dev");
   session::save(&server, "dbs_newer", None).unwrap();
   write_legacy(
     &directory,
-    br#"{"server_url":"https://dopbase.example.com","token":"dbs_legacy"}"#,
+    br#"{"server_url":"https://example.dopbase.dev","token":"dbs_legacy"}"#,
   );
 
   assert_eq!(session::load(&server).unwrap().unwrap().token, "dbs_newer");
@@ -434,7 +434,7 @@ fn an_old_login_for_another_server_moves_but_stays_with_it() {
 #[test]
 fn logging_out_removes_an_old_login_without_reading_it() {
   let directory = TempDir::new().unwrap();
-  let server = server(&directory, "https://dopbase.example.com");
+  let server = server(&directory, "https://example.dopbase.dev");
   fs::write(directory.path().join("session"), b"damaged").unwrap();
 
   assert!(session::remove(&server).unwrap());

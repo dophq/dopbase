@@ -220,7 +220,7 @@ fn every_key_the_published_schema_lists_is_read() {
   let settings = find(&repo, &global(&directory)).unwrap().unwrap().settings;
   assert_eq!(
     settings.server.as_deref(),
-    Some("https://dopbase.example.com")
+    Some("https://example.dopbase.dev")
   );
   assert_eq!(settings.project.as_deref(), Some("payment-service"));
   assert_eq!(settings.environment.as_deref(), Some("development"));

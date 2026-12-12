@@ -11,7 +11,7 @@
 
 # Server used by client commands.
 # Default when omitted: "{{PUBLIC_URL}}".
-# Examples: "http://localhost:9000", "https://dopbase.example.com".
+# Examples: "http://localhost:9000", "https://example.dopbase.dev".
 # Save a connection with: dopbase connect <SERVER>
 # server = "{{PUBLIC_URL}}"
 

@@ -250,14 +250,14 @@ fn host_and_port_compose_bind_address() {
       data_dir: Some(data_dir),
       host: Some("0.0.0.0".into()),
       port: Some(9000),
-      public_url: Some("https://dopbase.example.com".into()),
+      public_url: Some("https://example.dopbase.dev".into()),
       ..Default::default()
     },
     EnvironmentOverrides::default(),
   )
   .unwrap();
   assert_eq!(config.bind_address, "0.0.0.0:9000");
-  assert_eq!(config.public_url, "https://dopbase.example.com");
+  assert_eq!(config.public_url, "https://example.dopbase.dev");
 }
 
 #[test]
@@ -316,9 +316,9 @@ fn wildcard_host_loads_without_network_detection() {
 #[test]
 fn explicit_public_urls_accept_http_and_https() {
   for public_url in [
-    "https://dopbase.example.com",
+    "https://example.dopbase.dev",
     "https://203.0.113.10:8840",
-    "http://dopbase.example.com",
+    "http://example.dopbase.dev",
     "http://203.0.113.10:8840",
     "http://localhost:8840",
     "http://127.0.0.9:8840",
@@ -339,7 +339,7 @@ fn explicit_public_urls_accept_http_and_https() {
 
 #[test]
 fn remote_http_public_urls_have_a_security_warning() {
-  for public_url in ["http://dopbase.example.com", "http://10.0.0.8:8840"] {
+  for public_url in ["http://example.dopbase.dev", "http://10.0.0.8:8840"] {
     let directory = tempfile::TempDir::new().unwrap();
     let config = ServerConfig::load_with_environment(
       &ServerOverrides {
@@ -358,7 +358,7 @@ fn remote_http_public_urls_have_a_security_warning() {
   let https = ServerConfig::load_with_environment(
     &ServerOverrides {
       data_dir: Some(tempfile::TempDir::new().unwrap().path().join("data")),
-      public_url: Some("https://dopbase.example.com".into()),
+      public_url: Some("https://example.dopbase.dev".into()),
       ..Default::default()
     },
     EnvironmentOverrides::default(),

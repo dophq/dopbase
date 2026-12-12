@@ -6,11 +6,11 @@ use app::cli::{
 use tempfile::TempDir;
 fn server(directory: &TempDir) -> ResolvedServer {
   ResolvedServer {
-    url: "https://dopbase.example.com".into(),
+    url: "https://example.dopbase.dev".into(),
     source: ServerSource::Config,
     config_path: directory.path().join("dopbase.toml"),
     config: ClientConfig {
-      server: Some("https://dopbase.example.com".into()),
+      server: Some("https://example.dopbase.dev".into()),
       environment: Some("env_default".into()),
       ..ClientConfig::default()
     },
@@ -640,7 +640,7 @@ const OLD_CLIENT_FORMS: [(&[&str], Option<&str>); 4] = [
   (&["client"], None),
   (&["client", "connect"], Some("dopbase connect")),
   (
-    &["client", "connect", "https://dopbase.example.com"],
+    &["client", "connect", "https://example.dopbase.dev"],
     Some("dopbase connect"),
   ),
   (&["client", "status"], Some("dopbase status")),

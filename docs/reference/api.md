@@ -406,7 +406,7 @@ the server URL and the token:
 
 ```bash
 curl -H "Authorization: Bearer $DOPBASE_TOKEN" \
-  https://dopbase.example.com/api/v1/runtime/secrets
+  https://example.dopbase.dev/api/v1/runtime/secrets
 ```
 
 `data` holds `projectId`, `project`, `environment`, `environmentId`, `revision`,

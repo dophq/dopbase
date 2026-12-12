@@ -53,7 +53,7 @@ The v{{version}} schema contains only non-secret client state:
 
 ```toml
 version = 2
-server = "https://dopbase.example.com"
+server = "https://example.dopbase.dev"
 project = "payment-service"
 environment = "development"
 ```
@@ -79,7 +79,7 @@ token.
 ```json
 {
   "$schema": "https://docs.dopbase.com/schema/dopbase.json",
-  "server": "https://dopbase.example.com",
+  "server": "https://example.dopbase.dev",
   "project": "payment-service",
   "environment": "development",
   "branches": {
@@ -92,7 +92,7 @@ token.
 The same keys work in a `dopbase.toml`:
 
 ```toml
-server = "https://dopbase.example.com"
+server = "https://example.dopbase.dev"
 project = "payment-service"
 environment = "development"
 
@@ -137,7 +137,7 @@ is a leaked token. So the first time a project file points at a server this
 computer hasn't used, Dopbase asks before it sends any credential:
 
 ```text
-? Trust this server https://dopbase.example.com and continue? (y/N)
+? Trust this server https://example.dopbase.dev and continue? (y/N)
 ```
 
 For a plain `http://` server, the question comes after the same warning
@@ -160,7 +160,7 @@ because the default it saves in the global file wouldn't apply there. Set
 Select a self-hosted or Cloud server with:
 
 ```bash
-dopbase connect https://dopbase.example.com
+dopbase connect https://example.dopbase.dev
 ```
 
 `connect` accepts an absolute URL. Remote servers must use HTTPS, HTTP is
@@ -310,7 +310,7 @@ new document.
 
 ```text
 Global config:   /home/alex/.dopbase/dopbase.toml
-Server:          https://dopbase.example.com
+Server:          https://example.dopbase.dev
 Server status:   connected (live)
 Server source:   config
 Authentication:  dopbase login (saved session)
@@ -424,7 +424,7 @@ from `--server` or `DOPBASE_SERVER`, it saves that server too and says so.
 branch or a file is never a surprise:
 
 ```text
-Dopbase: payment-service/development (env_482731) on https://dopbase.example.com, from /home/alex/src/payments/dopbase.json, 12 key(s), source=live
+Dopbase: payment-service/development (env_482731) on https://example.dopbase.dev, from /home/alex/src/payments/dopbase.json, 12 key(s), source=live
 ```
 
 A stored credential is used only when its server matches the effective server.

@@ -683,7 +683,7 @@ version: 0.2
 env:
   shell: bash
   variables:
-    DOPBASE_SERVER: https://dopbase.example.com
+    DOPBASE_SERVER: https://example.dopbase.dev
   secrets-manager:
     DOPBASE_TOKEN: "dopbase/production:token"
 phases:
@@ -1186,7 +1186,7 @@ Launch passcode for root@dopbase.com
 Instance:  /srv/dopbase
 Passcode:  GJZG-FLMT
 Expires:   in 60 seconds (14:03:27 UTC)
-Open:      https://dopbase.example.com/launch#identity=root%40dopbase.com&passcode=GJZG-FLMT
+Open:      https://example.dopbase.dev/launch#identity=root%40dopbase.com&passcode=GJZG-FLMT
 
 It works once. Running this command again replaces it.
 ```

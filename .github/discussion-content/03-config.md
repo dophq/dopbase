@@ -301,7 +301,7 @@ Environment:     none (set with `dopbase env default <ENVIRONMENT_REF>`)
 
 ## Connect to a remote instance
 
-For an existing reachable HTTPS deployment, the command is `dopbase connect https://dopbase.example.com`, followed by `dopbase login`. Replace that example URL with your endpoint. This remote example was not replayed; the URL is illustrative.
+For an existing reachable HTTPS deployment, the command is `dopbase connect https://example.dopbase.dev`, followed by `dopbase login`. Replace that example URL with your endpoint. This remote example was not replayed; the URL is illustrative.
 
 The same confirmation and login steps apply. Select the final endpoint rather than a redirect. `DOPBASE_URL` must be unset before changing the saved connection.
 

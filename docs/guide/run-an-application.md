@@ -88,7 +88,7 @@ Application servers should use a runner token. A runner token belongs to one
 environment, so `dopbase run` uses that environment and needs no reference:
 
 ```bash
-export DOPBASE_SERVER=https://dopbase.example.com
+export DOPBASE_SERVER=https://example.dopbase.dev
 printf '%s' "$RUNNER_TOKEN" | dopbase login --token
 dopbase run -- ./payment-service
 ```

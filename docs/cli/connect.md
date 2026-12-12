@@ -26,7 +26,7 @@ dopbase login
 Select a self-hosted or Cloud server:
 
 ```bash
-dopbase connect https://dopbase.example.com
+dopbase connect https://example.dopbase.dev
 dopbase connect http://dopbase.internal.example
 dopbase connect 192.168.1.20:8840
 ```
@@ -37,7 +37,7 @@ server and credential remain active. The one exception is this machine's own
 instance, covered under [Return to the local server](#return-to-the-local-server).
 
 Domain names must include `http://` or `https://`. A bare domain such as
-`dopbase.example.com` is rejected with an example of the required format.
+`example.dopbase.dev` is rejected with an example of the required format.
 Bare IPv4 and IPv6 addresses are accepted and use HTTP by default. Add the
 scheme when an IP address uses HTTPS.
 
@@ -62,7 +62,7 @@ again.
 terminal `connect` stops before it changes anything:
 
 ```bash
-dopbase connect https://dopbase.example.com --yes
+dopbase connect https://example.dopbase.dev --yes
 ```
 
 If the current server is a local one running from the same data

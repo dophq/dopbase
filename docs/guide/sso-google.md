@@ -12,7 +12,7 @@ with their Google or Google Workspace account. It takes about ten minutes.
 [Single sign-on](./single-sign-on) explains how it works for every provider,
 including how accounts are matched and what **Require single sign-on** does.
 
-The examples use `https://dopbase.example.com`. Replace it with your server's
+The examples use `https://example.dopbase.dev`. Replace it with your server's
 public URL.
 
 ## How the pieces fit
@@ -60,7 +60,7 @@ Sign in as root and open **Single sign-on**. Under **1. Register Dopbase with
 your provider**, copy the redirect URI:
 
 ```text
-https://dopbase.example.com/api/v1/auth/sso/callback
+https://example.dopbase.dev/api/v1/auth/sso/callback
 ```
 
 If the page says single sign-on needs an HTTPS public URL, fix that first.

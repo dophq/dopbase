@@ -36,7 +36,7 @@ Put a `dopbase.json` at the root of the repository and commit it:
 ```json
 {
   "$schema": "https://docs.dopbase.com/schema/dopbase.json",
-  "server": "https://dopbase.example.com",
+  "server": "https://example.dopbase.dev",
   "project": "storefront",
   "environment": "development",
   "branches": { "main": "production" }
@@ -91,7 +91,7 @@ immutable environment ID so a rename cannot change what the server runs.
 Connect and sign in, then bootstrap the project and first environment:
 
 ```bash
-dopbase connect https://dopbase.example.com
+dopbase connect https://example.dopbase.dev
 dopbase login
 dopbase init
 ```
@@ -136,7 +136,7 @@ dopbase token create storefront/staging \
 Configure the production application server:
 
 ```bash
-export DOPBASE_SERVER=https://dopbase.example.com
+export DOPBASE_SERVER=https://example.dopbase.dev
 export DOPBASE_TOKEN=<production-runner-token>
 dopbase run env_<production-id> -- ./storefront
 ```
@@ -145,7 +145,7 @@ Configure the staging application server with its own environment ID and
 token:
 
 ```bash
-export DOPBASE_SERVER=https://dopbase.example.com
+export DOPBASE_SERVER=https://example.dopbase.dev
 export DOPBASE_TOKEN=<staging-runner-token>
 dopbase run env_<staging-id> -- ./storefront
 ```

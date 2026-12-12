@@ -25,7 +25,8 @@ Examples:
 
 #[derive(Args, Debug)]
 pub struct LoginArgs {
-  /// Save a runner token instead of signing in with email and password.
+  /// Save a runner or personal token instead of signing in with email and
+  /// password.
   ///
   /// In a terminal, Dopbase prompts for the token without echoing it. When
   /// standard input is piped, Dopbase reads the token from standard input.

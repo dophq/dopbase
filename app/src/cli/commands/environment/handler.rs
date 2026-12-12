@@ -77,6 +77,7 @@ pub(crate) async fn execute(
       editor,
       dry_run,
     } => {
+      let environment = server.environment(environment)?.reference;
       return super::edit::execute(
         server,
         &environment,
@@ -128,6 +129,7 @@ pub(crate) async fn execute(
       }
     }
     EnvCommand::Show { environment } => {
+      let environment = server.environment(environment)?.reference;
       let api = client::metadata_client(server).await?;
       let env = resolve_environment(&api, &environment).await?;
       let id = env_id(&env)?;
@@ -144,6 +146,7 @@ pub(crate) async fn execute(
       environment,
       new_name,
     } => {
+      let environment = server.qualify(&environment);
       let api = client::human_client(server).await?;
       let env = resolve_environment(&api, &environment).await?;
       let id = env_id(&env)?;
@@ -166,6 +169,7 @@ pub(crate) async fn execute(
       }
     }
     EnvCommand::Delete { environment, yes } => {
+      let environment = server.qualify(&environment);
       let api = client::human_client(server).await?;
       let env = resolve_environment(&api, &environment).await?;
       let id = env_id(&env)?;
@@ -206,7 +210,7 @@ async fn set_default(
 ) -> Result<i32> {
   if clear {
     let cleared = local_config::clear_default_environment(server)?;
-    let data = json!({"server_url":server.url,"environment":Value::Null,"cleared":cleared});
+    let data = json!({"server":server.url,"environment":Value::Null,"cleared":cleared});
     if json_output {
       output::print_json(&data)?;
     } else if cleared {
@@ -216,16 +220,43 @@ async fn set_default(
     }
     return Ok(0);
   }
-  let reference = environment.context("default environment is required")?;
+  if let (local_config::ServerSource::Project, Some(file)) = (server.source, &server.project_file) {
+    bail!(
+      "{} picks the server here, so a default saved in {} wouldn't apply. Set \"environment\" in {} instead, or run this outside the project",
+      file.path.display(),
+      server.config_path.display(),
+      file.path.display()
+    );
+  }
+  let reference = server.qualify(&environment.context("default environment is required")?);
   let api = client::human_client(server).await?;
   let environment = resolve_environment(&api, &reference).await?;
-  let id = env_id(&environment)?;
-  local_config::save_default_environment(server, id)?;
-  let data = json!({"server_url":server.url,"environment":environment,"default":true});
+  // Saved by name, so the file reads the way you'd type it.
+  let project = environment
+    .get("projectName")
+    .and_then(Value::as_str)
+    .context("environment response did not contain a project name")?;
+  let name = environment
+    .get("name")
+    .and_then(Value::as_str)
+    .context("environment response did not contain a name")?;
+  let server_saved = local_config::save_default_environment(server, project, name)?;
+  let data = json!({
+    "server": server.url,
+    "environment": environment,
+    "default": true,
+    "server_saved": server_saved,
+  });
   if json_output {
     output::print_json(&data)?;
   } else {
     output::print_success(&format!("Set {reference} as the default environment."));
+    if server_saved {
+      output::print_text(&format!(
+        "Also saved {} as the server, because the default belongs to it.",
+        server.url
+      ));
+    }
   }
   Ok(0)
 }

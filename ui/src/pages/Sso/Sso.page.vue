@@ -119,7 +119,7 @@ const rowClass =
             </p>
             <DbCode class="truncate"
               >dopbase server start --public-url
-              https://dopbase.example.com</DbCode
+              https://example.dopbase.dev</DbCode
             >
             <p class="text-ink-muted">
               You can also set

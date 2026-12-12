@@ -2,15 +2,26 @@ name: CI
 
 # Every pull request runs the checks for the areas it changed, whatever its
 # base, so a pull request stacked on a feature branch is checked too. A release
-# pull request into main also runs the e2e suites once those checks pass. A
-# push to main or a release branch runs the Rust job only, so new pull requests
-# have a Cargo cache to start from.
+# pull request into main also runs the e2e suites once those checks pass.
+#
+# A push to main or a release branch refills the Cargo and Bun caches pull
+# requests start from. Those caches are keyed on the lockfiles, the Cargo
+# manifest and the toolchain, so the push runs only when one of them or this
+# file changed. Branch rules don't require a pull request to be up to date
+# with its base, so the tip of a release branch is checked by the release
+# pull request into main, which reruns on every merge. If GitHub evicted the
+# caches, run this workflow by hand on the branch.
 on:
   pull_request:
   push:
     branches:
       - main
       - "release/*"
+    paths:
+      - app/Cargo.toml
+      - app/Cargo.lock
+      - bun.lock
+      - .github/workflows/ci.yml
   workflow_dispatch:
 
 permissions:
@@ -33,6 +44,7 @@ jobs:
     outputs:
       checks: ${{ steps.filter.outputs.checks }}
       app: ${{ steps.filter.outputs.app }}
+      app_windows: ${{ steps.filter.outputs.app_windows }}
       ui: ${{ steps.filter.outputs.ui }}
       docs: ${{ steps.filter.outputs.docs }}
       e2e_types: ${{ steps.filter.outputs.e2e_types }}
@@ -57,7 +69,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          checks=false app=false ui=false docs=false
+          checks=false app=false app_windows=false ui=false docs=false
           e2e_types=false scripts_types=false repo=false suites=false
 
           case "$EVENT_NAME" in
@@ -70,7 +82,10 @@ jobs:
               shared='^(package\.json|bun\.lock|\.github/workflows/ci\.yml)$'
               checks=true
               # The binary embeds ui/dist, so a UI change reruns the Rust job.
+              # The Windows job only adds the code behind cfg(windows), which
+              # a UI change can't reach, so it skips UI-only changes.
               app=$(hit "^(app|ui)/|$shared")
+              app_windows=$(hit "^app/|$shared")
               ui=$(hit "^ui/|$shared")
               docs=$(hit "^docs/|$shared")
               e2e_types=$(hit "^e2e/|$shared")
@@ -81,10 +96,10 @@ jobs:
               fi
               ;;
             push)
-              app=true
+              app=true app_windows=true
               ;;
             *)
-              checks=true app=true ui=true docs=true
+              checks=true app=true app_windows=true ui=true docs=true
               e2e_types=true scripts_types=true repo=true suites=true
               ;;
           esac
@@ -92,6 +107,7 @@ jobs:
           {
             echo "checks=$checks"
             echo "app=$app"
+            echo "app_windows=$app_windows"
             echo "ui=$ui"
             echo "docs=$docs"
             echo "e2e_types=$e2e_types"
@@ -217,12 +233,18 @@ jobs:
             --component clippy
           rustup default "${RUST_VERSION}"
 
+      # A pull request into a release branch restores the branch's cache and
+      # doesn't save its own, which only that pull request could read: those
+      # entries filled the repository's 10 GB cache until GitHub evicted the
+      # branch caches. The release pull request into main and stacked pull
+      # requests have no branch cache to read, so they keep saving.
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           workspaces: app -> target
           key: ci
           cache-workspace-crates: false
+          save-if: ${{ github.event_name != 'pull_request' || !startsWith(github.base_ref, 'release/') }}
 
       - name: Install Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -246,6 +268,64 @@ jobs:
 
       - name: Format
         run: cargo fmt --check
+
+      - name: Clippy
+        run: cargo clippy --locked --all-targets --all-features -- -D warnings
+
+      - name: Tests
+        run: cargo test --locked --all-targets --all-features
+
+  # The Linux job never compiles code behind cfg(windows), and the release
+  # ships a Windows binary built from it. Formatting is checked once above.
+  app-windows:
+    name: Rust clippy and tests on Windows
+    needs: changes
+    if: needs.changes.outputs.app_windows == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+        working-directory: app
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install "${RUST_VERSION}" \
+            --profile minimal \
+            --component clippy
+          rustup default "${RUST_VERSION}"
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          workspaces: app -> target
+          key: ci-windows
+          cache-workspace-crates: false
+          # Saves as in the Linux job.
+          save-if: ${{ github.event_name != 'pull_request' || !startsWith(github.base_ref, 'release/') }}
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - name: Cache Bun downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ env.BUN_VERSION }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-${{ env.BUN_VERSION }}-
+
+      - name: Build Admin UI
+        working-directory: .
+        run: |
+          bun install --frozen-lockfile
+          bun run build:ui
 
       - name: Clippy
         run: cargo clippy --locked --all-targets --all-features -- -D warnings
@@ -293,7 +373,7 @@ jobs:
   # condition: run unless a check failed or the run was cancelled.
   e2e:
     name: E2E suites
-    needs: [changes, repo, ui, app, docs]
+    needs: [changes, repo, ui, app, app-windows, docs]
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && needs.changes.outputs.suites == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -351,11 +431,82 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  # The CLI and API suites against a Windows build. Tests that need a
+  # pseudo-terminal skip themselves on Windows; the UI and journey suites
+  # don't run here yet.
+  e2e-windows:
+    name: E2E CLI and API suites on Windows
+    needs: [changes, repo, ui, app, app-windows, docs]
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && needs.changes.outputs.suites == 'true' }}
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install "${RUST_VERSION}" --profile minimal
+          rustup default "${RUST_VERSION}"
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          workspaces: app -> target
+          key: e2e-windows
+          cache-workspace-crates: false
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - name: Cache Bun downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ env.BUN_VERSION }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-${{ env.BUN_VERSION }}-
+
+      # The CLI and API suites start no browser, so no browser install.
+      - name: Install e2e dependencies
+        run: bun install --frozen-lockfile
+
+      # Playwright runs under this Node, and the audit tamper tests need
+      # node:sqlite. The specs also start `sh` and `tar` from PATH.
+      - name: Show the tools the suites use
+        run: |
+          node --version
+          where sh tar
+
+      # Builds the Admin UI and the release binary, then runs the suites.
+      - name: Run e2e suites
+        env:
+          GIT_BRANCH: ${{ github.head_ref || github.ref_name }}
+          GIT_COMMIT: ${{ github.sha }}
+        run: bun run test:e2e --agent --project cli --project api
+
+      # The HTML report plus traces of failed tests.
+      - name: Upload e2e report
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: e2e-report-windows
+          path: .e2e/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 14
+
   # One result for the whole run. It always runs, so a branch rule can require
   # it even when the jobs above were skipped for an unchanged area.
   passed:
     name: CI passed
-    needs: [changes, repo, ui, app, docs, e2e]
+    needs: [changes, repo, ui, app, app-windows, docs, e2e, e2e-windows]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

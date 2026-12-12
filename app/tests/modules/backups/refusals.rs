@@ -429,6 +429,9 @@ fn set_backup_folder_mode(
 #[cfg(unix)]
 #[tokio::test]
 async fn a_backup_that_cannot_be_written_is_not_recorded() {
+  if !crate::permissions::enforced() {
+    return;
+  }
   let (dir, state, router, token) = admin_setup().await;
   set_backup_folder_mode(dir.path(), 0o500);
 
@@ -451,6 +454,9 @@ async fn a_backup_that_cannot_be_written_is_not_recorded() {
 #[cfg(unix)]
 #[tokio::test]
 async fn a_backup_that_cannot_be_removed_is_kept_and_its_deletion_not_recorded() {
+  if !crate::permissions::enforced() {
+    return;
+  }
   let (dir, state, router, token) = admin_setup().await;
   backup_bytes(&router, &token, "stuck").await;
   set_backup_folder_mode(dir.path(), 0o500);

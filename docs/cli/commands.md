@@ -21,12 +21,11 @@ the [CLI cheat sheet](./cheat-sheet).
 | `dopbase server setup --web`           | Run existing browser setup          |
 | `dopbase server start`                 | Run the server in this terminal     |
 | `dopbase server status`                | Check the local server process      |
-| `dopbase client connect <server-url>`  | Validate and save another server    |
-| `dopbase client connect local`         | Return to this machine's server     |
+| `dopbase connect <SERVER>`             | Validate and save another server    |
+| `dopbase connect local`                | Return to this machine's server     |
 | `dopbase login`                        | Sign in or save a runner token      |
 | `dopbase logout`                       | End and remove the saved login      |
-| `dopbase client status`                | Show safe effective client settings |
-| `dopbase status`                       | Alias for `dopbase client status`   |
+| `dopbase status`                       | Show safe effective client settings |
 | `dopbase access`                       | Show what you or a token can reach  |
 | `dopbase update`                       | Check GitHub for a newer release    |
 | `dopbase admin reset-password <email>` | Reset a user password on the server |
@@ -34,9 +33,10 @@ the [CLI cheat sheet](./cheat-sheet).
 | `dopbase admin factory-reset`          | Reset the local instance offline    |
 
 When no server is configured, client commands use `http://localhost:8840`.
-`client connect` validates a new endpoint, asks for interactive confirmation,
-deletes the previous encrypted CLI session, clears the saved default
-environment, and then saves the new endpoint. It refuses to switch away from a
+`connect` validates a new server, asks for confirmation unless `--yes` is
+passed, clears the saved default project and environment, and then saves the new
+server. Your login for each server stays saved, so switching back doesn't
+need a new login. It refuses to switch away from a
 local server that is running from the data directory, so stop that server
 first; connecting to one while it runs works. It does not select a project or
 environment, stop any server, or revoke browser sessions.
@@ -51,7 +51,7 @@ this mode also supports global `--json`. Explicit `--email` takes precedence.
 
 Setup accepts `--config` and `--master-key-file` with global `--data-dir`,
 rejects `--server`, and leaves the server stopped. It creates no client session
-and does not change the selected client endpoint. `dopbase init` remains the
+and does not change the server the client uses. `dopbase init` remains the
 project and environment workflow.
 
 `server setup --web` starts the existing web flow in the terminal, including backup
@@ -109,6 +109,12 @@ the release with:
 curl -fsSL https://dopbase.com/install.sh | sh
 ```
 
+On Windows, run this in PowerShell:
+
+```powershell
+irm https://dopbase.com/install.ps1 | iex
+```
+
 The command exits with status 0 whether or not an update is available, and with
 status 1 when the release cannot be queried. Run it with `--json` for
 automation. No other command contacts GitHub.
@@ -121,10 +127,11 @@ GitHub completely, don't run `dopbase update` there, or block
 
 The server resolution order is:
 
-1. A global `--server <url>` argument
-2. `DOPBASE_URL`
-3. The endpoint saved by `dopbase client connect`
-4. `http://localhost:8840`
+1. A global `--server <SERVER>` argument
+2. `DOPBASE_SERVER`
+3. `server` in the nearest [project file](./configuration#project-file)
+4. The server saved by `dopbase connect`
+5. `http://localhost:8840`
 
 `dopbase login` asks for an email and password, or, when the server has single
 sign-on on, prints a link and a code to approve in the Admin UI. `--browser`
@@ -134,9 +141,17 @@ prompt. See [browser login](/reference/identity#browser-login).
 
 Machine runners can save an encrypted credential with `dopbase login --token`.
 CI systems and deployment platforms should inject `DOPBASE_TOKEN` from their
-secret store. Authentication uses `DOPBASE_TOKEN`, then the encrypted credential
-saved by `login`. A saved credential is used only when it matches the resolved
-server. An invalid environment credential never falls back to the saved one.
+secret store. Authentication uses `DOPBASE_TOKEN`, then a token saved for the
+project folder, then your login for the server. A saved credential is used
+only when it matches the resolved server. An invalid environment credential
+never falls back to a saved one.
+
+Inside a folder with a project file, `login` asks whether to save the login
+for this project only or for all projects on that server, and saves it for
+the project folder when there is no terminal to ask. `logout` there removes the folder's token first.
+Before either sends anything to a server that only the project file names,
+Dopbase asks you to confirm that server once. See
+[Tokens for one folder](./configuration#tokens-for-one-folder).
 
 `dopbase login` and `dopbase logout` stop with exit code 1 while
 `DOPBASE_TOKEN` is set. The token takes priority over a saved login, so a new
@@ -154,11 +169,11 @@ revoke it with `dopbase token revoke` or in the Admin UI. With `--json`,
 `server_session` is `revoked`, `already_ended`, `not_reached` (the server
 didn't answer), `unreadable` (the saved login was damaged) or
 `not_applicable`. When `--server` or
-`DOPBASE_URL` points somewhere other than the server that issued the saved
+`DOPBASE_SERVER` points somewhere other than the server that issued the saved
 login, logout ends it on the issuing server and never sends its token to the
-other one. The JSON then also has `session_server_url`.
+other one. The JSON then also has `session_server`.
 
-`dopbase client status` displays the config path, resolved server and its source,
+`dopbase status` displays the config path, resolved server and its source,
 authentication source, locally identified credential type, login email, and
 the saved default environment. It performs a short health check and reports
 `connected (live)` or `offline (cache)` without failing when the server is
@@ -187,6 +202,12 @@ Project names are unique within one Dopbase server. Environment names are
 unique within their project. IDs belong to the Dopbase server that created
 them. An ID from one server cannot address a resource on another server.
 
+`run`, `secret`, `import`, `export`, `env edit` and `env show` can leave the
+reference out. They then use `DOPBASE_ENV`, the
+[project file](./configuration#project-file), or your saved default. Where a
+project is set, in the project file or with the saved default, a bare name
+such as `staging` means an environment of that project.
+
 ## Bootstrap a project
 
 `init` creates a project, its first environment, and its secrets in one
@@ -214,6 +235,12 @@ output. Both modes validate the complete file before changing server state.
 The project, environment, and secrets are created atomically, so a failed
 request cannot leave a partial project. Terminal output never includes secret
 values.
+
+After the import, `init` links the folder it ran in by writing a
+`dopbase.json` with the server, project and environment, and `--json` output
+names it in `projectFile`. When a project file is already there, `init` asks
+before replacing it, or without a terminal leaves it alone and prints what to
+put in it. See [Project file](./configuration#project-file).
 
 ## Project commands
 
@@ -362,7 +389,8 @@ symlinks, hard links, and documents larger than 8 MiB are rejected.
 Dopbase removes session files after success, cancellation, errors, Ctrl+C,
 and handled termination signals. A later `env edit` invocation removes
 abandoned sessions while preserving active sessions. Cleanup failures report
-the remaining directory. Linux and macOS are supported.
+the remaining directory. `env edit` runs on Linux and macOS; on Windows it
+stops with an error.
 
 External editors receive plaintext. Forced termination, power loss, disk
 snapshots, a compromised editor, or terminal recording can expose it. File
@@ -371,18 +399,26 @@ deletion does not guarantee forensic erasure. Read the
 
 ## Secret commands
 
-| Command                                                               | Purpose                                                   |
-| --------------------------------------------------------------------- | --------------------------------------------------------- |
-| `dopbase secret list <ENVIRONMENT_REF>`                               | List keys and safe metadata                               |
-| `dopbase secret set <ENVIRONMENT_REF> <KEY>`                          | Create or update a value                                  |
-| `dopbase secret set <ENVIRONMENT_REF> <KEY> --file <PATH>`            | Store a file as the value                                 |
-| `dopbase secret get <ENVIRONMENT_REF> <KEY>`                          | Read safe metadata                                        |
-| `dopbase secret get <ENVIRONMENT_REF> <KEY> --reveal`                 | Explicitly reveal a value                                 |
-| `dopbase secret get <ENVIRONMENT_REF> <KEY> --reveal --output <PATH>` | Write the value, or the original file, to a file          |
-| `dopbase secret delete <ENVIRONMENT_REF> <KEY>`                       | Delete one secret                                         |
-| `dopbase secret history <ENVIRONMENT_REF> <KEY>`                      | List the stored versions of a secret                      |
-| `dopbase secret get <ENVIRONMENT_REF> <KEY> --version <N>`            | Read one version's metadata, or its value with `--reveal` |
-| `dopbase secret rollback <ENVIRONMENT_REF> <KEY> [VERSION]`           | Restore an earlier value as a new version                 |
+Every secret command takes an `ENVIRONMENT_REF` first. Leave it out and the
+command uses `DOPBASE_ENV`, the project file, or your saved default, in the
+order [client configuration](./configuration#resolution-order) gives. A key
+that isn't a valid secret key name stops the command before it contacts the
+server, so `dopbase secret get payment-service/staging` says that KEY is
+missing instead of looking for a secret with that name.
+
+| Command                                                                  | Purpose                                                   |
+| ------------------------------------------------------------------------ | --------------------------------------------------------- |
+| `dopbase secret list <ENVIRONMENT_REF>`                                  | List keys and safe metadata                               |
+| `dopbase secret set <ENVIRONMENT_REF> <KEY>`                             | Create or update a value                                  |
+| `dopbase secret set <ENVIRONMENT_REF> <KEY> --file <PATH>`               | Store a file as the value                                 |
+| `dopbase secret set <ENVIRONMENT_REF> <KEY> --generate[=FORMAT[:BYTES]]` | Have the server make a random value                       |
+| `dopbase secret get <ENVIRONMENT_REF> <KEY>`                             | Read safe metadata                                        |
+| `dopbase secret get <ENVIRONMENT_REF> <KEY> --reveal`                    | Explicitly reveal a value                                 |
+| `dopbase secret get <ENVIRONMENT_REF> <KEY> --reveal --output <PATH>`    | Write the value, or the original file, to a file          |
+| `dopbase secret delete <ENVIRONMENT_REF> <KEY>`                          | Delete one secret                                         |
+| `dopbase secret history <ENVIRONMENT_REF> <KEY>`                         | List the stored versions of a secret                      |
+| `dopbase secret get <ENVIRONMENT_REF> <KEY> --version <N>`               | Read one version's metadata, or its value with `--reveal` |
+| `dopbase secret rollback <ENVIRONMENT_REF> <KEY> [VERSION]`              | Restore an earlier value as a new version                 |
 
 `secret set` securely prompts for a value when attached to a terminal. Use
 `--stdin` for automation:
@@ -409,6 +445,31 @@ dopbase secret set mobile/production ANDROID_KEYSTORE --file ./release.jks
 file secret comes back as the original file, decoded if it was binary, and any
 other secret is written as its value. An existing file is kept unless you
 pass `--force`. See [Files](/guide/projects-environments-secrets#files).
+
+`--generate` has the server make a random value and store it. After `=` it
+takes a format (`base62`, `hex`, `base64` or `base64url`) and, after a colon,
+the bytes of entropy from 16 to 1024. On its own it means `base62:32`. The value
+is never printed: the command shows the version and how the value was made,
+and `secret get --reveal` reads it. Running it again on the same key stores a
+new version, which is how you rotate a value. `--generate` cannot be combined
+with `--stdin` or `--file`.
+
+```bash
+dopbase secret set payment-service/production SESSION_SECRET --generate
+dopbase secret set payment-service/production WEBHOOK_SECRET --generate=hex
+dopbase secret set payment-service/production PAYLOAD_KEY --generate=base64:32
+```
+
+| Kind           | `--generate`   | Value                              |
+| -------------- | -------------- | ---------------------------------- |
+| Token          | `base62:32`    | 43 letters and digits              |
+| URL-safe token | `base64url:32` | 43 characters                      |
+| Hex            | `hex:32`       | 64 characters                      |
+| AES-256 key    | `base64:32`    | 44 characters, decodes to 32 bytes |
+| AES-128 key    | `base64:16`    | 24 characters, decodes to 16 bytes |
+
+A server too old to generate values refuses the request, and nothing is
+stored.
 
 Dopbase does not provide a plaintext `--value` argument. With a saved login,
 `--reveal` requires interactive password confirmation on every invocation and
@@ -444,8 +505,11 @@ personal token that reads names only can read it the same way it reads
 `secret list`.
 
 `secret rollback` saves the value of an earlier version as a new version. It
-never edits history, so a rollback can be rolled back too. Leave out VERSION
-in a terminal to pick from the versions you can restore:
+never edits history, so a rollback can be rolled back too. With two values,
+the second decides what they are: a number is VERSION, anything else is KEY.
+So `secret rollback API_KEY 3` restores v3 in the default environment, and
+`secret rollback payment-service/production API_KEY` picks a version there.
+Leave out VERSION in a terminal to pick from the versions you can restore:
 
 ```bash
 dopbase secret rollback payment-service/production DATABASE_URL     # pick a version
@@ -516,6 +580,48 @@ secrets to another environment:
 dopbase export payment-service/staging --stdout --raw
 ```
 
+To export only some secrets, name them with `--only`. Repeat the flag or
+separate keys with commas, as with `dopbase run --only`:
+
+```bash
+dopbase export payment-service/staging --output .env.ci --only API_KEY,DATABASE_URL
+```
+
+A named key that isn't stored stops the export before anything is written, and
+an existing output file stays as it was. Add `--allow-missing` to warn about
+those keys and export the rest. References are still filled in from the whole
+environment, so a `DATABASE_URL` that refers to an unnamed `DB_USER` comes out
+complete. With `--raw`, it keeps the `${DB_USER}` text. Only the named keys
+leave the server, and the audit log records just those. A server older than
+0.2.4 sends the whole environment and the CLI drops the rest, so its audit log
+records every secret as exported.
+
+To load secrets into the current shell, use shell format:
+
+```bash
+secrets=$(dopbase export payment-service/staging --stdout --format shell) &&
+  eval "$secrets"
+```
+
+Capture the output first, as above. `eval "$(dopbase export ...)"` succeeds even
+when the export fails, so a script would carry on without its secrets.
+
+Shell format writes `export KEY='value'` lines with every value in single
+quotes, so `$`, backticks and `\` in a value stay as they are when the output is
+sourced or passed to `eval` in `sh`, `bash` or `zsh`. Line breaks are kept inside
+the quotes. It refuses a value with a NUL byte or a key that isn't a shell
+variable name. Dotenv output isn't safe to source: a shell expands `$` and runs
+backticks inside its double quotes.
+
+Shell format follows the name rules of `dopbase run`, because whatever `eval`
+sets stays in your shell. It always leaves out reserved names such as `PATH` and
+`HOME`. It leaves out names that load code, such as `PROMPT_COMMAND` and
+`LD_PRELOAD`, unless `--only` names them. A warning on stderr lists what was
+left out. See
+[choose which secrets reach the application](/guide/run-an-application#choose-which-secrets-reach-the-application)
+for the full lists. The other formats write every key as stored. A read-only
+name such as `UID`, or `status` in zsh, still stops `eval` partway.
+
 To inject secrets into an existing container, use Docker format:
 
 ```bash
@@ -530,8 +636,9 @@ dopbase export payment-service/staging --stdout --format docker |
 
 `--output` and `--stdout` are mutually exclusive. File output infers its format
 from the filename, while stdout defaults to dotenv. `--format` overrides either
-default. Docker format is selected explicitly with `--format docker`; it is not
-available for import or init. All output formats sort keys for stable exports.
+default. Docker and shell formats are selected explicitly with
+`--format docker` and `--format shell`; a `.sh` filename still gives dotenv, and
+neither format is available for import or init. All output formats sort keys for stable exports.
 Global `--json` controls command status output and cannot be combined with
 plaintext `--stdout`.
 
@@ -576,7 +683,7 @@ version: 0.2
 env:
   shell: bash
   variables:
-    DOPBASE_URL: https://dopbase.example.com
+    DOPBASE_SERVER: https://example.dopbase.dev
   secrets-manager:
     DOPBASE_TOKEN: "dopbase/production:token"
 phases:
@@ -835,8 +942,8 @@ dopbase run -- npm start
 ```
 
 With a runner token, a positional reference or `DOPBASE_ENV` only checks the
-token. A reference to another environment stops `run` before the child starts,
-and the saved default is ignored.
+token. A reference to another environment stops `run` before the child starts.
+The project file's environment and the saved default are ignored.
 
 Automation may set `DOPBASE_ENV` instead:
 
@@ -852,13 +959,14 @@ dopbase run -- npm run dev
 ```
 
 For other credentials, an explicit positional environment takes precedence over
-`DOPBASE_ENV`, which takes precedence over the saved default. If none is available, `run` explains
-how to set the default. Use `dopbase env default --clear` to remove it. An empty
+`DOPBASE_ENV`, then the project file's branch entry and `environment`, then the
+saved default. If none is available, `run` explains how to set the default. Use `dopbase env default --clear` to remove it. An empty
 `DOPBASE_ENV` is an error and does not fall back.
 
 Before starting the child, Dopbase writes the resolved project, environment,
-immutable ID, injected key count, and whether values came from the live server or
-encrypted cache to standard error. With a runner token it writes only the key
+immutable ID, where the environment came from (the argument, `DOPBASE_ENV`, a
+branch or a file), injected key count, and whether values came from the live
+server or encrypted cache to standard error. With a runner token it writes only the key
 count and the source, because that output usually ends up in CI logs. With
 `--command` it also names the shell. It does not print values or the
 `--command` string.
@@ -879,8 +987,8 @@ dopbase run payment-service/development --preserve-env PORT,LOG_LEVEL -- npm run
 
 Without `--preserve-env`, stored values replace same-named variables inherited
 from the parent process. Dopbase never injects its control variables
-(`DOPBASE_TOKEN`, `DOPBASE_URL`, `DOPBASE_ENV`, `DOPBASE_DATA_DIR`,
-`DOPBASE_SECRETS_PATH`) or the shell variables `PATH`, `HOME`, `PS1`, `PS2`,
+(`DOPBASE_TOKEN`, `DOPBASE_SERVER` and its old name `DOPBASE_URL`,
+`DOPBASE_ENV`, `DOPBASE_DATA_DIR`, `DOPBASE_SECRETS_PATH`) or the shell variables `PATH`, `HOME`, `PS1`, `PS2`,
 `XDG_*`, and `LC_*` from stored secrets. Names that load code, such as
 `LD_PRELOAD` and `NODE_OPTIONS`, are skipped unless `--only` names them, and
 are then injected with a warning. `DOPBASE_TOKEN` is also removed from
@@ -1033,19 +1141,19 @@ docker exec -it dopbase dopbase admin reset-password admin@dopbase.com
 ```
 
 Each command prints the data directory it uses. All three refuse when this CLI
-is connected to a different server, through `dopbase client connect` or
-`DOPBASE_URL`, and ask you to connect to the local instance. A connection
+is connected to a different server, through `dopbase connect` or
+`DOPBASE_SERVER`, and ask you to connect to the local instance. A connection
 counts as this instance when it is the instance's public URL, or `localhost`,
 `127.0.0.1`, or `::1` on the port the server listens on. If this instance is
 stopped and a Dopbase server still answers at that address, it's another
 server on the same port, such as a container published on it, and the
 commands refuse too. With no saved connection, as in a fresh container, the
 commands run. To fix a refusal,
-connect to the local instance first, or set `DOPBASE_URL` to it for one run:
+connect to the local instance first, or set `DOPBASE_SERVER` to it for one run:
 
 ```bash
-dopbase client connect http://localhost:8840
-DOPBASE_URL=http://localhost:8840 dopbase admin reset-password admin@dopbase.com
+dopbase connect http://localhost:8840
+DOPBASE_SERVER=http://localhost:8840 dopbase admin reset-password admin@dopbase.com
 ```
 
 `admin reset-password` sets a new password in the instance's database. It
@@ -1078,7 +1186,7 @@ Launch passcode for root@dopbase.com
 Instance:  /srv/dopbase
 Passcode:  GJZG-FLMT
 Expires:   in 60 seconds (14:03:27 UTC)
-Open:      https://dopbase.example.com/launch#identity=root%40dopbase.com&passcode=GJZG-FLMT
+Open:      https://example.dopbase.dev/launch#identity=root%40dopbase.com&passcode=GJZG-FLMT
 
 It works once. Running this command again replaces it.
 ```

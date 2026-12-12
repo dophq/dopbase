@@ -773,3 +773,79 @@ test(
     });
   },
 );
+
+test(
+  "generate a value and generate a new one",
+  {
+    tag: "@secrets",
+    annotation: about(
+      "Add secret with Text, then Generate, stores a value the server makes and shows none of it until Reveal. Hex gives 64 characters of 0–9 and a–f. Edit value with Generate stores a different value as v2, and the audit log records the kind but no value.",
+    ),
+  },
+  async ({ page }) => {
+    const env = await app.make.environment();
+    await app.make.secret(env, "EXISTING_KEY");
+    await app.signIn(page);
+    await confirmPasswordWhenAsked(page);
+    const hex = /^[0-9a-f]{64}$/;
+    const revealedText = page.getByTestId("secret-revealed-text");
+    let first = "";
+
+    await step("Open dev secrets", async () => {
+      await page.goto(secretsUrl(env));
+      await expect(page.getByText("EXISTING_KEY")).toBeVisible();
+    });
+    await step("Add WEBHOOK_SECRET with Generate and Hex", async () => {
+      await page.getByRole("button", { name: "Add secret" }).click();
+      const add = dialog(page, "Add secret");
+      await add.getByLabel("Key").fill("WEBHOOK_SECRET");
+      await add.getByRole("radio", { name: "Generate" }).click();
+      await add
+        .getByLabel("Kind")
+        .selectOption({ label: "Hex · 0–9 and a–f, 64 characters" });
+      await add.getByRole("button", { name: "Generate and save" }).click();
+      await expect(add).toBeHidden();
+    });
+    await step("WEBHOOK_SECRET is v1 and no value is shown", async () => {
+      await expect(
+        page.getByRole("row", { name: /^Select WEBHOOK_SECRET .* v1 / }),
+      ).toBeVisible();
+      await expect(revealedText).toHaveCount(0);
+    });
+    await step("Reveal shows 64 hex characters", async () => {
+      await page.getByRole("button", { name: "Reveal WEBHOOK_SECRET" }).click();
+      await expect(revealedText).toHaveText(hex);
+      first = (await revealedText.textContent()) ?? "";
+    });
+    await step("Edit value with Generate stores a new value", async () => {
+      await chooseAction(page, "Actions for WEBHOOK_SECRET", "Edit value");
+      const edit = dialog(page, "Update secret");
+      await edit.getByRole("radio", { name: "Generate" }).click();
+      await edit
+        .getByLabel("Kind")
+        .selectOption({ label: "Hex · 0–9 and a–f, 64 characters" });
+      await edit.getByRole("button", { name: "Generate new value" }).click();
+      await expect(edit).toBeHidden();
+      await expect(
+        page.getByRole("row", { name: /^Select WEBHOOK_SECRET .* v2 / }),
+      ).toBeVisible();
+    });
+    await step("Reveal shows a different hex value", async () => {
+      await expect(revealedText).toHaveCount(0);
+      await page.getByRole("button", { name: "Reveal WEBHOOK_SECRET" }).click();
+      await expect(revealedText).toHaveText(hex);
+      expect(await revealedText.textContent()).not.toBe(first);
+    });
+    await step("The audit log records the kind and no value", async () => {
+      const events = await auditEvents(app, {
+        action: "secret.updated",
+        environment: env.id,
+      });
+      expect(events[0].metadata.generated).toEqual({
+        format: "hex",
+        bytes: 32,
+      });
+      expect(JSON.stringify(events)).not.toContain(first);
+    });
+  },
+);

@@ -2,7 +2,7 @@ use std::fs;
 use std::net::SocketAddr;
 
 use app::config::{
-  EnvironmentOverrides, PublicUrlSource, ServerConfig, ServerOverrides, ensure_data_dir,
+  EnvironmentOverrides, PublicUrlSource, ServerConfig, ServerOverrides,
   resolve_implicit_public_url, sqlite_url,
 };
 use app::constants::config::{
@@ -186,6 +186,42 @@ fn update_check_is_off_unless_the_file_or_environment_turns_it_on() {
   );
 }
 
+fn load_error_reporting(environment: Option<&str>) -> anyhow::Result<ServerConfig> {
+  let directory = tempfile::TempDir::new().unwrap();
+  let data_dir = directory.path().join("data");
+  fs::create_dir_all(&data_dir).unwrap();
+  ServerConfig::load_with_environment(
+    &ServerOverrides {
+      data_dir: Some(data_dir),
+      ..Default::default()
+    },
+    EnvironmentOverrides {
+      error_reporting: environment.map(Into::into),
+      ..Default::default()
+    },
+  )
+}
+
+// The test build has no Sentry projects compiled in, like any build from
+// source. `tests/services/error_reporting.rs` covers an official binary.
+#[test]
+fn a_build_from_source_never_reports_even_when_asked() {
+  assert_eq!(load_error_reporting(None).unwrap().error_reporting, None);
+  assert_eq!(
+    load_error_reporting(Some("true")).unwrap().error_reporting,
+    None
+  );
+}
+
+#[test]
+fn an_empty_error_reporting_value_stops_startup() {
+  let error = load_error_reporting(Some("")).unwrap_err();
+  assert!(
+    format!("{error:#}").contains("invalid DOPBASE_ERROR_REPORTING"),
+    "{error:#}"
+  );
+}
+
 #[test]
 fn port_override_derives_loopback_public_url() {
   let directory = tempfile::TempDir::new().unwrap();
@@ -214,14 +250,14 @@ fn host_and_port_compose_bind_address() {
       data_dir: Some(data_dir),
       host: Some("0.0.0.0".into()),
       port: Some(9000),
-      public_url: Some("https://dopbase.example.com".into()),
+      public_url: Some("https://example.dopbase.dev".into()),
       ..Default::default()
     },
     EnvironmentOverrides::default(),
   )
   .unwrap();
   assert_eq!(config.bind_address, "0.0.0.0:9000");
-  assert_eq!(config.public_url, "https://dopbase.example.com");
+  assert_eq!(config.public_url, "https://example.dopbase.dev");
 }
 
 #[test]
@@ -280,9 +316,9 @@ fn wildcard_host_loads_without_network_detection() {
 #[test]
 fn explicit_public_urls_accept_http_and_https() {
   for public_url in [
-    "https://dopbase.example.com",
+    "https://example.dopbase.dev",
     "https://203.0.113.10:8840",
-    "http://dopbase.example.com",
+    "http://example.dopbase.dev",
     "http://203.0.113.10:8840",
     "http://localhost:8840",
     "http://127.0.0.9:8840",
@@ -303,7 +339,7 @@ fn explicit_public_urls_accept_http_and_https() {
 
 #[test]
 fn remote_http_public_urls_have_a_security_warning() {
-  for public_url in ["http://dopbase.example.com", "http://10.0.0.8:8840"] {
+  for public_url in ["http://example.dopbase.dev", "http://10.0.0.8:8840"] {
     let directory = tempfile::TempDir::new().unwrap();
     let config = ServerConfig::load_with_environment(
       &ServerOverrides {
@@ -322,7 +358,7 @@ fn remote_http_public_urls_have_a_security_warning() {
   let https = ServerConfig::load_with_environment(
     &ServerOverrides {
       data_dir: Some(tempfile::TempDir::new().unwrap().path().join("data")),
-      public_url: Some("https://dopbase.example.com".into()),
+      public_url: Some("https://example.dopbase.dev".into()),
       ..Default::default()
     },
     EnvironmentOverrides::default(),
@@ -468,7 +504,7 @@ fn creates_owner_only_data_directory() {
   use std::os::unix::fs::PermissionsExt;
   let directory = tempfile::TempDir::new().unwrap();
   let data_dir = directory.path().join("private");
-  ensure_data_dir(&data_dir).unwrap();
+  app::config::ensure_data_dir(&data_dir).unwrap();
   assert_eq!(
     fs::metadata(data_dir).unwrap().permissions().mode() & 0o777,
     0o700
@@ -480,7 +516,12 @@ fn creates_owner_only_data_directory() {
 #[tokio::test]
 async fn database_url_round_trips_a_path_with_url_characters() {
   let directory = tempfile::TempDir::new().unwrap();
-  for name in ["what?", "tag#1", "a%20b", "50% off", "plain"] {
+  // Windows file names can't hold `?`.
+  let unix_only: &[&str] = if cfg!(windows) { &[] } else { &["what?"] };
+  for &name in unix_only
+    .iter()
+    .chain(&["tag#1", "a%20b", "50% off", "plain"])
+  {
     let data_dir = directory.path().join(name);
     let database = data_dir.join(DATABASE_FILENAME);
     let url = sqlite_url(&database);
@@ -531,7 +572,13 @@ fn uncomment_server_examples(reference: &str) -> String {
 #[test]
 fn generated_references_load_defaults_and_uncommented_server_examples() {
   let directory = tempfile::TempDir::new().unwrap();
-  let data_dir = directory.path().join("data with 'quotes' and \\\"slashes");
+  // Windows file names can't hold `"`, and its paths already hold `\`.
+  let name = if cfg!(windows) {
+    "data with 'quotes'"
+  } else {
+    "data with 'quotes' and \\\"slashes"
+  };
+  let data_dir = directory.path().join(name);
   let overrides = ServerOverrides {
     data_dir: Some(data_dir.clone()),
     port: Some(9000),
@@ -557,10 +604,8 @@ fn generated_references_load_defaults_and_uncommented_server_examples() {
     let active = toml::from_str::<toml::Table>(&contents).unwrap();
     assert!(active.is_empty(), "{filename}: {active:?}");
   }
-  let client = app::cli::local_config::read(&data_dir.join("config.toml")).unwrap();
-  assert_eq!(client.version, 1);
-  assert!(client.server_url.is_none());
-  assert!(client.default_environment.is_none());
+  let client = app::cli::local_config::read(&data_dir.join("dopbase.toml")).unwrap();
+  assert_eq!(client, app::cli::local_config::ClientConfig::default());
 
   let reference = fs::read_to_string(&config.config_path).unwrap();
   assert!(!reference.contains("temporary.key"));
@@ -612,8 +657,8 @@ fn reference_creation_preserves_existing_files_and_custom_config_paths() {
   )
   .unwrap();
   fs::create_dir_all(&data_dir).unwrap();
-  let client_path = data_dir.join("config.toml");
-  let saved_client = "# My connection\nversion = 1\nserver_url = 'https://example.com'\n";
+  let client_path = data_dir.join("dopbase.toml");
+  let saved_client = "# My connection\nversion = 2\nserver = 'https://example.com'\n";
   fs::write(&client_path, saved_client).unwrap();
   config.ensure_reference_files().unwrap();
   assert!(config_path.exists());
@@ -641,7 +686,7 @@ fn generated_reference_files_are_private() {
   )
   .unwrap();
   config.ensure_reference_files().unwrap();
-  for path in [&config.config_path, &config.data_dir.join("config.toml")] {
+  for path in [&config.config_path, &config.data_dir.join("dopbase.toml")] {
     assert_eq!(
       fs::metadata(path).unwrap().permissions().mode() & 0o777,
       0o600

@@ -159,7 +159,7 @@ async fn factory_reset_rejects_remote_and_json_modes_before_touching_local_state
   let remote = app::cli::args::Cli::try_parse_from([
     "dopbase",
     "--server",
-    "https://dopbase.example.com",
+    "https://example.dopbase.dev",
     "admin",
     "factory-reset",
   ])
@@ -389,8 +389,8 @@ mod connected_server {
     url: &str,
   ) {
     std::fs::write(
-      fixture.data_dir.join("config.toml"),
-      format!("version = 1\nserver_url = \"{url}\"\n"),
+      fixture.data_dir.join("dopbase.toml"),
+      format!("server = \"{url}\"\n"),
     )
     .unwrap();
   }
@@ -464,9 +464,13 @@ mod connected_server {
   }
 
   #[tokio::test(flavor = "multi_thread")]
-  async fn dopbase_url_counts_as_a_connection_too() {
+  async fn dopbase_server_counts_as_a_connection_too() {
     let fixture = Fixture::new().await;
-    let refused = passcode(&fixture, &[("DOPBASE_URL", "https://dopbase.example.com")]).await;
+    let refused = passcode(
+      &fixture,
+      &[("DOPBASE_SERVER", "https://example.dopbase.dev")],
+    )
+    .await;
     assert!(!refused.status.success());
     let message = String::from_utf8_lossy(&refused.stderr);
     assert!(message.contains(PASSCODE_REFUSED), "{message}");
@@ -479,7 +483,7 @@ mod connected_server {
       &fixture.data_dir.join("dopbase.db"),
     ))
     .unwrap();
-    // No config.toml: nothing is saved, as inside a fresh container.
+    // No dopbase.toml: nothing is saved, as inside a fresh container.
     assert!(passcode(&fixture, &[]).await.status.success());
     for url in ["http://localhost:8840", "http://127.0.0.1:8840"] {
       connect(&fixture, url);
@@ -566,15 +570,15 @@ mod connection_is_local {
 
   #[test]
   fn the_public_url_matches() {
-    let public = "https://dopbase.example.com";
+    let public = "https://example.dopbase.dev";
     assert!(connection_is_local(public, public, "0.0.0.0:8840"));
     assert!(connection_is_local(
-      "https://dopbase.example.com/",
+      "https://example.dopbase.dev/",
       public,
       "0.0.0.0:8840"
     ));
     assert!(!connection_is_local(
-      "http://dopbase.example.com",
+      "http://example.dopbase.dev",
       public,
       "0.0.0.0:8840"
     ));
@@ -584,8 +588,8 @@ mod connection_is_local {
       "0.0.0.0:8840"
     ));
     assert!(!connection_is_local(
-      "https://dopbase.example.com/other",
-      "https://dopbase.example.com/dopbase",
+      "https://example.dopbase.dev/other",
+      "https://example.dopbase.dev/dopbase",
       "0.0.0.0:8840"
     ));
   }
@@ -608,7 +612,7 @@ mod connection_is_local {
   fn loopback_on_the_bind_port_matches_whatever_the_public_url() {
     assert!(connection_is_local(
       "http://localhost:8841",
-      "https://dopbase.example.com",
+      "https://example.dopbase.dev",
       "0.0.0.0:8841"
     ));
     assert!(connection_is_local(
@@ -939,7 +943,7 @@ mod passcode {
     let remote = app::cli::args::Cli::try_parse_from([
       "dopbase",
       "--server",
-      "https://dopbase.example.com",
+      "https://example.dopbase.dev",
       "admin",
       "passcode",
       EMAIL,

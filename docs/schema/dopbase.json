@@ -1,0 +1,35 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://docs.dopbase.com/schema/dopbase.json",
+  "title": "Dopbase project file",
+  "description": "Picks the Dopbase server, project and environment for commands run in this folder and the folders below it. Never put a token here.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Lets editors check and complete this file. Dopbase ignores it."
+    },
+    "server": {
+      "type": "string",
+      "description": "The Dopbase server for this project. HTTPS, or HTTP on localhost. --server and DOPBASE_SERVER override it.",
+      "examples": ["https://example.dopbase.dev"]
+    },
+    "project": {
+      "type": "string",
+      "description": "The project a bare environment name belongs to, so \"staging\" means \"<project>/staging\".",
+      "examples": ["payment-service"]
+    },
+    "environment": {
+      "type": "string",
+      "description": "The environment commands use when you don't pass one: a name, project/name or an env_ ID.",
+      "examples": ["development", "payment-service/development", "env_482731"]
+    },
+    "branches": {
+      "type": "object",
+      "description": "Git branch to environment. A branch matches on its full name, then on its last segment, so release/staging uses the staging entry. A match wins over \"environment\".",
+      "additionalProperties": { "type": "string" },
+      "examples": [{ "main": "production", "staging": "staging" }]
+    }
+  }
+}

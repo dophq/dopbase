@@ -1,8 +1,9 @@
 //! Feature-owned CLI command modules.
 //!
 //! Each command keeps its Clap arguments, help text, handler, and private
-//! support code together. This file only routes parsed commands and re-exports
-//! the small set of helpers used outside their owning module.
+//! support code together. This file routes parsed commands, re-exports the
+//! small set of helpers used outside their owning module, and holds the
+//! notice that removed and replaced commands print.
 
 pub mod access;
 pub mod admin;
@@ -32,12 +33,21 @@ pub use admin::{
   factory_reset_confirmation_matches, factory_reset_quarantine_path, validate_factory_reset_target,
 };
 pub use client::{insecure_transport_warning, server_switch_confirmed, status_document};
-pub use run::{
-  RunEnvironment, Selection, SelectionOptions, run_environment, runner_environment, select,
-};
+pub use run::{Selection, SelectionOptions, runner_environment, select};
 
-use super::{args::*, local_config};
+use super::{args::*, local_config, output};
 use anyhow::{Result, bail};
+use serde::Serialize;
+
+/// Clap parser for a secret key named in `--only`, `--preserve-env` or
+/// `--mount`, so every command gives the same message for a bad name.
+pub(crate) fn parse_key(value: &str) -> Result<String, String> {
+  if crate::utils::env_layout::valid_key(value) {
+    Ok(value.to_owned())
+  } else {
+    Err("keys use letters, numbers, and '_', and cannot start with a number".into())
+  }
+}
 
 pub async fn execute(cli: Cli) -> Result<i32> {
   let server_argument = cli.server.clone();
@@ -50,24 +60,34 @@ pub async fn execute(cli: Cli) -> Result<i32> {
       }
       server::execute(command, data_dir, json_output).await
     }
-    Command::Client {
-      command: ClientCommand::Connect { server_url },
-    } => {
+    Command::Connect { target, yes } => {
       if server_argument.is_some() {
         bail!(
-          "--server cannot be used with `dopbase client connect`. Pass the destination as the positional server URL"
+          "--server cannot be used with `dopbase connect`. Pass the destination as the positional server"
         );
       }
-      client::connect(&server_url, data_dir.as_deref(), json_output).await?;
+      client::connect(&target, yes, data_dir.as_deref(), json_output).await?;
       Ok(0)
     }
-    Command::Client {
-      command: ClientCommand::Status,
-    }
-    | Command::Status => {
+    Command::Status => {
       client::show_status(server_argument.as_deref(), data_dir.as_deref(), json_output).await?;
       Ok(0)
     }
+    Command::Client { command } => match command {
+      None => removed_notice(client::CLIENT_REMOVED, None, None, json_output),
+      Some(ClientCommand::Connect { .. }) => removed_notice(
+        client::CONNECT_REMOVED,
+        Some("dopbase connect"),
+        None,
+        json_output,
+      ),
+      Some(ClientCommand::Status) => removed_notice(
+        client::STATUS_REMOVED,
+        Some("dopbase status"),
+        None,
+        json_output,
+      ),
+    },
     Command::Login(args) => {
       let server = local_config::resolve(server_argument.as_deref(), data_dir.as_deref())?;
       auth::login(&server, args, json_output).await
@@ -115,4 +135,52 @@ async fn execute_client(
     Command::Restore(args) => restore::execute(server, args, json_output).await,
     _ => bail!("unsupported command"),
   }
+}
+
+#[derive(Serialize)]
+struct RemovedOutput<'a> {
+  success: bool,
+  info: RemovedInfo<'a>,
+}
+
+#[derive(Serialize)]
+struct RemovedInfo<'a> {
+  code: &'static str,
+  message: &'a str,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  replacement: Option<&'a str>,
+  /// A server an older Dopbase started in the background, still running.
+  #[serde(skip_serializing_if = "Option::is_none")]
+  running_pid: Option<u32>,
+}
+
+/// Say what replaced a removed command. The command does nothing else and
+/// exits with 1, so a script that still calls it stops.
+fn removed_notice(
+  message: &str,
+  replacement: Option<&str>,
+  running_pid: Option<u32>,
+  json_output: bool,
+) -> Result<i32> {
+  if json_output {
+    output::print_json(&serde_json::to_value(RemovedOutput {
+      success: false,
+      info: RemovedInfo {
+        code: if replacement.is_some() {
+          "COMMAND_REPLACED"
+        } else {
+          "COMMAND_REMOVED"
+        },
+        message,
+        replacement,
+        running_pid,
+      },
+    })?)?;
+  } else {
+    output::print_info(message);
+    if let Some(pid) = running_pid {
+      output::print_info(&format!("{}.", crate::server::legacy_background_hint(pid)));
+    }
+  }
+  Ok(1)
 }

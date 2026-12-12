@@ -5,9 +5,9 @@ description: "Target a Dopbase project and environment explicitly or save a serv
 
 # Target projects and environments
 
-Dopbase uses explicit environment targeting for management commands. It does
-not place configuration in an application repository. For `dopbase run`, it
-can remember one server-scoped default environment in the user configuration.
+You can name the environment on every command, link a repository to one
+with a project file, or save a default for your account. The first one that
+applies wins, in that order.
 
 New environment IDs use six random digits, such as `env_482731`. Existing IDs
 continue to work.
@@ -17,8 +17,8 @@ not a credential. Secret access still requires an authenticated administrator
 or a runner token scoped to that environment.
 
 The server connection is separate machine-global state. With no configured
-server, Dopbase uses `http://localhost:8840`. `client connect` can select another
-endpoint. See [client configuration](./configuration).
+server, Dopbase uses `http://localhost:8840`. `connect` can select another
+server. See [client configuration](./configuration).
 
 This keeps the selected environment visible at the point where secrets are
 read or changed:
@@ -29,16 +29,45 @@ dopbase import storefront/staging .env.staging
 dopbase run env_482731 -- ./storefront
 ```
 
-For repeated interactive runs, save the immutable environment ID as the
-default:
+## Link a repository
+
+Put a `dopbase.json` at the root of the repository and commit it:
+
+```json
+{
+  "$schema": "https://docs.dopbase.com/schema/dopbase.json",
+  "server": "https://example.dopbase.dev",
+  "project": "storefront",
+  "environment": "development",
+  "branches": { "main": "production" }
+}
+```
+
+Inside the repository, commands that take an `ENVIRONMENT_REF` can leave it
+out, and a bare name means an environment of `storefront`:
+
+```bash
+dopbase run -- ./storefront           # development, or production on main
+dopbase secret list                   # the same environment
+dopbase secret get staging API_KEY    # storefront/staging
+```
+
+`dopbase init` writes this file for you. See
+[Project file](./configuration#project-file) for every key, branch matching,
+and the one-time question Dopbase asks before it sends credentials to a
+server a project file names.
+
+## Save a default
+
+Outside a linked repository, save a default for your account:
 
 ```bash
 dopbase env default storefront/development
 dopbase run -- ./storefront
 ```
 
-The positional reference and `DOPBASE_ENV` still take precedence. Clear the
-saved value with `dopbase env default --clear`.
+The positional reference, `DOPBASE_ENV` and a project file still take
+precedence. Clear the saved value with `dopbase env default --clear`.
 
 ## Why the environment is enough
 
@@ -62,15 +91,16 @@ immutable environment ID so a rename cannot change what the server runs.
 Connect and sign in, then bootstrap the project and first environment:
 
 ```bash
-dopbase client connect https://dopbase.example.com
+dopbase connect https://example.dopbase.dev
 dopbase login
 dopbase init
 ```
 
 `init` validates the file and atomically creates the project, environment, and
 individual secrets. The interactive command asks for `storefront/development`
-and offers to delete `.env` after the import. It does not write a Dopbase
-configuration file into the repository.
+and offers to delete `.env` after the import. It then writes a `dopbase.json`
+that links the folder to the new environment. Commit it so the rest of the
+team gets the same link.
 
 Clone the first environment when another environment should start with the
 same secrets:
@@ -92,7 +122,7 @@ file instead.
 
 ## Run the same project on two servers
 
-Assume both application servers connect to the same Dopbase endpoint. Create a
+Assume both application servers connect to the same Dopbase server. Create a
 runner token scoped to each environment:
 
 ```bash
@@ -106,7 +136,7 @@ dopbase token create storefront/staging \
 Configure the production application server:
 
 ```bash
-export DOPBASE_URL=https://dopbase.example.com
+export DOPBASE_SERVER=https://example.dopbase.dev
 export DOPBASE_TOKEN=<production-runner-token>
 dopbase run env_<production-id> -- ./storefront
 ```
@@ -115,7 +145,7 @@ Configure the staging application server with its own environment ID and
 token:
 
 ```bash
-export DOPBASE_URL=https://dopbase.example.com
+export DOPBASE_SERVER=https://example.dopbase.dev
 export DOPBASE_TOKEN=<staging-runner-token>
 dopbase run env_<staging-id> -- ./storefront
 ```
@@ -141,5 +171,5 @@ default.
 
 Environment IDs are local to the Dopbase server that created them. If two
 application servers use different Dopbase instances, each deployment must set
-its own `DOPBASE_URL`, token, and environment ID. Dopbase never silently falls
-back to another endpoint or maps IDs between servers.
+its own `DOPBASE_SERVER`, token, and environment ID. Dopbase never silently falls
+back to another server or maps IDs between servers.

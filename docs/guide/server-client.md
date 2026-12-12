@@ -60,7 +60,7 @@ The client is every command that talks to a server, including `login`, project,
 environment, and secret commands, `import`, `export`, and `run`.
 
 With no machine-global configuration, the client uses the default local
-endpoint:
+server:
 
 ```text
 http://localhost:8840
@@ -72,9 +72,9 @@ Authenticate directly when using that default:
 dopbase login
 ```
 
-For another endpoint, `dopbase client connect` validates and saves the server in
-`~/.dopbase/config.toml`, then `login` stores its token in the encrypted local
-session file. Client state does not become a second source of truth for
+For another server, `dopbase connect` validates and saves the server in
+`~/.dopbase/dopbase.toml`, then `login` stores its token in an encrypted login
+file for that server. Client state does not become a second source of truth for
 project secrets.
 
 The saved client state contains no active project or environment. Commands
@@ -85,7 +85,7 @@ target an environment explicitly with an immutable ID or a readable
 dopbase run payment-service/development -- npm start
 ```
 
-Application servers can avoid saved client state by providing `DOPBASE_URL` and
+Application servers can avoid saved client state by providing `DOPBASE_SERVER` and
 a runner token as `DOPBASE_TOKEN` in their deployment configuration. The runner
 token belongs to one environment, so `dopbase run -- npm start` needs no
 reference.
@@ -96,23 +96,23 @@ The same client and API model apply to both deployment types:
 
 ```bash
 # Another self-hosted instance
-dopbase client connect https://dopbase.internal.example
+dopbase connect https://dopbase.internal.example
 
 # Dopbase Cloud
-dopbase client connect <dopbase-cloud-url>
+dopbase connect <dopbase-cloud-url>
 ```
 
-Dopbase Cloud is planned as a managed server endpoint. It will not control or
+Dopbase Cloud is planned as a managed server. It will not control or
 depend on an independent self-hosted installation. See [Dopbase Cloud](/cloud/)
-for its status, and [`dopbase client connect`](/cli/client-connect) for how the
+for its status, and [`dopbase connect`](/cli/connect) for how the
 client validates and saves a server.
 
 ## Connection failures
 
-If the active endpoint is unavailable, client operations stop with a clear
+If the active server is unavailable, client operations stop with a clear
 connection error. The client does not silently switch servers, use stale secret
 values, or fall back to localhost or Cloud. Localhost is used automatically
-only when no endpoint is configured or overridden.
+only when no server is configured or overridden.
 
 Read [client configuration](/cli/configuration) for configuration paths,
 credential storage, resolution order, and multiple local instances.

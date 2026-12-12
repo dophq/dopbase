@@ -20,6 +20,30 @@ describe("bootstrap api", () => {
     expect(request).toHaveBeenCalledWith("/api/v1/bootstrap/status");
   });
 
+  it("shares one status request between callers that ask at once", async () => {
+    request.mockResolvedValueOnce({ message: "OK", data: { state: "ready" } });
+
+    const [first, second] = await Promise.all([
+      bootstrap.fetchBootstrapStatus(),
+      bootstrap.fetchBootstrapStatus(),
+    ]);
+
+    expect(request).toHaveBeenCalledTimes(1);
+    expect([first, second]).toEqual([{ state: "ready" }, { state: "ready" }]);
+  });
+
+  it("asks again once the earlier status request has settled", async () => {
+    request.mockResolvedValueOnce({
+      message: "OK",
+      data: { state: "setupRequired" },
+    });
+    request.mockResolvedValueOnce({ message: "OK", data: { state: "ready" } });
+
+    await bootstrap.fetchBootstrapStatus();
+
+    expect(await bootstrap.fetchBootstrapStatus()).toEqual({ state: "ready" });
+  });
+
   it("creates the first admin without a session", async () => {
     await bootstrap.bootstrapAdmin({
       setupToken: "t",

@@ -30,8 +30,8 @@ function preset(
 
 const empty: ssoApi.SsoSettings = {
   provider: null,
-  redirectUri: "https://dopbase.example.com/api/v1/auth/sso/callback",
-  publicUrl: "https://dopbase.example.com",
+  redirectUri: "https://example.dopbase.dev/api/v1/auth/sso/callback",
+  publicUrl: "https://example.dopbase.dev",
   publicUrlSecure: true,
   presets: [
     preset("google", "Google", "https://accounts.google.com"),

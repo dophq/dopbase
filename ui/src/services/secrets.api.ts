@@ -15,6 +15,15 @@ export interface SecretFile {
 /** What a client sends with a value that came from a file. */
 export type SecretFileInput = Pick<SecretFile, "name" | "encoding">;
 
+/** How the server encodes a value it generates. */
+export type GenerateFormat = "base62" | "hex" | "base64" | "base64url";
+
+/** A value for the server to make: a format and the bytes of entropy. */
+export interface GenerateSpec {
+  format: GenerateFormat;
+  bytes: number;
+}
+
 /** Metadata only — secret values are never part of a listing. */
 export interface SecretMetadata {
   key: string;
@@ -155,6 +164,22 @@ export async function setSecret(
         ...(file ? { file } : {}),
       },
     },
+  );
+  return data;
+}
+
+/**
+ * Has the server make a random value and store it as the next version. The
+ * response is metadata only: reveal the secret to read the value.
+ */
+export async function generateSecret(
+  environmentId: string,
+  key: string,
+  generate: GenerateSpec,
+): Promise<SecretMetadata> {
+  const { data } = await apiRequest<SecretMetadata>(
+    `${base(environmentId)}/${encodeURIComponent(key)}`,
+    { method: "PUT", body: { generate } },
   );
   return data;
 }

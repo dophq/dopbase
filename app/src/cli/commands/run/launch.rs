@@ -42,6 +42,21 @@ pub struct Shell {
   pub name: String,
 }
 
+impl Shell {
+  /// How a `--command` string reads the variable `key` in this shell,
+  /// quoted because a mounted file's path can hold spaces.
+  pub fn variable(
+    &self,
+    key: &str,
+  ) -> String {
+    if self.name == "cmd" {
+      format!("\"%{key}%\"")
+    } else {
+      format!("\"${key}\"")
+    }
+  }
+}
+
 /// Checks the command flags and works out what to start. It runs before
 /// sign-in, so a mistake here costs no network call.
 ///
@@ -61,15 +76,14 @@ pub fn resolve(
   if script.trim().is_empty() {
     bail!("--command needs a command, such as --command 'npm start'.");
   }
-  if let Some(key) = bare_placeholder(&script, mount) {
+  let shell = shell_from(shell);
+  if let Some(key) = bare_placeholder(&script, mount, &shell) {
     bail!(
-      "--command doesn't replace {{{key}}}. Write \"${key}\" instead; it holds the file's path."
+      "--command doesn't replace {{{key}}}. Write {} instead; it holds the file's path.",
+      shell.variable(key)
     );
   }
-  Ok(Launch::Shell {
-    shell: shell_from(shell),
-    script,
-  })
+  Ok(Launch::Shell { shell, script })
 }
 
 /// The shell for a `--command` string: the `SHELL` path when its file name
@@ -105,16 +119,19 @@ pub fn shell_from(_value: Option<&OsStr>) -> Shell {
 /// The first mounted key written as `{KEY}` without a `$` in front, in
 /// `--mount` order. `{KEY}` is only replaced in arguments after `--`; in a
 /// shell string the variable already holds the path. `${KEY}`, `{a,b}` and
-/// `{OTHER}` are shell syntax and pass.
-fn bare_placeholder<'a>(
+/// `{OTHER}` are shell syntax and pass, except under `cmd`, which reads
+/// `%KEY%` and leaves `${KEY}` as it is.
+pub fn bare_placeholder<'a>(
   script: &str,
   mount: &'a [String],
+  shell: &Shell,
 ) -> Option<&'a str> {
+  let expands_dollar_braces = shell.name != "cmd";
   mount.iter().map(String::as_str).find(|key| {
     let placeholder = format!("{{{key}}}");
     script
       .match_indices(&placeholder)
-      .any(|(index, _)| !script[..index].ends_with('$'))
+      .any(|(index, _)| !(expands_dollar_braces && script[..index].ends_with('$')))
   })
 }
 
@@ -143,6 +160,20 @@ impl Launch {
         let (program, rest) = arguments
           .split_first()
           .context("run requires a child command")?;
+        // Dopbase's own PATH picks the program, as SHELL picks the shell,
+        // so a stored secret named PATH can't.
+        #[cfg(windows)]
+        let mut command = match crate::utils::executable::find_on_path(
+          program,
+          std::env::var_os("PATH").as_deref(),
+          Some(&crate::utils::executable::startable_pathext(
+            std::env::var_os("PATHEXT").as_deref(),
+          )),
+        ) {
+          Some(found) => tokio::process::Command::new(found),
+          None => tokio::process::Command::new(program),
+        };
+        #[cfg(not(windows))]
         let mut command = tokio::process::Command::new(program);
         command.args(rest);
         Ok((program.clone(), command))

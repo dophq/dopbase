@@ -29,8 +29,18 @@ On macOS or Linux, install to `~/.local/bin`:
 curl -fsSL https://dopbase.com/install.sh | sh
 ```
 
-On Windows, run Dopbase in a Linux container with Docker. Dopbase does not
-provide a native Windows binary or PowerShell installer.
+On Windows x64, in PowerShell:
+
+```powershell
+irm https://dopbase.com/install.ps1 | iex
+```
+
+The PowerShell installer downloads the zip from GitHub Releases, checks it
+against the release's `checksums.txt` and runs the binary's version check, the
+same way the shell installer does. It installs `dopbase.exe` in
+`%LOCALAPPDATA%\Programs\Dopbase` and adds that folder to your user `PATH`.
+Terminals that were already open need a restart to see it. Run the same line
+to update. Windows 11 on ARM runs the AMD64 build under emulation.
 
 Add the reported installation directory to `PATH` if the installer asks you
 to, then confirm the installation:
@@ -85,7 +95,11 @@ Bind:       127.0.0.1:8840
 Admin UI:   http://localhost:8840
 API:        http://localhost:8840/api/v1
 Config:     ~/.dopbase
+Reporting:  errors, traces and logs go to Dopbase (DOPBASE_ERROR_REPORTING=false turns this off)
 ```
+
+A build from source leaves the `Reporting:` line out, because it never sends
+anything.
 
 The same address serves the Admin UI in a browser. If root was created from an
 email supplied at startup, sign in with the generated credentials. The [Admin UI guide](/ui/) covers every screen.
@@ -98,7 +112,7 @@ Open another terminal. With no configured server, Dopbase uses the local
 default automatically:
 
 ```bash
-dopbase client status
+dopbase status
 ```
 
 ```text
@@ -112,7 +126,7 @@ Environment:     none (set with `dopbase env default <ENVIRONMENT_REF>`)
 ```
 
 No repository or global config file is required for the implicit local server.
-Use [`dopbase client connect <server-url>`](/cli/client-connect) when targeting
+Use [`dopbase connect <SERVER>`](/cli/connect) when targeting
 another local or self-hosted instance.
 
 ## 5. Sign in
@@ -122,7 +136,7 @@ dopbase login
 ```
 
 `login` authenticates with the resolved server and saves the token in the
-encrypted local session file.
+encrypted login file for that server.
 
 ## 6. Initialize a project
 

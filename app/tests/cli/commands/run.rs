@@ -29,19 +29,20 @@ fn make_server(
   ResolvedServer {
     url: url.into(),
     source: ServerSource::Argument,
-    config_path: directory.path().join("config.toml"),
-    config: ClientConfig {
-      version: 1,
-      server_url: None,
-      default_environment: None,
-    },
+    config_path: directory.path().join("dopbase.toml"),
+    config: ClientConfig::default(),
+    project_file: None,
   }
 }
 
 fn cache_paths(server: &ResolvedServer) -> (PathBuf, PathBuf, PathBuf) {
   let root = server.config_path.parent().unwrap();
   let directory = root.join("run-cache");
-  let name = format!("{:x}", Sha256::digest(server.url.as_bytes()));
+  // `ApiClient::new` caches under your login.
+  let name = format!(
+    "{:x}",
+    Sha256::digest(format!("{}\0login", server.url).as_bytes())
+  );
   (
     root.join("run-cache-key"),
     directory.join(&name),
@@ -206,6 +207,8 @@ async fn live_fetch_refreshes_encrypted_cache_and_falls_back_only_on_availabilit
   assert!(matches!(live.source, RuntimeSource::Live { .. }));
   assert_eq!(live.files["API_TOKEN"].name, "token.pem");
 
+  // Only the Unix mode checks read the key and lock paths.
+  #[cfg_attr(not(unix), allow(unused_variables))]
   let (key_path, cache_path, lock_path) = cache_paths(&server);
   let stored = fs::read(&cache_path).unwrap();
   for marker in [
@@ -618,73 +621,7 @@ async fn ctrl_c_in_the_terminal_ends_a_command_string_and_mounted_files_still_go
   task.abort();
 }
 
-use app::cli::commands::run_environment;
 use std::env::VarError;
-#[test]
-fn run_environment_uses_explicit_then_variable_then_saved_default() {
-  assert_eq!(
-    run_environment(
-      Some("env_explicit".into()),
-      Ok("env_variable".into()),
-      Some("env_default")
-    )
-    .unwrap()
-    .reference,
-    "env_explicit"
-  );
-  assert_eq!(
-    run_environment(None, Ok("env_variable".into()), Some("env_default"))
-      .unwrap()
-      .reference,
-    "env_variable"
-  );
-  assert_eq!(
-    run_environment(None, Err(VarError::NotPresent), Some("env_default"))
-      .unwrap()
-      .reference,
-    "env_default"
-  );
-}
-
-#[test]
-fn run_environment_rejects_empty_variable_and_explains_how_to_set_a_default() {
-  assert_eq!(
-    run_environment(None, Ok(String::new()), Some("env_default"))
-      .err()
-      .unwrap()
-      .to_string(),
-    "DOPBASE_ENV is set but empty"
-  );
-  let message = run_environment(None, Err(VarError::NotPresent), None)
-    .err()
-    .unwrap()
-    .to_string();
-  assert!(
-    message.contains("No default environment is set."),
-    "{message}"
-  );
-  assert!(
-    message.contains("dopbase env default <ENVIRONMENT_REF>"),
-    "{message}"
-  );
-}
-
-#[test]
-fn run_environment_rejects_a_non_unicode_variable() {
-  let invalid = std::ffi::OsString::from("invalid");
-  assert_eq!(
-    run_environment(
-      None,
-      Err(VarError::NotUnicode(invalid)),
-      Some("env_default")
-    )
-    .err()
-    .unwrap()
-    .to_string(),
-    "DOPBASE_ENV contains invalid Unicode"
-  );
-}
-
 #[test]
 fn a_runner_reference_is_optional_and_comes_from_the_argument_or_variable() {
   use app::cli::commands::runner_environment;
@@ -700,6 +637,17 @@ fn a_runner_reference_is_optional_and_comes_from_the_argument_or_variable() {
     runner_environment(None, Ok("env_variable".into())).unwrap(),
     Some("env_variable".into())
   );
+}
+
+#[test]
+fn cmd_reads_a_variable_with_percent_signs_and_other_shells_with_a_dollar() {
+  use app::cli::commands::run::launch::Shell;
+  let shell = |name: &str| Shell {
+    program: name.into(),
+    name: name.into(),
+  };
+  assert_eq!(shell("cmd").variable("SSH_KEY"), r#""%SSH_KEY%""#);
+  assert_eq!(shell("sh").variable("SSH_KEY"), r#""$SSH_KEY""#);
 }
 
 fn launch_error(
@@ -733,7 +681,10 @@ fn launch_takes_one_form_of_command() {
     panic!("expected a shell launch, got {shell:?}");
   };
   assert_eq!(kept, script);
-  assert_eq!(shell.shell_name(), Some("sh"));
+  assert_eq!(
+    shell.shell_name(),
+    Some(if cfg!(windows) { "cmd" } else { "sh" })
+  );
 
   assert_eq!(
     launch_error(&["npm", "start"], Some("npm start"), &[]),
@@ -785,15 +736,37 @@ fn launch_picks_a_known_shell_and_falls_back_to_sh() {
 }
 
 #[test]
+fn under_cmd_a_dollar_braced_mounted_key_is_refused_too() {
+  use app::cli::commands::run::launch::{Shell, bare_placeholder};
+  let cmd = Shell {
+    program: "cmd".into(),
+    name: "cmd".into(),
+  };
+
+  assert_eq!(
+    bare_placeholder(r#"type "${SSH_KEY}""#, &["SSH_KEY".into()], &cmd),
+    Some("SSH_KEY")
+  );
+}
+
+#[test]
 fn launch_refuses_a_bare_mounted_placeholder_and_keeps_shell_braces() {
   use app::cli::commands::run::launch::{self, Launch};
+  // The hint is written for the shell that runs --command here.
+  let variable = if cfg!(windows) {
+    r#""%SSH_KEY%""#
+  } else {
+    r#""$SSH_KEY""#
+  };
   assert_eq!(
     launch_error(
       &[],
       Some("ssh -i {SSH_KEY} root@203.0.113.10"),
       &["TLS_CERT", "SSH_KEY"]
     ),
-    r#"--command doesn't replace {SSH_KEY}. Write "$SSH_KEY" instead; it holds the file's path."#
+    format!(
+      "--command doesn't replace {{SSH_KEY}}. Write {variable} instead; it holds the file's path."
+    )
   );
   // The first bare key in --mount order is the one named.
   assert!(
@@ -810,12 +783,16 @@ fn launch_refuses_a_bare_mounted_placeholder_and_keeps_shell_braces() {
   );
 
   let mount = vec!["SSH_KEY".to_string()];
-  for script in [
+  let mut scripts = vec![
     r#"ssh -i "$SSH_KEY" root@203.0.113.10"#,
-    r#"ssh -i "${SSH_KEY}" root@203.0.113.10"#,
     "echo {a,b} {OTHER} {SSH_KEY_2}",
     "{ cat \"$SSH_KEY\"; }",
-  ] {
+  ];
+  // cmd, the shell on Windows, doesn't expand ${KEY}.
+  if cfg!(unix) {
+    scripts.push(r#"ssh -i "${SSH_KEY}" root@203.0.113.10"#);
+  }
+  for script in scripts {
     let launch = launch::resolve(Vec::new(), Some(script.into()), &mount, None).unwrap();
     assert!(matches!(launch, Launch::Shell { .. }), "{script}");
   }
@@ -1032,7 +1009,10 @@ printf ok | tr a-z A-Z && exit 23"#;
   assert_eq!(result.status.code(), Some(23), "{stderr}");
   assert_eq!(result.stdout, b"OK");
   assert!(
-    stderr.contains(&format!("({id}), 2 key(s), source=live, shell=zsh")),
+    stderr.contains(&format!(
+      "({id}) on {}, from argument, 2 key(s), source=live, shell=zsh",
+      fixture.url
+    )),
     "{stderr}"
   );
   // The string can hold a token typed in by hand, so it never shows.
@@ -1066,7 +1046,10 @@ printf ok | tr a-z A-Z && exit 23"#;
   let stderr = String::from_utf8_lossy(&result.stderr);
   assert_eq!(result.status.code(), Some(23), "{stderr}");
   assert!(
-    stderr.contains("Dopbase: 2 key(s), source=live, shell=sh"),
+    stderr.contains(&format!(
+      "Dopbase: 2 key(s) on {}, source=live, shell=sh",
+      fixture.url
+    )),
     "{stderr}"
   );
   assert!(!stderr.contains(&id), "{stderr}");
@@ -1079,6 +1062,166 @@ printf ok | tr a-z A-Z && exit 23"#;
   assert!(result.status.success(), "{stderr}");
   assert!(stderr.contains("source=live\n"), "{stderr}");
   assert!(!stderr.contains("shell="), "{stderr}");
+}
+
+/// An environment holding `API_KEY`, for the Windows run tests.
+#[cfg(windows)]
+async fn windows_fixture() -> (super::support::Fixture, String) {
+  let fixture = super::support::Fixture::new().await;
+  let id = fixture.environment().await;
+  fixture
+    .request(
+      reqwest::Method::PUT,
+      &format!("/api/v1/environments/{id}/secrets/API_KEY"),
+      Some(json!({ "value": "runtime-private-marker" })),
+    )
+    .await;
+  (fixture, id)
+}
+
+// Node installs `npm`, `npx` and `yarn` as `.cmd` scripts, which Windows
+// only finds through PATHEXT.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread")]
+async fn run_on_windows_starts_a_cmd_script_by_name_and_returns_its_exit_code() {
+  use super::support::output;
+  let (fixture, id) = windows_fixture().await;
+  let bin = fixture.directory.path().join("bin");
+  fs::create_dir(&bin).unwrap();
+  fs::write(bin.join("tool.cmd"), "@echo %API_KEY%\r\n@exit /b 23\r\n").unwrap();
+  let inherited = std::env::var_os("PATH").unwrap_or_default();
+  let path =
+    std::env::join_paths(std::iter::once(bin).chain(std::env::split_paths(&inherited))).unwrap();
+
+  let mut command = fixture.command();
+  command.env("PATH", path).args(["run", &id, "--", "tool"]);
+  let result = output(command, None).await;
+
+  let stderr = String::from_utf8_lossy(&result.stderr);
+  assert_eq!(result.status.code(), Some(23), "{stderr}");
+  assert_eq!(
+    String::from_utf8_lossy(&result.stdout).trim(),
+    "runtime-private-marker"
+  );
+}
+
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread")]
+async fn run_command_on_windows_runs_the_string_with_cmd() {
+  use super::support::output;
+  let (fixture, id) = windows_fixture().await;
+
+  let mut command = fixture.command();
+  command.args(["run", &id, "-c", "echo %API_KEY%& exit /b 24"]);
+  let result = output(command, None).await;
+
+  let stderr = String::from_utf8_lossy(&result.stderr);
+  assert_eq!(result.status.code(), Some(24), "{stderr}");
+  assert_eq!(
+    String::from_utf8_lossy(&result.stdout).trim(),
+    "runtime-private-marker"
+  );
+  assert!(stderr.contains("shell=cmd"), "{stderr}");
+}
+
+/// TEMP points outside the user profile, as on a CI runner using
+/// `C:\Temp`, so the folder for mounted secrets is one Dopbase creates.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_mounted_run_on_windows_removes_its_files_after_the_command() {
+  use super::support::output;
+  let (fixture, id) = windows_fixture().await;
+  let temp = fixture.directory.path().join("temp");
+  fs::create_dir(&temp).unwrap();
+  let reported = fixture.directory.path().join("mounted-path.txt");
+
+  let mut command = fixture.command();
+  command.env("TEMP", &temp).env("TMP", &temp).args([
+    "run",
+    &id,
+    "--mount",
+    "API_KEY",
+    "-c",
+    &format!(
+      "type \"%API_KEY%\"& echo %API_KEY%>\"{}\"",
+      reported.display()
+    ),
+  ]);
+  let result = output(command, None).await;
+
+  let stderr = String::from_utf8_lossy(&result.stderr);
+  assert!(result.status.success(), "{stderr}");
+  assert_eq!(
+    String::from_utf8_lossy(&result.stdout).trim(),
+    "runtime-private-marker"
+  );
+  let mounted = PathBuf::from(fs::read_to_string(&reported).unwrap().trim());
+  assert!(mounted.starts_with(&temp), "{}", mounted.display());
+  assert!(!mounted.exists(), "{} was left behind", mounted.display());
+  assert!(app::utils::private_file::is_private_dir(&temp.join("dopbase-run")).unwrap());
+}
+
+/// The job object ends the command and what it started when Dopbase is
+/// killed, so nothing keeps reading the secrets.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_ends_with_dopbase_on_windows() {
+  use std::time::{Duration, Instant};
+  let (fixture, id) = windows_fixture().await;
+  let pid_file = fixture.directory.path().join("pid.txt");
+
+  let mut command = fixture.command();
+  command
+    .args([
+      "run",
+      &id,
+      "--mount",
+      "API_KEY",
+      "--",
+      "powershell",
+      "-NoProfile",
+      "-Command",
+      &format!(
+        "$PID | Set-Content -NoNewline '{}'; Start-Sleep 60",
+        pid_file.display()
+      ),
+    ])
+    .stdout(std::process::Stdio::null())
+    .stderr(std::process::Stdio::null());
+  let mut dopbase = command.spawn().unwrap();
+  let started = Instant::now();
+  let pid = loop {
+    if let Some(pid) = fs::read_to_string(&pid_file)
+      .ok()
+      .filter(|text| !text.is_empty())
+    {
+      break pid;
+    }
+    assert!(
+      started.elapsed() < Duration::from_secs(30),
+      "the command never started"
+    );
+    tokio::time::sleep(Duration::from_millis(100)).await;
+  };
+
+  dopbase.kill().unwrap();
+  dopbase.wait().unwrap();
+
+  let running = || {
+    let list = std::process::Command::new("tasklist")
+      .args(["/FI", &format!("PID eq {pid}"), "/NH"])
+      .output()
+      .unwrap();
+    String::from_utf8_lossy(&list.stdout).contains(&pid)
+  };
+  let killed = Instant::now();
+  while running() {
+    assert!(
+      killed.elapsed() < Duration::from_secs(10),
+      "the command kept running after Dopbase was killed"
+    );
+    tokio::time::sleep(Duration::from_millis(100)).await;
+  }
 }
 
 #[cfg(unix)]
@@ -1189,6 +1332,7 @@ fn select_only_filters_and_stops_on_missing_keys_unless_allowed() {
 fn select_skips_reserved_names_even_when_requested() {
   let stored = entries(&[
     "DOPBASE_TOKEN",
+    "DOPBASE_SERVER",
     "DOPBASE_URL",
     "DOPBASE_ENV",
     "DOPBASE_DATA_DIR",
@@ -1204,7 +1348,7 @@ fn select_skips_reserved_names_even_when_requested() {
   ]);
   let selection = select(stored.clone(), &SelectionOptions::default(), |_| false).unwrap();
   assert_eq!(injected(&selection), ["DOPBASE_PORT", "SHELL", "API_KEY"]);
-  assert_eq!(selection.skipped.len(), 10);
+  assert_eq!(selection.skipped.len(), 11);
   assert!(
     selection
       .skipped
@@ -1556,24 +1700,31 @@ fn mount_swaps_placeholders_and_writes_the_original_bytes() {
   );
 }
 
-#[cfg(unix)]
+// Windows has no file modes: there the folder inherits the ACL of the
+// user's temporary directory, and only the mode asserts are left out.
 #[test]
 fn a_mount_folder_is_private_and_a_new_run_sweeps_what_dead_runs_left() {
   use app::cli::commands::run::mount::Session;
   use app::modules::secrets::model::{FileEncoding, SecretFile};
   use base64::{Engine, engine::general_purpose::STANDARD};
+  #[cfg(unix)]
   use std::os::unix::fs::PermissionsExt;
 
+  #[cfg(unix)]
   let mode = |path: &std::path::Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
   let base = TempDir::new().unwrap();
   let root = base.path().join("dopbase-run-test");
   let first = Session::create(&root).unwrap();
-  assert_eq!(mode(&root), 0o700);
-  assert_eq!(mode(first.path()), 0o700);
+  #[cfg(unix)]
+  {
+    assert_eq!(mode(&root), 0o700);
+    assert_eq!(mode(first.path()), 0o700);
+  }
 
   // A plain secret is a file named after its key.
   let plain = first.write("SSH_PRIVATE", None, "value").unwrap();
   assert_eq!(plain, first.path().join("SSH_PRIVATE"));
+  #[cfg(unix)]
   assert_eq!(mode(&plain), 0o600);
   assert_eq!(fs::read(&plain).unwrap(), b"value");
 
@@ -1587,8 +1738,11 @@ fn a_mount_folder_is_private_and_a_new_run_sweeps_what_dead_runs_left() {
     .write("KEYSTORE", Some(&keystore), &STANDARD.encode([1, 0, 255]))
     .unwrap();
   assert_eq!(path, first.path().join("KEYSTORE").join("release.jks"));
-  assert_eq!(mode(&path), 0o600);
-  assert_eq!(mode(path.parent().unwrap()), 0o700);
+  #[cfg(unix)]
+  {
+    assert_eq!(mode(&path), 0o600);
+    assert_eq!(mode(path.parent().unwrap()), 0o700);
+  }
   assert_eq!(fs::read(&path).unwrap(), [1, 0, 255]);
   // The same file name under another key lands somewhere else.
   let twin = first
@@ -1596,16 +1750,36 @@ fn a_mount_folder_is_private_and_a_new_run_sweeps_what_dead_runs_left() {
     .unwrap();
   assert_ne!(twin, path);
 
-  // A name that isn't one plain file name can't steer the path.
-  for name in ["../escape", "a/b", "..", ""] {
+  // A name that isn't one plain file name can't steer the path. On Windows
+  // that includes a drive, a backslash, a `:` stream suffix and a device.
+  #[cfg(windows)]
+  let windows_only = [
+    "..\\escape",
+    "a\\b",
+    "C:escape",
+    "key.pem:hidden",
+    "a?b",
+    "NUL.pem",
+  ]
+  .as_slice();
+  #[cfg(not(windows))]
+  let windows_only: &[&str] = &[];
+  let odd_names = ["../escape", "a/b", "..", ""].iter().chain(windows_only);
+  for (index, &name) in odd_names.enumerate() {
     let odd = SecretFile {
       name: name.into(),
       encoding: FileEncoding::Text,
       size: 1,
     };
-    let key = format!("ODD_{}", name.len());
+    let key = format!("ODD_{index}");
     let written = first.write(&key, Some(&odd), "x").unwrap();
     assert_eq!(written, first.path().join(&key), "{name}");
+  }
+  // A key that is a device name can't name the file or its folder there.
+  #[cfg(windows)]
+  {
+    let error = first.write("NUL", None, "x").unwrap_err().to_string();
+    assert!(error.contains("NUL is a device name"), "{error}");
   }
 
   // A run that died left a folder nobody holds. The next run removes it
@@ -1627,9 +1801,11 @@ fn a_mount_folder_is_private_and_a_new_run_sweeps_what_dead_runs_left() {
     "dropping a session removes its folder"
   );
 
-  // A folder other users could open is refused.
+  // A folder other users could open is refused. On Windows a plain new
+  // folder takes its parent's access list instead of a protected one.
   let open = base.path().join("open");
   fs::create_dir(&open).unwrap();
+  #[cfg(unix)]
   fs::set_permissions(&open, fs::Permissions::from_mode(0o755)).unwrap();
   assert!(Session::create(&open).is_err());
   let file = base.path().join("not-a-folder");
@@ -2110,8 +2286,14 @@ fn offline_with(
   runtime: &app::cli::commands::cache::store::CachedRuntime,
 ) -> (ResolvedServer, ApiClient) {
   let server = make_server(directory, "http://127.0.0.1:1");
-  app::cli::commands::cache::store::save(&server, TOKEN, "payment-service/development", runtime)
-    .unwrap();
+  app::cli::commands::cache::store::save(
+    &server,
+    TOKEN,
+    "login",
+    "payment-service/development",
+    runtime,
+  )
+  .unwrap();
   let api = ApiClient::new(&server, Some(TOKEN.into())).unwrap();
   (server, api)
 }
@@ -2352,4 +2534,84 @@ async fn a_server_that_stalls_past_five_seconds_counts_as_unavailable_for_a_runn
   let message = format!("{error:#}");
   assert!(message.contains("within 5 seconds"), "{message}");
   assert!(message.contains("child was not started"), "{message}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_names_the_project_file_its_environment_came_from() {
+  use super::support::{Fixture, output};
+  let fixture = Fixture::new().await;
+  let id = fixture.environment().await;
+  let repo = fixture.checkout(json!({
+    "server": fixture.url,
+    "project": "fixture",
+    "environment": "local",
+  }));
+
+  let mut command = fixture.command_in(&repo);
+  command.args(["run", "--", "true"]);
+  let result = output(command, None).await;
+  let stderr = String::from_utf8_lossy(&result.stderr);
+  assert!(result.status.success(), "{stderr}");
+  assert!(
+    stderr.contains(&format!(
+      "Dopbase: fixture/local ({id}) on {}, from {}, 0 key(s)",
+      fixture.url,
+      repo.join("dopbase.json").display()
+    )),
+    "{stderr}"
+  );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_runner_token_runs_its_own_environment_whatever_the_project_file_picks() {
+  use super::support::{Fixture, output};
+  let fixture = Fixture::new().await;
+  let id = fixture.environment().await;
+  fixture.json(&["env", "create", "fixture/staging"]).await;
+  let created = fixture
+    .json(&["token", "create", &id, "--name", "runner"])
+    .await;
+  let repo = fixture.checkout(json!({
+    "server": fixture.url,
+    "project": "fixture",
+    "environment": "local",
+    "branches": {"staging": "staging"},
+  }));
+  fs::create_dir_all(repo.join(".git")).unwrap();
+  fs::write(repo.join(".git/HEAD"), "ref: refs/heads/staging\n").unwrap();
+
+  let mut command = fixture.command_in(&repo);
+  command
+    .env("DOPBASE_TOKEN", created["plaintextToken"].as_str().unwrap())
+    .args(["run", "--", "sh", "-c", "printf child-ok"]);
+  let result = output(command, None).await;
+  assert!(
+    result.status.success(),
+    "{}",
+    String::from_utf8_lossy(&result.stderr)
+  );
+  assert_eq!(result.stdout, b"child-ok");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_runner_token_names_dopbase_env_when_that_picked_the_environment() {
+  use super::support::{Fixture, failure, output};
+  let fixture = Fixture::new().await;
+  let id = fixture.environment().await;
+  fixture.json(&["env", "create", "fixture/staging"]).await;
+  let created = fixture
+    .json(&["token", "create", &id, "--name", "runner"])
+    .await;
+  let repo = fixture.checkout(json!({"server": fixture.url, "project": "fixture"}));
+
+  let mut command = fixture.command_in(&repo);
+  command
+    .env("DOPBASE_TOKEN", created["plaintextToken"].as_str().unwrap())
+    .env("DOPBASE_ENV", "staging")
+    .args(["run", "--", "true"]);
+  let result = output(command, None).await;
+  failure(&result, "The runner token cannot access fixture/staging.");
+  // Only a saved setting gets its origin named; a variable you set is yours.
+  let stderr = String::from_utf8_lossy(&result.stderr);
+  assert!(!stderr.contains("came from"), "{stderr}");
 }

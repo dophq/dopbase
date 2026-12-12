@@ -16,7 +16,7 @@ Keep control of what they can access.
 <span class="quiet">API:</span>        http://localhost:8840/api/v1
 <span class="quiet">Config:</span>     /Users/venobi/.dopbase
 
-<span class="prompt">$</span> dopbase client status
+<span class="prompt">$</span> dopbase status
 <span class="success">Server: http://localhost:8840 (default)</span>
 
 <span class="prompt">$</span> dopbase init storefront development --from .env

@@ -13,7 +13,7 @@ Dopbase Community uses SQLite by default. Unless `--data-dir` or
 ├── backups/
 │   ├── dopbase_backup_20260905_120000.dop
 │   └── ...
-├── config.toml
+├── dopbase.toml
 ├── dopbase.db
 ├── dopbase.db.lock
 ├── dopbase.db-shm

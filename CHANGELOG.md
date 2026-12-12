@@ -2,6 +2,122 @@
 
 All notable changes to Dopbase are documented in this file.
 
+## 0.2.4 - 2026-12-12
+
+[Dopbase](https://dopbase.com) 0.2.4 runs on Windows x64 and has a PowerShell
+installer. A committed `dopbase.json` picks the server, project and environment
+for a repository, the server can generate secret values, and
+`dopbase export --only` sends just the keys you name. Release builds send
+errors, traces and logs to Dopbase unless `DOPBASE_ERROR_REPORTING=false`.
+Some CLI names changed, listed under **Note**. 0.2.4 doesn't migrate the
+database.
+
+### Added
+
+- `dopbase export --only API_KEY,DATABASE_URL` writes just those secrets, in
+  any format. A key that isn't stored stops the export before anything is
+  written; `--allow-missing` warns and exports the rest. Only those keys leave
+  the server, and the audit log records just them. The export API takes the
+  same list as `?keys=`. See
+  [import and export](docs/cli/commands.md#import-and-export).
+- `dopbase export --format shell` writes `export KEY='value'` lines that a
+  shell can `source` or `eval` without expanding `$` or running backticks in
+  values. Like `dopbase run`, it leaves out reserved names such as `PATH`, and
+  names that load code such as `PROMPT_COMMAND` unless `--only` names them.
+- The secrets API can make a value for you: send
+  `generate: { "format": "base62", "bytes": 32 }` in place of `value`. Formats
+  are Base62, hex, Base64 and Base64URL, with 16 to 1024 bytes of entropy.
+  The response never holds the value; reveal the secret to read it. See
+  [generating a value](docs/reference/api.md#generating-a-value).
+- `dopbase secret set ENV KEY --generate[=FORMAT[:BYTES]]` stores a random
+  value the server makes, `base62:32` by default, and never prints it. Run it
+  again to rotate the value.
+- The secret dialog in the Admin UI can generate a value: choose Text, then
+  Generate, and pick a kind such as Token or AES-256 key. Reveal the secret
+  to copy it. See
+  [generated values](docs/guide/projects-environments-secrets.md#generated-values).
+- Release binaries and Docker images send server and web UI errors, traces and
+  logs to Dopbase's Sentry projects. `DOPBASE_ERROR_REPORTING=false` turns it off;
+  builds from source never report. The web UI downloads the reporting code only
+  when reporting is on. See
+  [environment variables](docs/cli/environment-variables.md).
+- Windows x64 builds. Each release adds `dopbase_<version>_windows_amd64.zip`
+  with `dopbase.exe`. In PowerShell,
+  `irm https://dopbase.com/install.ps1 | iex` checks it against
+  `checksums.txt`, installs it and adds it to your `PATH`; see
+  [Quick start](docs/guide/quick-start.md). On Windows, `dopbase run` finds
+  `.cmd` programs such as `npm`, `--command` runs its string with `cmd /C`,
+  suggested commands are PowerShell, and Ctrl+C or Ctrl+Break stops the
+  server. A command started by `dopbase run` ends with Dopbase, also when the
+  console window closes, and `--mount` refuses keys named after a Windows
+  device such as `CON` or `NUL`. Ctrl+C can't end Dopbase before it deletes
+  the mounted files. The data folder and the `--mount` folder that Dopbase
+  creates are private to you, as on macOS and Linux. `dopbase env edit` isn't
+  available on Windows yet.
+- A committed `dopbase.json` or `dopbase.toml` picks the server, project and
+  environment for commands in that repository, with a `branches` map for git
+  branches. `dopbase init` writes one. A runner token ignores its environment
+  and runs its own. See
+  [Project file](docs/cli/configuration.md#project-file).
+- Dopbase asks once before it sends credentials to a server that only a
+  project file names, and warns first when it uses plain `http://`. Without a
+  terminal, the command stops instead. The server in your global file and the
+  one `dopbase init` linked count as trusted.
+- In a project folder, `dopbase login` can save a login or token for that
+  project only, the choice it offers first. It works only with the server it
+  was saved for. When the server refuses it, Dopbase falls back to your login.
+- `dopbase login --token` accepts personal tokens as well as runner tokens.
+- `dopbase connect --yes` switches servers without asking, so scripts and CI
+  can run it. Without a terminal, `connect` used to stop and suggest `--yes`,
+  which it didn't have.
+- `secret`, `import`, `export`, `env edit` and `env show` can leave out
+  `ENVIRONMENT_REF`, and `dopbase secret rollback API_KEY 3` works too.
+
+### Improvement
+
+- `dopbase env default` run against `--server` or `DOPBASE_SERVER` also saves
+  that server, because the default belongs to it. It saves the project and
+  environment by name, and refuses where a project file picks the server.
+- `dopbase run` names the server and where its environment came from, such as
+  `from argument` or the project file's path.
+- `dopbase status` shows the default environment as `project/environment` and
+  labels its files `Global config` and `Project config`.
+- `dopbase logout` with a saved runner or personal token no longer says the
+  token still works, since it may already be revoked. It names the command
+  that revokes that kind of token instead.
+- On the CLI approval page, **Close tab** replaces **Go back**, and the note
+  for when you didn't run `dopbase login` sits under **Deny** and **Approve**
+  instead of crowding the footer. When the browser won't let the page close
+  the tab, it says so.
+- When a server needs a newer CLI, it tells you to run `dopbase update`
+  instead of a `curl` install line that doesn't work on Windows.
+- The README has a table of contents, a three-step quick start from
+  install to a running app, and a Docker section.
+
+### Note
+
+- **Breaking:** `dopbase client connect` is now `dopbase connect`, and
+  `dopbase status` replaces `dopbase client status`. The old forms print the
+  new name and exit with 1. See [Connect](docs/cli/connect.md).
+- **Breaking:** `dopbase connect` keeps your login for each server
+  instead of deleting it. Its `--json` output has `logged_in` in place of
+  `session_removed`.
+- **Breaking:** `~/.dopbase/config.toml` is now `~/.dopbase/dopbase.toml`, with
+  `server` and `environment` keys. The old file isn't read, so run
+  `dopbase connect` and `dopbase env default` again after upgrading.
+- **Breaking:** `DOPBASE_URL` is now `DOPBASE_SERVER`. While the old name is
+  set, every client command stops and asks you to rename it. `--json` output
+  uses `server`, `previous_server` and `session_server` instead of
+  `server_url`, `previous_server_url` and `session_server_url`.
+
+### Fixed
+
+- `dopbase server start` also stops when its database file is replaced while
+  no connection is open. Before, the next connection opened the new file and
+  the server carried on.
+- In the Admin UI, a revealed value is hidden once you save a new value for
+  that key. Before, the old value stayed on screen next to the new version.
+
 ## 0.2.3 - 2026-12-05
 
 [Dopbase](https://dopbase.com) 0.2.3 lets you set how often sensitive actions
@@ -44,6 +160,8 @@ longer see them. 0.2.3 doesn't migrate the database.
 
 ### Fixed
 
+- `dopbase server start` stops with exit code 1 when its database file is
+  deleted or replaced while it runs. Before, it kept answering with errors.
 - **Show references** says why a reference stays as written, such as two
   secrets that refer to each other in a loop, and reveal returns it as
   `unfilled`. Before, every case read "Nothing fills in".
@@ -494,7 +612,7 @@ are listed under **Note**.
   `sso_login.failed` audit event carry `account_disabled`.
 - `dopbase client connect local` no longer needs the local server running, and
   follows the instance's public URL. See
-  [client connect](docs/cli/client-connect.md#return-to-the-local-server).
+  [client connect](docs/cli/connect.md#return-to-the-local-server).
 - `dopbase admin reset-password` works with the server running or stopped,
   and prints the data directory it changed.
 - Timestamps in API responses look like `2026-11-08T09:30:00.000Z`, with
@@ -614,7 +732,7 @@ are listed under **Note**.
 ### Fixed
 
 - `dopbase client connect local` works while `dopbase server start` runs in
-  the foreground. See [client connect](docs/cli/client-connect.md).
+  the foreground. See [client connect](docs/cli/connect.md).
 - `dopbase admin reset-password` and `dopbase admin factory-reset` refuse
   while the CLI is connected to a different server, instead of changing the
   local instance.

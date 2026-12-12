@@ -1,22 +1,20 @@
 use app::cli::{
   client::{Credential, CredentialSource},
   commands::{insecure_transport_warning, server_switch_confirmed, status_document},
-  local_config::{ClientConfig, DefaultEnvironment, ResolvedServer, ServerSource},
+  local_config::{ClientConfig, ResolvedServer, ServerSource},
 };
 use tempfile::TempDir;
 fn server(directory: &TempDir) -> ResolvedServer {
   ResolvedServer {
-    url: "https://dopbase.example.com".into(),
+    url: "https://example.dopbase.dev".into(),
     source: ServerSource::Config,
-    config_path: directory.path().join("config.toml"),
+    config_path: directory.path().join("dopbase.toml"),
     config: ClientConfig {
-      version: 1,
-      server_url: Some("https://dopbase.example.com".into()),
-      default_environment: Some(DefaultEnvironment {
-        server_url: "https://dopbase.example.com".into(),
-        environment_id: "env_default".into(),
-      }),
+      server: Some("https://example.dopbase.dev".into()),
+      environment: Some("env_default".into()),
+      ..ClientConfig::default()
     },
+    project_file: None,
   }
 }
 
@@ -46,6 +44,7 @@ fn status_includes_cached_admin_email_and_default_environment() {
     token: Some("dbc_secret-token".into()),
     source: CredentialSource::EncryptedSession,
     email: Some("admin@dopbase.com".into()),
+    ..Default::default()
   };
 
   let value = status_document(&server, &credential, true, Some("Member"));
@@ -68,6 +67,7 @@ fn status_identifies_an_encrypted_runner_token() {
     token: Some(token.into()),
     source: CredentialSource::EncryptedSession,
     email: None,
+    ..Default::default()
   };
 
   let value = status_document(&server, &credential, true, None);
@@ -93,6 +93,7 @@ fn status_identifies_environment_token_types_without_exposing_tokens() {
       token: Some(token.into()),
       source: CredentialSource::Environment,
       email: None,
+      ..Default::default()
     };
 
     let value = status_document(&server, &credential, true, None);
@@ -106,11 +107,12 @@ fn status_identifies_environment_token_types_without_exposing_tokens() {
 fn status_reports_no_identity_without_credentials() {
   let directory = TempDir::new().unwrap();
   let mut server = server(&directory);
-  server.config.default_environment = None;
+  server.config.environment = None;
   let credential = Credential {
     token: None,
     source: CredentialSource::None,
     email: None,
+    ..Default::default()
   };
 
   let value = status_document(&server, &credential, false, None);
@@ -127,13 +129,13 @@ async fn status_reports_the_role_and_how_the_cli_signed_in() {
   use super::support::Fixture;
   let fixture = Fixture::new().await;
   fixture.environment().await;
-  assert_eq!(fixture.json(&["client", "status"]).await["role"], "Root");
+  assert_eq!(fixture.json(&["status"]).await["role"], "Root");
 
   fixture.sign_in_member().await;
-  let member = fixture.json(&["client", "status"]).await;
+  let member = fixture.json(&["status"]).await;
   assert_eq!(member["identity"], "admin");
   assert_eq!(member["role"], "Member");
-  let human = fixture.run(&["client", "status"]).await;
+  let human = fixture.run(&["status"]).await;
   assert!(human.status.success());
   let text = String::from_utf8_lossy(&human.stdout);
   assert!(text.contains("dopbase login (saved session)"), "{text}");
@@ -144,7 +146,7 @@ async fn status_reports_the_role_and_how_the_cli_signed_in() {
   let mut agent = fixture.command();
   agent
     .env("DOPBASE_TOKEN", token["plaintextToken"].as_str().unwrap())
-    .args(["client", "status"]);
+    .args(["status"]);
   let agent = super::support::output(agent, None).await;
   let text = String::from_utf8_lossy(&agent.stdout);
   // Agent tokens share the personal prefix; the owner gives them away.
@@ -158,59 +160,145 @@ async fn status_reports_the_role_and_how_the_cli_signed_in() {
   let mut agent = fixture.command();
   agent
     .env("DOPBASE_TOKEN", token["plaintextToken"].as_str().unwrap())
-    .args(["--json", "client", "status"]);
+    .args(["--json", "status"]);
   let agent = super::support::success(&super::support::output(agent, None).await);
   assert_eq!(agent["identity"], "ai_agent");
   assert!(agent["owner"].is_string(), "{agent}");
   fixture.stop().await;
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn dopbase_server_picks_the_server() {
+  use super::support::{command, output, success};
+  let directory = TempDir::new().unwrap();
+  let mut status = command(directory.path());
+  status
+    .env("DOPBASE_SERVER", "http://127.0.0.1:9")
+    .args(["--json", "status"]);
+  let value = success(&output(status, None).await);
+  assert_eq!(value["server"], "http://127.0.0.1:9");
+  assert_eq!(value["server_source"], "environment");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_leftover_config_toml_is_ignored() {
+  use super::support::{command, output, success};
+  let directory = TempDir::new().unwrap();
+  // An older Dopbase writes `config.toml` again when it runs after a newer one.
+  let leftover = directory.path().join("config.toml");
+  std::fs::write(
+    &leftover,
+    "version = 1\nserver_url = 'http://127.0.0.1:8'\n",
+  )
+  .unwrap();
+  std::fs::write(
+    directory.path().join("dopbase.toml"),
+    "server = 'http://127.0.0.1:9'\n",
+  )
+  .unwrap();
+  let mut status = command(directory.path());
+  status.args(["--json", "status"]);
+  let value = success(&output(status, None).await);
+  assert_eq!(value["server"], "http://127.0.0.1:9");
+  assert!(leftover.exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_old_server_variable_is_refused_with_its_new_name() {
+  use super::support::{command, failure, output};
+  let directory = TempDir::new().unwrap();
+  let mut status = command(directory.path());
+  status
+    .env("DOPBASE_URL", "http://127.0.0.1:9")
+    .args(["status"]);
+  failure(
+    &output(status, None).await,
+    "DOPBASE_URL was renamed to DOPBASE_SERVER",
+  );
+}
+
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
-async fn client_connection_switch_preserves_state_until_confirmed() {
+async fn connection_switch_preserves_state_until_confirmed() {
   use super::support::{Fixture, command, failure, output, success, terminal::Terminal};
   let fixture = Fixture::new().await;
   let destination = Fixture::new().await;
   let id = fixture.environment().await;
   fixture.json(&["env", "default", &id]).await;
-  let mut config = app::cli::local_config::read(&fixture.client_dir.join("config.toml")).unwrap();
-  config.server_url = Some(fixture.url.clone());
-  app::cli::local_config::write(&fixture.client_dir.join("config.toml"), &config).unwrap();
+  let mut config = app::cli::local_config::read(&fixture.client_dir.join("dopbase.toml")).unwrap();
+  config.server = Some(fixture.url.clone());
+  app::cli::local_config::write(&fixture.client_dir.join("dopbase.toml"), &config).unwrap();
   let mut same = command(&fixture.client_dir);
-  same.args(["--json", "client", "connect", &fixture.url]);
+  same.args(["--json", "connect", &fixture.url]);
   assert_eq!(success(&output(same, None).await)["changed"], false);
-  assert_eq!(
-    fixture.json(&["client", "status"]).await,
-    fixture.json(&["status"]).await
-  );
-  let config_path = fixture.client_dir.join("config.toml");
+  let config_path = fixture.client_dir.join("dopbase.toml");
   let before = std::fs::read(&config_path).unwrap();
-  let session_before = std::fs::read(fixture.client_dir.join("session")).unwrap();
+  let session_before = std::fs::read(fixture.login_file()).unwrap();
   let mut overridden = command(&fixture.client_dir);
   overridden
-    .env("DOPBASE_URL", &fixture.url)
-    .args(["client", "connect", &destination.url]);
-  failure(&output(overridden, None).await, "DOPBASE_URL is set");
+    .env("DOPBASE_SERVER", &fixture.url)
+    .args(["connect", &destination.url]);
+  failure(&output(overridden, None).await, "DOPBASE_SERVER is set");
   let mut refused = command(&fixture.client_dir);
-  refused.args(["client", "connect", &destination.url]);
+  refused.args(["connect", &destination.url]);
   let mut terminal = Terminal::new(refused);
   terminal.reply("Continue?", "n\r");
   assert_eq!(terminal.finish().code(), Some(130));
   assert_eq!(std::fs::read(&config_path).unwrap(), before);
-  assert_eq!(
-    std::fs::read(fixture.client_dir.join("session")).unwrap(),
-    session_before
-  );
+  assert_eq!(std::fs::read(fixture.login_file()).unwrap(), session_before);
   let mut accepted = command(&fixture.client_dir);
-  accepted.args(["client", "connect", &destination.url]);
+  accepted.args(["connect", &destination.url]);
   let mut terminal = Terminal::new(accepted);
   terminal.reply("Continue?", "y\r");
   assert!(terminal.finish().success());
   let config = app::cli::local_config::read(&config_path).unwrap();
-  assert_eq!(config.server_url.as_deref(), Some(destination.url.as_str()));
-  assert!(config.default_environment.is_none());
-  assert!(!fixture.client_dir.join("session").exists());
-  assert!(!fixture.client_dir.join("session-key").exists());
+  assert_eq!(config.server.as_deref(), Some(destination.url.as_str()));
+  assert!(config.environment.is_none());
+  // Logins are kept per server, so switching away doesn't remove this one.
+  assert_eq!(std::fs::read(fixture.login_file()).unwrap(), session_before);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn connect_yes_switches_servers_without_a_terminal() {
+  use super::support::{Fixture, command, output, success};
+  let fixture = Fixture::new().await;
+  let destination = Fixture::new().await;
+  let id = fixture.environment().await;
+  fixture.json(&["env", "default", &id]).await;
+  let config_path = fixture.client_dir.join("dopbase.toml");
+  let mut config = app::cli::local_config::read(&config_path).unwrap();
+  config.server = Some(fixture.url.clone());
+  app::cli::local_config::write(&config_path, &config).unwrap();
+
+  let mut connect = command(&fixture.client_dir);
+  connect.args(["--json", "connect", "--yes", &destination.url]);
+  let result = success(&output(connect, None).await);
+
+  assert_eq!(result["changed"], true);
+  let config = app::cli::local_config::read(&config_path).unwrap();
+  assert_eq!(config.server.as_deref(), Some(destination.url.as_str()));
+  assert!(config.environment.is_none());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn connect_without_a_terminal_or_yes_leaves_the_server_alone() {
+  use super::support::{Fixture, command, failure, output};
+  let fixture = Fixture::new().await;
+  let destination = Fixture::new().await;
+  let config_path = fixture.client_dir.join("dopbase.toml");
+  let mut config = app::cli::local_config::read(&config_path).unwrap();
+  config.server = Some(fixture.url.clone());
+  app::cli::local_config::write(&config_path, &config).unwrap();
+  let before = std::fs::read(&config_path).unwrap();
+
+  let mut connect = command(&fixture.client_dir);
+  connect.args(["connect", &destination.url]);
+  failure(
+    &output(connect, None).await,
+    "Pass --yes for non-interactive use",
+  );
+
+  assert_eq!(std::fs::read(&config_path).unwrap(), before);
 }
 
 /// Holds the instance lock for the client's data directory, the way a
@@ -229,19 +317,19 @@ fn hold_foreground_lock(data_dir: &std::path::Path) -> app::server::InstanceLock
 
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
-async fn client_connect_ignores_a_foreground_server_it_is_not_leaving() {
+async fn connect_ignores_a_foreground_server_it_is_not_leaving() {
   use super::support::{Fixture, command, terminal::Terminal};
   let fixture = Fixture::new().await;
   let destination = Fixture::new().await;
-  let config_path = fixture.client_dir.join("config.toml");
+  let config_path = fixture.client_dir.join("dopbase.toml");
   let mut config = app::cli::local_config::read(&config_path).unwrap();
-  config.server_url = Some(fixture.url.clone());
+  config.server = Some(fixture.url.clone());
   app::cli::local_config::write(&config_path, &config).unwrap();
   let before = std::fs::read(&config_path).unwrap();
   let _lock = hold_foreground_lock(&fixture.client_dir);
 
   let mut connect = command(&fixture.client_dir);
-  connect.args(["client", "connect", &destination.url]);
+  connect.args(["connect", &destination.url]);
   let mut terminal = Terminal::new(connect);
   terminal.reply("Continue?", "n\r");
   assert_eq!(terminal.finish().code(), Some(130));
@@ -257,19 +345,19 @@ fn unused_local_url() -> String {
 
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
-async fn client_connect_local_works_while_the_local_instance_is_offline() {
+async fn connect_local_works_while_the_local_instance_is_offline() {
   use super::support::{Fixture, command, terminal::Terminal};
   let fixture = Fixture::new().await;
-  let config_path = fixture.client_dir.join("config.toml");
+  let config_path = fixture.client_dir.join("dopbase.toml");
   let mut config = app::cli::local_config::read(&config_path).unwrap();
-  config.server_url = Some(fixture.url.clone());
+  config.server = Some(fixture.url.clone());
   app::cli::local_config::write(&config_path, &config).unwrap();
   let local_url = unused_local_url();
 
   let mut connect = command(&fixture.client_dir);
   connect
     .env("DOPBASE_PUBLIC_URL", &local_url)
-    .args(["client", "connect", "local"]);
+    .args(["connect", "local"]);
   let mut terminal = Terminal::new(connect);
   terminal.reply("Continue?", "y\r");
   assert!(terminal.finish().success(), "{}", terminal.transcript);
@@ -282,18 +370,18 @@ async fn client_connect_local_works_while_the_local_instance_is_offline() {
   );
   // `local` follows the instance's public URL, so a non-default one is saved.
   let config = app::cli::local_config::read(&config_path).unwrap();
-  assert_eq!(config.server_url.as_deref(), Some(local_url.as_str()));
-  assert!(!fixture.client_dir.join("session").exists());
+  assert_eq!(config.server.as_deref(), Some(local_url.as_str()));
+  assert!(fixture.login_file().exists());
 }
 
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
-async fn client_connect_skips_the_live_check_only_for_this_machines_instance() {
+async fn connect_skips_the_live_check_only_for_this_machines_instance() {
   use super::support::{Fixture, command, failure, output, terminal::Terminal};
   let fixture = Fixture::new().await;
-  let config_path = fixture.client_dir.join("config.toml");
+  let config_path = fixture.client_dir.join("dopbase.toml");
   let mut config = app::cli::local_config::read(&config_path).unwrap();
-  config.server_url = Some(fixture.url.clone());
+  config.server = Some(fixture.url.clone());
   app::cli::local_config::write(&config_path, &config).unwrap();
   let before = std::fs::read(&config_path).unwrap();
   let local_url = unused_local_url();
@@ -303,7 +391,7 @@ async fn client_connect_skips_the_live_check_only_for_this_machines_instance() {
   let mut unreachable = command(&fixture.client_dir);
   unreachable
     .env("DOPBASE_PUBLIC_URL", &local_url)
-    .args(["client", "connect", &local_url]);
+    .args(["connect", &local_url]);
   failure(
     &output(unreachable, None).await,
     &format!("Could not connect to Dopbase at {local_url}"),
@@ -322,7 +410,7 @@ async fn client_connect_skips_the_live_check_only_for_this_machines_instance() {
   let mut own = command(&fixture.client_dir);
   own
     .env("DOPBASE_PUBLIC_URL", &local_url)
-    .args(["client", "connect", &local_url]);
+    .args(["connect", &local_url]);
   let mut terminal = Terminal::new(own);
   terminal.reply("Continue?", "n\r");
   assert_eq!(terminal.finish().code(), Some(130));
@@ -331,12 +419,12 @@ async fn client_connect_skips_the_live_check_only_for_this_machines_instance() {
 
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
-async fn client_connect_local_fails_when_tls_fails_instead_of_calling_it_stopped() {
+async fn connect_local_fails_when_tls_fails_instead_of_calling_it_stopped() {
   use super::support::{Fixture, command, failure, output, serve};
   let fixture = Fixture::new().await;
-  let config_path = fixture.client_dir.join("config.toml");
+  let config_path = fixture.client_dir.join("dopbase.toml");
   let mut config = app::cli::local_config::read(&config_path).unwrap();
-  config.server_url = Some(fixture.url.clone());
+  config.server = Some(fixture.url.clone());
   app::cli::local_config::write(&config_path, &config).unwrap();
   let before = std::fs::read(&config_path).unwrap();
   // Something accepts the connection but can't do TLS, so the handshake
@@ -347,7 +435,7 @@ async fn client_connect_local_fails_when_tls_fails_instead_of_calling_it_stopped
   let mut connect = command(&fixture.client_dir);
   connect
     .env("DOPBASE_PUBLIC_URL", &https_url)
-    .args(["client", "connect", "local"]);
+    .args(["connect", "local"]);
   let result = output(connect, None).await;
   failure(
     &result,
@@ -363,12 +451,12 @@ async fn client_connect_local_fails_when_tls_fails_instead_of_calling_it_stopped
 
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
-async fn client_connect_local_refuses_a_non_dopbase_answer() {
+async fn connect_local_refuses_a_non_dopbase_answer() {
   use super::support::{Fixture, command, failure, output, serve};
   let fixture = Fixture::new().await;
-  let config_path = fixture.client_dir.join("config.toml");
+  let config_path = fixture.client_dir.join("dopbase.toml");
   let mut config = app::cli::local_config::read(&config_path).unwrap();
-  config.server_url = Some(fixture.url.clone());
+  config.server = Some(fixture.url.clone());
   app::cli::local_config::write(&config_path, &config).unwrap();
   let before = std::fs::read(&config_path).unwrap();
   let (other_url, _task) = serve(axum::Router::new().route(
@@ -382,23 +470,23 @@ async fn client_connect_local_refuses_a_non_dopbase_answer() {
   let mut connect = command(&fixture.client_dir);
   connect
     .env("DOPBASE_PUBLIC_URL", &other_url)
-    .args(["client", "connect", "local"]);
+    .args(["connect", "local"]);
   failure(
     &output(connect, None).await,
-    "the endpoint is not a compatible Dopbase v1 server",
+    "the server is not a compatible Dopbase v1 server",
   );
   assert_eq!(std::fs::read(&config_path).unwrap(), before);
 }
 
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
-async fn client_connect_refuses_to_leave_the_local_foreground_server() {
+async fn connect_refuses_to_leave_the_local_foreground_server() {
   use super::support::{Fixture, command, failure, output};
   let fixture = Fixture::new().await;
   let destination = Fixture::new().await;
-  let config_path = fixture.client_dir.join("config.toml");
+  let config_path = fixture.client_dir.join("dopbase.toml");
   let mut config = app::cli::local_config::read(&config_path).unwrap();
-  config.server_url = Some(fixture.url.clone());
+  config.server = Some(fixture.url.clone());
   app::cli::local_config::write(&config_path, &config).unwrap();
   let before = std::fs::read(&config_path).unwrap();
   let _lock = hold_foreground_lock(&fixture.client_dir);
@@ -408,7 +496,7 @@ async fn client_connect_refuses_to_leave_the_local_foreground_server() {
   let mut connect = command(&fixture.client_dir);
   connect
     .env("DOPBASE_PUBLIC_URL", &fixture.url)
-    .args(["client", "connect", &destination.url]);
+    .args(["connect", &destination.url]);
   failure(
     &output(connect, None).await,
     &format!("{} is a Dopbase server running from", fixture.url),
@@ -421,18 +509,18 @@ async fn client_connect_refuses_to_leave_the_local_foreground_server() {
 /// a different address for the same server.
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
-async fn client_connect_local_stays_put_when_the_default_already_reaches_it() {
+async fn connect_local_stays_put_when_the_default_already_reaches_it() {
   use super::support::{Fixture, command, output};
   let fixture = Fixture::new().await;
-  let config_path = fixture.client_dir.join("config.toml");
+  let config_path = fixture.client_dir.join("dopbase.toml");
   let _ = std::fs::remove_file(&config_path);
-  let session = fixture.client_dir.join("session");
+  let session = fixture.login_file();
   assert!(session.exists());
 
   let mut connect = command(&fixture.client_dir);
   connect
     .env("DOPBASE_PUBLIC_URL", "https://dopbase.internal")
-    .args(["client", "connect", "local"]);
+    .args(["connect", "local"]);
   let result = output(connect, None).await;
   let stdout = String::from_utf8_lossy(&result.stdout);
   assert!(
@@ -446,10 +534,10 @@ async fn client_connect_local_stays_put_when_the_default_already_reaches_it() {
   );
   assert!(session.exists(), "the CLI session was kept");
   let config = app::cli::local_config::read(&config_path).unwrap();
-  assert_eq!(config.server_url, None);
+  assert_eq!(config.server, None);
 }
 
-/// What `dopbase client status` prints for a client directory pointed at
+/// What `dopbase status` prints for a client directory pointed at
 /// `url`, with `token` saved as its session and `environment_token` in
 /// `DOPBASE_TOKEN`.
 async fn human_status(
@@ -462,14 +550,15 @@ async fn human_status(
   let resolved = ResolvedServer {
     url: url.into(),
     source: ServerSource::Argument,
-    config_path: directory.path().join("config.toml"),
+    config_path: directory.path().join("dopbase.toml"),
     config: ClientConfig::default(),
+    project_file: None,
   };
   if let Some(token) = token {
     app::cli::session::save(&resolved, token, None).unwrap();
   }
   let mut status = command(directory.path());
-  status.args(["--server", url, "client", "status"]);
+  status.args(["--server", url, "status"]);
   if let Some(token) = environment_token {
     status.env("DOPBASE_TOKEN", token);
   }
@@ -578,9 +667,67 @@ async fn human_status_names_the_default_environment() {
   let fixture = Fixture::new().await;
   let id = fixture.environment().await;
   fixture.json(&["env", "default", &id]).await;
-  let result = fixture.run(&["client", "status"]).await;
+  let result = fixture.run(&["status"]).await;
   assert!(result.status.success(), "{result:?}");
   let stdout = String::from_utf8(result.stdout).unwrap();
-  assert_eq!(field(&stdout, "Environment:"), format!("{id} (default)"));
+  // The default is saved by name, so the line reads the way you'd type it,
+  // and the project in it needs no line of its own.
+  assert_eq!(field(&stdout, "Environment:"), "fixture/local");
+  assert!(!stdout.contains("Project:"), "{stdout}");
   fixture.stop().await;
+}
+
+/// The old `client` forms and the command that replaced each one. `None`
+/// is the bare group, which has no single replacement.
+const OLD_CLIENT_FORMS: [(&[&str], Option<&str>); 4] = [
+  (&["client"], None),
+  (&["client", "connect"], Some("dopbase connect")),
+  (
+    &["client", "connect", "https://example.dopbase.dev"],
+    Some("dopbase connect"),
+  ),
+  (&["client", "status"], Some("dopbase status")),
+];
+
+#[tokio::test(flavor = "multi_thread")]
+async fn old_client_commands_name_their_replacement_and_change_nothing() {
+  use super::support::{command, output};
+  let directory = TempDir::new().unwrap();
+  let data_dir = directory.path().join("data");
+  for (arguments, replacement) in OLD_CLIENT_FORMS {
+    let mut old = command(&data_dir);
+    old.args(arguments);
+    let result = output(old, None).await;
+    assert_eq!(result.status.code(), Some(1), "{arguments:?}");
+    assert!(result.stdout.is_empty(), "{arguments:?}");
+    let notice = String::from_utf8(result.stderr).unwrap();
+    assert!(notice.starts_with("Info:"), "{arguments:?}: {notice}");
+    let named = replacement.unwrap_or("dopbase connect <SERVER>");
+    assert!(notice.contains(named), "{arguments:?}: {notice}");
+    assert!(!data_dir.exists(), "{arguments:?} wrote state");
+  }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn old_client_commands_report_their_replacement_as_json() {
+  use super::support::{command, output};
+  let directory = TempDir::new().unwrap();
+  for (arguments, replacement) in OLD_CLIENT_FORMS {
+    let mut old = command(directory.path());
+    old.arg("--json").args(arguments);
+    let result = output(old, None).await;
+    assert_eq!(result.status.code(), Some(1), "{arguments:?}");
+    let value: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(value["success"], false, "{arguments:?}");
+    match replacement {
+      Some(replacement) => {
+        assert_eq!(value["info"]["code"], "COMMAND_REPLACED", "{arguments:?}");
+        assert_eq!(value["info"]["replacement"], replacement, "{arguments:?}");
+      }
+      None => {
+        assert_eq!(value["info"]["code"], "COMMAND_REMOVED");
+        assert!(value["info"].get("replacement").is_none());
+      }
+    }
+  }
 }

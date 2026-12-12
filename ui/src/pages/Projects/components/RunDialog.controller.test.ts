@@ -60,7 +60,7 @@ describe("useRunDialogController", () => {
 
     c.target.value = "docker";
     await nextTick();
-    expect(c.command.value).toContain(`-e DOPBASE_URL=${origin}`);
+    expect(c.command.value).toContain(`-e DOPBASE_SERVER=${origin}`);
     expect(c.command.value).toContain("dopbase run env_482731 -- npm start");
 
     c.target.value = "github";
@@ -68,6 +68,7 @@ describe("useRunDialogController", () => {
     expect(c.command.value).toContain(
       "run: dopbase run env_482731 -- npm test",
     );
+    expect(c.command.value).toContain(`DOPBASE_SERVER: ${origin}`);
     expect(c.command.value).toContain(
       "DOPBASE_TOKEN: ${{ secrets.DOPBASE_TOKEN }}",
     );

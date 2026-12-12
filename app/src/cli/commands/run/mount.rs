@@ -18,7 +18,7 @@
 use std::{
   collections::{BTreeMap, HashMap},
   fs::{self, File, OpenOptions},
-  io::{ErrorKind, Write},
+  io::Write,
   path::{Component, Path, PathBuf},
 };
 
@@ -28,7 +28,12 @@ use zeroize::Zeroizing;
 
 use super::launch::Launch;
 use super::supervise::{self, Signals};
-use crate::{cli::secret_file, models::SecretInput, modules::secrets::model::SecretFile};
+use crate::{
+  cli::secret_file,
+  models::SecretInput,
+  modules::secrets::model::SecretFile,
+  utils::{file_name, private_file},
+};
 
 const SESSION_PREFIX: &str = "session-";
 const LOCK_NAME: &str = ".lock";
@@ -104,6 +109,14 @@ impl Session {
     file: Option<&SecretFile>,
     value: &str,
   ) -> Result<PathBuf> {
+    // The key names the file or its folder, and `NUL` there would send the
+    // secret to a device. Keys are letters, digits and `_`, so only the
+    // device names can trip this.
+    if cfg!(windows) && !file_name::windows_keeps(key) {
+      bail!(
+        "can't mount {key} on Windows, where {key} is a device name. Store the secret under another name."
+      );
+    }
     let bytes = file_contents(value, file)?;
     let path = match file.and_then(|file| plain_file_name(&file.name)) {
       Some(name) => {
@@ -213,16 +226,19 @@ pub(super) async fn run(
   for (key, path) in &paths {
     child.env(key, path);
   }
-  let status = supervise::run(child, &program, signals).await;
   // The files go whether the command ran, failed or never started.
-  let removed = session.remove();
+  let (status, removed) = supervise::run_then(child, &program, signals, || session.remove()).await;
   let status = status?;
   removed?;
   Ok(supervise::exit_code(status))
 }
 
 /// A file name that is one plain path part: no folders, no `.` or `..`.
+/// On Windows it is also a name Windows keeps as an ordinary file.
 fn plain_file_name(name: &str) -> Option<&str> {
+  if cfg!(windows) && !file_name::windows_keeps(name) {
+    return None;
+  }
   let mut parts = Path::new(name).components();
   match (parts.next(), parts.next()) {
     (Some(Component::Normal(part)), None) if part == name => Some(name),
@@ -231,46 +247,36 @@ fn plain_file_name(name: &str) -> Option<&str> {
 }
 
 /// Makes sure `root` is a folder only the current user can open. Another
-/// user could have made a folder with this name in a shared `/tmp`, and
-/// files written there would be theirs to read.
+/// user could have made a folder with this name in a shared `/tmp` or
+/// `C:\Temp`, and files written there would be theirs to read.
 fn secure_root(root: &Path) -> Result<()> {
-  #[cfg(unix)]
-  {
-    use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
-    match fs::DirBuilder::new().mode(0o700).create(root) {
-      Ok(()) => {}
-      Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
-      Err(error) => {
-        return Err(error).with_context(|| format!("could not create {}", root.display()));
-      }
-    }
-    let metadata = fs::symlink_metadata(root)
-      .with_context(|| format!("could not inspect {}", root.display()))?;
-    if !metadata.is_dir()
-      || metadata.uid() != nix::unistd::geteuid().as_raw()
-      || metadata.permissions().mode() & 0o077 != 0
-    {
-      bail!(
-        "{} must be a folder that only you can open. Remove it and run the command again.",
-        root.display()
-      );
+  match private_file::create_dir(root) {
+    Ok(()) => {}
+    Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+    Err(error) => {
+      return Err(error).with_context(|| format!("could not create {}", root.display()));
     }
   }
-  #[cfg(not(unix))]
-  fs::create_dir_all(root).with_context(|| format!("could not create {}", root.display()))?;
+  if !private_file::is_private_dir(root)
+    .with_context(|| format!("could not inspect {}", root.display()))?
+  {
+    bail!(
+      "{} must be a folder that only you can open. Remove it and run the command again.",
+      root.display()
+    );
+  }
   Ok(())
 }
 
 fn create_private_dir(path: &Path) -> Result<()> {
-  let mut builder = fs::DirBuilder::new();
   #[cfg(unix)]
-  {
+  let created = {
     use std::os::unix::fs::DirBuilderExt;
-    builder.mode(0o700);
-  }
-  builder
-    .create(path)
-    .with_context(|| format!("could not create {}", path.display()))
+    fs::DirBuilder::new().mode(0o700).create(path)
+  };
+  #[cfg(not(unix))]
+  let created = fs::create_dir(path);
+  created.with_context(|| format!("could not create {}", path.display()))
 }
 
 fn open_lock(path: &Path) -> Result<File> {

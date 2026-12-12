@@ -45,7 +45,7 @@ async fn a_cli_below_the_floor_is_told_to_update_before_auth_runs() {
     assert_eq!(status, 400, "{body}");
     assert_eq!(
       body["error"]["CLI_UPGRADE_REQUIRED"],
-      "This server needs Dopbase CLI 0.2.0 or newer, and this one is 0.1.9. Update it with: curl -fsSL https://dopbase.com/install.sh | sh"
+      "This server needs Dopbase CLI 0.2.0 or newer, and this one is 0.1.9. Run dopbase update to see how to update it."
     );
     assert_eq!(headers.get("x-dopbase-version").unwrap(), version);
     // The refusal gets the same headers as any other API error.

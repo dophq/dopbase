@@ -97,7 +97,7 @@ test(
       .json();
     const env = {
       HOME: app.server.root,
-      DOPBASE_URL: app.url,
+      DOPBASE_SERVER: app.url,
       DOPBASE_TOKEN: created.plaintextToken,
       DOPBASE_DATA_DIR: await tempDir(app, "token"),
     };
@@ -127,7 +127,7 @@ test(
       async () => app.cliRaw(["--json", "status"], { env }).json(),
     );
     await step(
-      "client status calls it a personal token from the environment",
+      "status calls it a personal token from the environment",
       async () => {
         expect(status.identity).toBe("personal_token");
         expect(status.authentication).toBe("environment");
@@ -166,7 +166,7 @@ test(
     );
     const env = {
       HOME: app.server.root,
-      DOPBASE_URL: app.url,
+      DOPBASE_SERVER: app.url,
       DOPBASE_TOKEN: created.plaintextToken,
       DOPBASE_DATA_DIR: await tempDir(app, "audit-token"),
     };

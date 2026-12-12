@@ -1,5 +1,5 @@
 use crate::{
-  cli::{docker_env, dotenv},
+  cli::{docker_env, dotenv, shell_env},
   models::SecretInput,
 };
 use anyhow::{Context, Result, bail};
@@ -23,6 +23,9 @@ pub enum ExportFormat {
   Yaml,
   Toml,
   Docker,
+  // `export KEY='value'` lines that a POSIX shell can `source` or `eval`.
+  // A `///` here would show in `--help` as the only described value.
+  Shell,
 }
 
 impl SecretFormat {
@@ -141,17 +144,17 @@ pub fn render(
     .iter()
     .map(|entry| (entry.key.as_str(), entry.value.as_str()))
     .collect::<BTreeMap<_, _>>();
+  let sorted_entries = || {
+    sorted
+      .iter()
+      .map(|(key, value)| SecretInput {
+        key: (*key).into(),
+        value: (*value).into(),
+      })
+      .collect::<Vec<_>>()
+  };
   match format {
-    ExportFormat::Dotenv => {
-      let entries = sorted
-        .into_iter()
-        .map(|(key, value)| SecretInput {
-          key: key.into(),
-          value: value.into(),
-        })
-        .collect::<Vec<_>>();
-      Ok(dotenv::render(&entries))
-    }
+    ExportFormat::Dotenv => Ok(dotenv::render(&sorted_entries())),
     ExportFormat::Json => Ok(format!("{}\n", serde_json::to_string_pretty(&sorted)?)),
     ExportFormat::Yaml => Ok(serde_saphyr::to_string(&sorted)?),
     ExportFormat::Toml => {
@@ -161,16 +164,8 @@ pub fn render(
       }
       Ok(output)
     }
-    ExportFormat::Docker => {
-      let entries = sorted
-        .into_iter()
-        .map(|(key, value)| SecretInput {
-          key: key.into(),
-          value: value.into(),
-        })
-        .collect::<Vec<_>>();
-      docker_env::render(&entries)
-    }
+    ExportFormat::Docker => docker_env::render(&sorted_entries()),
+    ExportFormat::Shell => shell_env::render(&sorted_entries()),
   }
 }
 

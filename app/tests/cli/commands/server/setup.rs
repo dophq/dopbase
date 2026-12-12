@@ -182,7 +182,7 @@ async fn generated_setup_creates_one_root_and_audit_without_sessions_or_login() 
     runtime.db.close().await;
     assert!(!data.join("serve.log").exists());
     assert!(!data.join("dopbase.pid").exists());
-    for name in ["server.toml", "config.toml"] {
+    for name in ["server.toml", "dopbase.toml"] {
       let contents = fs::read_to_string(data.join(name)).unwrap();
       assert!(!contents.contains(password));
       assert!(!contents.contains("root@dopbase.com"));

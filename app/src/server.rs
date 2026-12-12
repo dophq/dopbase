@@ -20,6 +20,7 @@ use axum::{
   middleware::Next,
   response::{IntoResponse, Response},
 };
+use sentry::integrations::tower::NewSentryLayer;
 use tower_http::{
   request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer},
   trace::TraceLayer,
@@ -31,7 +32,7 @@ use crate::{
   config::{ServerConfig, database_path, ensure_data_dir},
   constants::{
     api,
-    config::{AUDIT_RETENTION_INTERVAL, LEGACY_PID_FILENAME},
+    config::{AUDIT_RETENTION_INTERVAL, ENV_ERROR_REPORTING, LEGACY_PID_FILENAME},
     errors::{INTERNAL_ERROR, REQUEST_INVALID},
     limits,
   },
@@ -149,20 +150,41 @@ pub fn router(state: AppState) -> Router {
     );
     router = router.merge(SwaggerUi::new(api::docs::UI).url(api::docs::OPENAPI, openapi));
   }
-  router
+  let router = router
     .fallback(static_fallback)
     .layer(DefaultBodyLimit::max(3 * 1024 * 1024))
     .layer(middleware::from_fn(request_timeout))
     .layer(middleware::from_fn(middlewares::cli_version::check))
-    .layer(TraceLayer::new_for_http())
+    .layer(TraceLayer::new_for_http());
+  // `main` starts Sentry from the same setting. Without it both layers
+  // would do their work on every request for nothing.
+  let router = if state.config.error_reporting.is_some() {
+    router
+      .layer(middleware::from_fn(
+        middlewares::error_reporting::transaction,
+      ))
+      .layer(NewSentryLayer::<axum::extract::Request>::new_from_top())
+  } else {
+    router
+  };
+  router
     .layer(PropagateRequestIdLayer::new(request_id.clone()))
     .layer(SetRequestIdLayer::new(request_id, MakeRequestUuid))
     .layer(middleware::map_response(normalize_error_response))
     .layer(middleware::from_fn_with_state(
       state.clone(),
+      check_database_on_error,
+    ))
+    .layer(middleware::from_fn_with_state(
+      state.clone(),
       maintenance_gate,
     ))
-    .layer(axum::middleware::from_fn(middlewares::security::headers))
+    .layer(middleware::from_fn_with_state(
+      middlewares::security::content_security_policy(
+        state.config.error_reporting.map(|projects| projects.ui),
+      ),
+      middlewares::security::headers,
+    ))
     .layer(middleware::from_fn(
       middlewares::cli_version::version_header,
     ))
@@ -215,6 +237,21 @@ async fn maintenance_gate(
     .into_response();
   }
   next.run(request).await
+}
+
+/// A database file that is gone fails a new connection before the pool's
+/// hook ever runs, as it does after the pool closed its idle connections.
+/// The request then ends in a 500, so that is when to look for the file.
+async fn check_database_on_error(
+  axum::extract::State(state): axum::extract::State<AppState>,
+  request: Request<axum::body::Body>,
+  next: Next,
+) -> Response {
+  let response = next.run(request).await;
+  if response.status().is_server_error() {
+    state.db.check_file();
+  }
+  response
 }
 
 async fn normalize_error_response(response: Response) -> Response {
@@ -287,6 +324,7 @@ pub fn startup_banner(
   data_dir: &std::path::Path,
   docs_enabled: bool,
   web_ui_enabled: bool,
+  error_reporting: bool,
 ) -> String {
   let public_url = public_url.trim_end_matches('/');
   let heading = Style::new().effects(Effects::BOLD);
@@ -309,6 +347,13 @@ pub fn startup_banner(
   ];
   if docs_enabled {
     rows.push(format!("API Specs:  {public_url}/api/docs"));
+  }
+  // Operators should learn from the server itself that it sends data out.
+  // With reporting off nothing leaves, so there is nothing to say.
+  if error_reporting {
+    rows.push(format!(
+      "Reporting:  errors, traces and logs go to Dopbase ({ENV_ERROR_REPORTING}=false turns this off)"
+    ));
   }
   rows.join("\n")
 }
@@ -465,6 +510,7 @@ async fn serve_instance(
       &state.config.data_dir,
       state.config.docs_enabled,
       state.config.web_ui_enabled,
+      state.config.error_reporting.is_some(),
     )
   );
   if let Some(warning) = state.config.public_url_warning() {
@@ -494,13 +540,17 @@ async fn serve_instance(
   });
   // Tells the timer below when the stop signal arrived.
   let (draining, drain_started) = tokio::sync::oneshot::channel::<()>();
+  let database_gone = state.db.gone();
   // Connection info carries the peer address the audit log records.
   let serve = axum::serve(
     listener,
     router(state.clone()).into_make_service_with_connect_info::<std::net::SocketAddr>(),
   )
   .with_graceful_shutdown(async move {
-    stop.await;
+    tokio::select! {
+      () = stop => {}
+      () = database_gone => {}
+    }
     // The receiver is gone only when serving has already ended, and then
     // nobody is left to tell.
     let _ = draining.send(());
@@ -527,9 +577,14 @@ async fn serve_instance(
     task.abort();
   }
   serve_result?;
-  crate::services::audit_chain::log_checkpoint(state.db.pool()).await;
-  if let Err(error) = state.db.checkpoint().await {
-    tracing::warn!(%error, "failed to checkpoint SQLite WAL during shutdown");
+  let database_gone = state.db.is_gone();
+  // With the file gone, the audit head and the checkpoint would only reach
+  // the deleted file, or a file someone else created at its path.
+  if !database_gone {
+    crate::services::audit_chain::log_checkpoint(state.db.pool()).await;
+    if let Err(error) = state.db.checkpoint().await {
+      tracing::warn!(%error, "failed to checkpoint SQLite WAL during shutdown");
+    }
   }
   // Requests cut off above may still hold connections, so the close gets a
   // short wait in that case.
@@ -543,6 +598,12 @@ async fn serve_instance(
     .is_err()
   {
     tracing::warn!("the database was still in use when the server exited");
+  }
+  if database_gone {
+    anyhow::bail!(
+      "the database {} was deleted or replaced while the server was running, so the server stopped",
+      database_path(&state.config.database_url)?.display()
+    );
   }
   Ok(())
 }
@@ -588,14 +649,40 @@ async fn received(listener: Option<tokio::signal::unix::Signal>) {
   }
 }
 
-/// Ends on Ctrl+C. Its listener starts when the future is first polled.
+/// Starts listening for Ctrl+C and Ctrl+Break, and returns a future that
+/// ends on the first of them. Ctrl+Break is what a process manager sends
+/// a console program on Windows.
 #[cfg(not(unix))]
 fn listen_for_stop() -> impl Future<Output = ()> + Send + 'static {
-  async {
-    if let Err(error) = tokio::signal::ctrl_c().await {
-      // No listener means no Ctrl+C. It does not mean "stop now".
-      tracing::error!(%error, "could not listen for Ctrl+C");
-      std::future::pending::<()>().await;
+  use tokio::signal::windows::{ctrl_break, ctrl_c};
+
+  let interrupt = ctrl_c()
+    .inspect_err(|error| {
+      tracing::error!(%error, "could not listen for Ctrl+C; stop the server with Ctrl+Break");
+    })
+    .ok();
+  let interrupt_break = ctrl_break()
+    .inspect_err(|error| {
+      tracing::error!(%error, "could not listen for Ctrl+Break; stop the server with Ctrl+C");
+    })
+    .ok();
+  async move {
+    // No listener means no such key. It does not mean "stop now".
+    let interrupt = async {
+      match interrupt {
+        Some(mut listener) => listener.recv().await,
+        None => std::future::pending().await,
+      }
+    };
+    let interrupt_break = async {
+      match interrupt_break {
+        Some(mut listener) => listener.recv().await,
+        None => std::future::pending().await,
+      }
+    };
+    tokio::select! {
+      _ = interrupt => {}
+      _ = interrupt_break => {}
     }
   }
 }

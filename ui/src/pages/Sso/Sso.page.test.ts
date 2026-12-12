@@ -35,8 +35,8 @@ import SsoPage from "./Sso.page.vue";
 
 const empty: ssoApi.SsoSettings = {
   provider: null,
-  redirectUri: "https://dopbase.example.com/api/v1/auth/sso/callback",
-  publicUrl: "https://dopbase.example.com",
+  redirectUri: "https://example.dopbase.dev/api/v1/auth/sso/callback",
+  publicUrl: "https://example.dopbase.dev",
   publicUrlSecure: true,
   presets: [
     {

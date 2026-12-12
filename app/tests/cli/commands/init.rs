@@ -314,3 +314,97 @@ async fn guided_init_leaves_an_env_file_that_changed_after_it_was_read() {
     b"API_KEY=edited-meanwhile\n"
   );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn init_links_the_folder_it_runs_in() {
+  use super::support::{Fixture, success};
+  let fixture = Fixture::new().await;
+  let source = fixture.directory.path().join("app.env");
+  std::fs::write(&source, "API_KEY=first\n").unwrap();
+  let mut command = fixture.command();
+  command.args([
+    "--json",
+    "init",
+    "storefront/development",
+    "--from",
+    source.to_str().unwrap(),
+  ]);
+  let created = success(&command.output().unwrap());
+
+  // The CLI reports the folder with symlinks such as macOS's /var resolved.
+  let folder = app::cli::project_config::canonical(fixture.directory.path());
+  let path = folder.join("dopbase.json");
+  assert_eq!(created["projectFile"], path.display().to_string());
+  let linked: serde_json::Value =
+    serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+  assert_eq!(
+    linked,
+    serde_json::json!({
+      "$schema": "https://docs.dopbase.com/schema/dopbase.json",
+      "server": fixture.url,
+      "project": "storefront",
+      "environment": "development",
+    })
+  );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn init_trusts_the_server_it_links_the_folder_to() {
+  use super::support::{Fixture, success};
+  let fixture = Fixture::new().await;
+  let source = fixture.directory.path().join("app.env");
+  std::fs::write(&source, "API_KEY=first\n").unwrap();
+  let mut command = fixture.command();
+  command.args([
+    "--json",
+    "init",
+    "storefront/development",
+    "--from",
+    source.to_str().unwrap(),
+  ]);
+  success(&command.output().unwrap());
+  // Signed in with DOPBASE_TOKEN only: no saved login, nothing in the
+  // global file.
+  std::fs::remove_file(fixture.login_file()).unwrap();
+
+  let folder = app::cli::project_config::canonical(fixture.directory.path());
+  let server = app::cli::local_config::ResolvedServer {
+    source: app::cli::local_config::ServerSource::Project,
+    project_file: app::cli::project_config::find(&folder, &fixture.client_dir.join("dopbase.toml"))
+      .unwrap(),
+    ..fixture.resolved()
+  };
+  assert!(app::cli::trust::is_trusted(&server).unwrap());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn init_leaves_a_project_file_already_there_without_a_terminal() {
+  use super::support::Fixture;
+  let fixture = Fixture::new().await;
+  let folder = app::cli::project_config::canonical(fixture.directory.path());
+  let existing = folder.join("dopbase.toml");
+  std::fs::write(&existing, "project = 'other'\n").unwrap();
+  let source = fixture.directory.path().join("app.env");
+  std::fs::write(&source, "API_KEY=first\n").unwrap();
+
+  let result = fixture
+    .run(&[
+      "init",
+      "storefront/development",
+      "--from",
+      source.to_str().unwrap(),
+    ])
+    .await;
+  assert!(result.status.success(), "{result:?}");
+  assert_eq!(
+    std::fs::read_to_string(&existing).unwrap(),
+    "project = 'other'\n"
+  );
+  assert!(!fixture.directory.path().join("dopbase.json").exists());
+  let stderr = String::from_utf8_lossy(&result.stderr);
+  assert!(
+    stderr.contains(&format!("Left {} as it is.", existing.display())),
+    "{stderr}"
+  );
+  assert!(stderr.contains(r#""project": "storefront""#), "{stderr}");
+}

@@ -968,6 +968,9 @@ async fn a_database_kept_outside_the_data_directory_counts_toward_disk_use() {
 #[cfg(unix)]
 #[tokio::test]
 async fn an_unreadable_data_directory_leaves_disk_use_out() {
+  if !crate::permissions::enforced() {
+    return;
+  }
   use std::os::unix::fs::PermissionsExt;
   let (dir, state, router) = test_app().await;
   let (root, _) = instance(&state, &router).await;

@@ -65,7 +65,7 @@ test(
     );
     await step("It asks for --stdin and saves nothing", async () => {
       expect(refused.stderr).toContain(
-        "use --stdin or --file when setting a secret non-interactively",
+        "use --stdin, --file or --generate when setting a secret non-interactively",
       );
       const keys = await app
         .cli(["--json", "secret", "list", env.ref])

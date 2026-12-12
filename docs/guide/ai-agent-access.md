@@ -88,7 +88,7 @@ Keep the token in a password manager or a secret store, and load it into the
 agent's shell before it starts, outside the conversation:
 
 ```bash
-export DOPBASE_URL=https://dopbase.example.com
+export DOPBASE_SERVER=https://example.dopbase.dev
 export DOPBASE_TOKEN="$AI_AGENT_TOKEN"
 
 dopbase access

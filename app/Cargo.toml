@@ -1,8 +1,12 @@
 [package]
 name = "app"
-version = "0.2.3"
+version = "0.2.4"
 edition = "2024"
 license = "Apache-2.0"
+
+[lib]
+test = false
+doctest = false
 
 [[bin]]
 name = "dopbase"
@@ -80,6 +84,26 @@ sha2 = "0.10"
 subtle = "2"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+# Error reporting. Default features pull in native-tls, and "rustls" pulls in
+# aws-lc-sys; "rustls-no-provider" reuses the ring provider the rest of the
+# binary already builds, so the Docker image needs neither OpenSSL nor aws-lc.
+sentry = { version = "0.49.6", default-features = false, features = [
+  "backtrace",
+  "contexts",
+  "debug-images",
+  "panic",
+  "logs",
+  "reqwest",
+  "rustls-no-provider",
+  "tracing",
+  "tower",
+] }
+# Sentry's reqwest takes the process-wide rustls provider; ring is the one
+# the rest of the binary already uses.
+rustls = { version = "0.23", default-features = false, features = [
+  "ring",
+  "std",
+] }
 ulid = { version = "1", features = ["serde"] }
 zeroize = "1"
 shlex = "2"
@@ -102,13 +126,28 @@ nix = { version = "0.30", features = [
   "resource",
 ] }
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_Security_Authorization",
+  "Win32_Storage_FileSystem",
+  "Win32_System_JobObjects",
+  "Win32_System_Threading",
+] }
+
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
+# Captures what would reach Sentry, for the tests that check what leaves.
+sentry = { version = "0.49.6", default-features = false, features = ["test"] }
 # Signs ID tokens for the mock identity provider in the SSO tests.
 p256 = { version = "0.13", features = ["ecdsa"] }
 
 [profile.dev]
 debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
 
 [profile.release]
 opt-level = "z"

@@ -117,6 +117,23 @@ async fn hold_all_but_one_connection(
   held
 }
 
+/// After the pool closed its idle connections, a deleted database fails
+/// the next connection before any pool hook runs.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_request_that_fails_on_a_deleted_database_reports_it_gone() {
+  let (directory, state, router) = test_app().await;
+  let pool = state.db.pool();
+  while pool.num_idle() > 0 {
+    pool.acquire().await.unwrap().detach();
+  }
+  std::fs::remove_file(directory.path().join("dopbase.db")).unwrap();
+
+  let response = get(&router, app::constants::api::bootstrap::STATUS).await;
+  assert_eq!(response.status(), 500);
+  assert!(state.db.is_gone());
+}
+
 async fn admin_environment() -> (TempDir, app::state::AppState, Router, String, String) {
   let (directory, state, router) = test_app().await;
   let setup = state.setup.read().await.token.clone().unwrap();
@@ -1539,6 +1556,104 @@ async fn security_headers_are_applied_to_every_response() {
   state.db.close().await;
 }
 
+const TEST_PROJECTS: app::services::error_reporting::Projects =
+  app::services::error_reporting::Projects {
+    server: "https://key@o1.ingest.sentry.test/1",
+    ui: "https://key@o1.ingest.sentry.test/2",
+  };
+
+/// A router over the same instance with error reporting on or off.
+fn with_error_reporting(
+  state: &app::state::AppState,
+  error_reporting: Option<app::services::error_reporting::Projects>,
+) -> Router {
+  let mut config = (*state.config).clone();
+  config.error_reporting = error_reporting;
+  let mut state = state.clone();
+  state.config = std::sync::Arc::new(config);
+  server::router(state)
+}
+
+async fn content_security_policy(router: &Router) -> String {
+  let (_, _, headers) = call(router, "GET", "/", None, None).await;
+  headers
+    .get("content-security-policy")
+    .unwrap()
+    .to_str()
+    .unwrap()
+    .to_owned()
+}
+
+#[tokio::test]
+async fn the_web_ui_may_reach_its_sentry_project_when_error_reporting_is_on() {
+  let (_directory, state, _router) = test_app().await;
+  let policy = content_security_policy(&with_error_reporting(&state, Some(TEST_PROJECTS))).await;
+  assert!(
+    policy.contains("connect-src 'self' https://o1.ingest.sentry.test;"),
+    "{policy}"
+  );
+  // Only the ingest origin is added; the UI starts no workers.
+  assert!(!policy.contains("worker-src"), "{policy}");
+  state.db.close().await;
+}
+
+#[tokio::test]
+async fn the_web_ui_reaches_only_its_own_server_when_error_reporting_is_off() {
+  let (_directory, state, _router) = test_app().await;
+  let policy = content_security_policy(&with_error_reporting(&state, None)).await;
+  assert!(policy.contains("connect-src 'self';"), "{policy}");
+  state.db.close().await;
+}
+
+#[tokio::test]
+async fn a_ui_dsn_that_does_not_parse_keeps_the_strict_policy() {
+  let (_directory, state, _router) = test_app().await;
+  let projects = app::services::error_reporting::Projects {
+    ui: "not a dsn",
+    ..TEST_PROJECTS
+  };
+  let policy = content_security_policy(&with_error_reporting(&state, Some(projects))).await;
+  assert!(policy.contains("connect-src 'self';"), "{policy}");
+  state.db.close().await;
+}
+
+#[tokio::test]
+async fn bootstrap_status_gives_the_web_ui_its_sentry_project_when_reporting_is_on() {
+  let (_directory, state, _router) = test_app().await;
+  let (status, body, _) = call(
+    &with_error_reporting(&state, Some(TEST_PROJECTS)),
+    "GET",
+    "/api/v1/bootstrap/status",
+    None,
+    None,
+  )
+  .await;
+  assert_eq!(status, 200);
+  let reporting = &body["data"]["errorReporting"];
+  assert_eq!(reporting["dsn"], TEST_PROJECTS.ui);
+  assert_eq!(
+    reporting["release"],
+    app::services::error_reporting::RELEASE
+  );
+  state.db.close().await;
+}
+
+#[tokio::test]
+async fn bootstrap_status_names_no_sentry_project_when_reporting_is_off() {
+  let (_directory, state, _router) = test_app().await;
+  let (status, body, _) = call(
+    &with_error_reporting(&state, None),
+    "GET",
+    "/api/v1/bootstrap/status",
+    None,
+    None,
+  )
+  .await;
+  assert_eq!(status, 200);
+  assert_eq!(body["data"], json!({"state": "setupRequired"}));
+  state.db.close().await;
+}
+
 #[tokio::test]
 async fn runner_tokens_expire_in_90_days_by_default_and_within_a_year() {
   let (_directory, state, router, admin, environment_id) = admin_environment().await;
@@ -1721,6 +1836,10 @@ mod instance_factory_reset;
 mod instance_status;
 #[path = "middlewares/cli_version.rs"]
 mod middlewares_cli_version;
+#[path = "middlewares/error_reporting.rs"]
+mod middlewares_error_reporting;
+#[path = "support/permissions.rs"]
+mod permissions;
 #[path = "modules/roles/custom.rs"]
 mod roles_custom;
 #[path = "modules/roles/settings.rs"]
@@ -1737,6 +1856,8 @@ mod secrets_copy;
 mod secrets_export;
 #[path = "modules/secrets/files.rs"]
 mod secrets_files;
+#[path = "modules/secrets/generate.rs"]
+mod secrets_generate;
 #[path = "modules/secrets/import.rs"]
 mod secrets_import;
 #[path = "modules/secrets/references.rs"]

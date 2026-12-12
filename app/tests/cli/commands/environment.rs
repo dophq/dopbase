@@ -72,8 +72,9 @@ fn save_session(
   let server = ResolvedServer {
     url: url.into(),
     source: ServerSource::Argument,
-    config_path: directory.path().join("config.toml"),
+    config_path: directory.path().join("dopbase.toml"),
     config: ClientConfig::default(),
+    project_file: None,
   };
   session::save(&server, TOKEN, Some("admin@dopbase.com")).unwrap();
 }
@@ -665,8 +666,13 @@ async fn environment_commands_resolve_references_and_save_the_default() {
   );
   let default = fixture.json(&["env", "default", "fixture/local"]).await;
   assert_eq!(default["environment"]["id"], id);
-  let config = app::cli::local_config::read(&fixture.client_dir.join("config.toml")).unwrap();
-  assert_eq!(config.default_environment.unwrap().environment_id, id);
+  // The fixture passes --server, so the default saves that server too.
+  assert_eq!(default["server_saved"], true);
+  let config = app::cli::local_config::read(&fixture.client_dir.join("dopbase.toml")).unwrap();
+  // Saved by name with its project, so `local` alone means fixture/local.
+  assert_eq!(config.project.as_deref(), Some("fixture"));
+  assert_eq!(config.environment.as_deref(), Some("local"));
+  assert_eq!(config.server.as_deref(), Some(fixture.url.as_str()));
   let renamed = fixture.json(&["env", "rename", &id, "production"]).await;
   assert_eq!(renamed["id"], id);
   assert_eq!(renamed["name"], "production");
@@ -683,9 +689,9 @@ async fn environment_commands_resolve_references_and_save_the_default() {
     true
   );
   assert!(
-    app::cli::local_config::read(&fixture.client_dir.join("config.toml"))
+    app::cli::local_config::read(&fixture.client_dir.join("dopbase.toml"))
       .unwrap()
-      .default_environment
+      .environment
       .is_none()
   );
   fixture.json(&["env", "delete", &id, "--yes"]).await;
@@ -884,4 +890,26 @@ async fn env_clone_counts_a_single_secret_in_the_singular() {
   )
   .await;
   assert!(stdout.contains("Cloned 1 secret from"), "{stdout}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_default_is_refused_where_a_project_file_picks_the_server() {
+  use super::support::{Fixture, failure, output};
+  let fixture = Fixture::new().await;
+  fixture.environment().await;
+  let repo = fixture.checkout(json!({"server": fixture.url}));
+  let config_path = fixture.client_dir.join("dopbase.toml");
+  let before = std::fs::read(&config_path).ok();
+
+  let mut command = fixture.command_in(&repo);
+  command.args(["env", "default", "fixture/local"]);
+  failure(
+    &output(command, None).await,
+    &format!(
+      "{} picks the server here, so a default saved in {} wouldn't apply.",
+      repo.join("dopbase.json").display(),
+      config_path.display()
+    ),
+  );
+  assert_eq!(std::fs::read(&config_path).ok(), before);
 }

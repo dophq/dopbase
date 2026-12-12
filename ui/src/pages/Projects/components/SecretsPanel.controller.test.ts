@@ -22,6 +22,7 @@ beforeEach(() => {
   useReauthentication().dismiss();
   vi.mocked(secretsApi.listSecrets).mockReset();
   vi.mocked(secretsApi.setSecret).mockReset();
+  vi.mocked(secretsApi.generateSecret).mockReset();
   vi.mocked(secretsApi.deleteSecret).mockReset();
   vi.mocked(secretsApi.revealSecret).mockReset();
   vi.mocked(secretsApi.getEnvLayout).mockReset();
@@ -475,6 +476,25 @@ describe("useSecretsPanelController", () => {
     await vi.waitFor(() => expect(c.secrets.value).toEqual([saved]));
   });
 
+  it("generateSecret asks for the kind and reloads", async () => {
+    const saved = { ...metadata, version: 3 };
+    vi.mocked(secretsApi.listSecrets)
+      .mockResolvedValueOnce([metadata])
+      .mockResolvedValue([saved]);
+    vi.mocked(secretsApi.generateSecret).mockResolvedValueOnce(saved);
+    const c = makeController();
+    await vi.waitFor(() => expect(c.secrets.value).toEqual([metadata]));
+
+    await c.generateSecret("DATABASE_URL", { format: "hex", bytes: 32 });
+
+    expect(secretsApi.generateSecret).toHaveBeenCalledWith(
+      "env_1",
+      "DATABASE_URL",
+      { format: "hex", bytes: 32 },
+    );
+    await vi.waitFor(() => expect(c.secrets.value).toEqual([saved]));
+  });
+
   it("setSecret sends the file tag with a value that came from a file", async () => {
     vi.mocked(secretsApi.setSecret).mockResolvedValueOnce(certificate);
     const c = makeController();
@@ -573,6 +593,49 @@ describe("useSecretsPanelController", () => {
     expect(c.revealedKey.value).toBe("A");
     await c.deleteSecret("A");
     expect(c.revealedKey.value).toBeNull();
+  });
+
+  it("setSecret clears a revealed value for the same key", async () => {
+    vi.mocked(secretsApi.revealSecret).mockResolvedValueOnce({
+      key: "A",
+      value: "old",
+      version: 1,
+    });
+    vi.mocked(secretsApi.setSecret).mockResolvedValueOnce({
+      ...metadata,
+      key: "A",
+      version: 2,
+    });
+    const c = makeController();
+    await c.reveal("A");
+    await c.setSecret("A", "new");
+    expect(c.revealedKey.value).toBeNull();
+  });
+
+  it("generateSecret clears a revealed value for the same key", async () => {
+    vi.mocked(secretsApi.revealSecret).mockResolvedValueOnce({
+      key: "A",
+      value: "old",
+      version: 1,
+    });
+    vi.mocked(secretsApi.generateSecret).mockResolvedValueOnce({
+      ...metadata,
+      key: "A",
+      version: 2,
+    });
+    const c = makeController();
+    await c.reveal("A");
+    await c.generateSecret("A", { format: "hex", bytes: 32 });
+    expect(c.revealedKey.value).toBeNull();
+  });
+
+  it("reports a failed generate and rethrows it", async () => {
+    vi.mocked(secretsApi.generateSecret).mockRejectedValueOnce(new Error("x"));
+    const c = makeController();
+    await expect(
+      c.generateSecret("A", { format: "hex", bytes: 32 }),
+    ).rejects.toThrow("x");
+    expect(c.actionError.value).toBe("Could not save the secret.");
   });
 });
 

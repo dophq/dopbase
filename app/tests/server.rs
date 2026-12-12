@@ -66,7 +66,7 @@ async fn failed_bind_does_not_create_configuration_references() {
   let error = app::server::serve(config).await.unwrap_err();
   assert!(format!("{error:#}").contains("failed to bind"));
   assert!(!directory.path().join("server.toml").exists());
-  assert!(!directory.path().join("config.toml").exists());
+  assert!(!directory.path().join("dopbase.toml").exists());
 }
 
 #[tokio::test]
@@ -88,7 +88,7 @@ async fn reference_write_failure_stops_startup_with_the_affected_path() {
   initialize(&config).await;
   let error = app::server::serve(config).await.unwrap_err();
   assert!(format!("{error:#}").contains(&config_path.display().to_string()));
-  assert!(!directory.path().join("config.toml").exists());
+  assert!(!directory.path().join("dopbase.toml").exists());
   assert_eq!(std::fs::read(blocked).unwrap(), b"keep");
 }
 
@@ -139,7 +139,7 @@ fn start_creates_references_in_the_selected_locations() {
         .success()
     );
     std::fs::remove_file(&config_path).unwrap();
-    std::fs::remove_file(data_dir.join("config.toml")).unwrap();
+    std::fs::remove_file(data_dir.join("dopbase.toml")).unwrap();
     let mut launch = command(&data_dir);
     launch.args(["server", "start", "--port", "0"]);
     if custom_config {
@@ -147,7 +147,7 @@ fn start_creates_references_in_the_selected_locations() {
     }
     let mut running = RunningServer(launch.spawn().unwrap());
     let deadline = Instant::now() + Duration::from_secs(10);
-    while !data_dir.join("config.toml").exists() || !config_path.exists() {
+    while !data_dir.join("dopbase.toml").exists() || !config_path.exists() {
       assert!(
         running.0.try_wait().unwrap().is_none(),
         "the server exited before creating references"
@@ -164,7 +164,7 @@ fn start_creates_references_in_the_selected_locations() {
         .starts_with("# Dopbase server configuration\n")
     );
     assert!(
-      std::fs::read_to_string(data_dir.join("config.toml"))
+      std::fs::read_to_string(data_dir.join("dopbase.toml"))
         .unwrap()
         .starts_with("# Dopbase client configuration\n")
     );
@@ -173,6 +173,74 @@ fn start_creates_references_in_the_selected_locations() {
     }
     drop(running);
   }
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn the_server_stops_with_an_error_when_its_data_folder_is_deleted() {
+  use std::{
+    process::{Command, Stdio},
+    time::{Duration, Instant},
+  };
+  let directory = tempfile::TempDir::new().unwrap();
+  let data_dir = directory.path().join("data");
+  let command = || {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_dopbase"));
+    for name in app::constants::config::executable_environment_names() {
+      command.env_remove(name);
+    }
+    command.arg("--data-dir").arg(&data_dir);
+    command
+  };
+  assert!(
+    command()
+      .args(["server", "setup", "--email", "root@dopbase.com"])
+      .stdout(Stdio::null())
+      .stderr(Stdio::null())
+      .status()
+      .unwrap()
+      .success()
+  );
+  let port = std::net::TcpListener::bind("127.0.0.1:0")
+    .unwrap()
+    .local_addr()
+    .unwrap()
+    .port();
+  let mut server = command()
+    .args(["server", "start", "--port", &port.to_string()])
+    .stdout(Stdio::null())
+    .stderr(Stdio::piped())
+    .spawn()
+    .unwrap();
+  let status_url = format!(
+    "http://127.0.0.1:{port}{}",
+    app::constants::api::bootstrap::STATUS
+  );
+  let client = reqwest::Client::new();
+  let deadline = Instant::now() + Duration::from_secs(10);
+  while client.get(&status_url).send().await.is_err() {
+    assert!(Instant::now() < deadline, "the server did not start");
+    tokio::time::sleep(Duration::from_millis(20)).await;
+  }
+
+  std::fs::remove_dir_all(&data_dir).unwrap();
+  let _ = client.get(&status_url).send().await;
+
+  let deadline = Instant::now() + Duration::from_secs(10);
+  let exit = loop {
+    if let Some(exit) = server.try_wait().unwrap() {
+      break exit;
+    }
+    if Instant::now() > deadline {
+      server.kill().unwrap();
+      panic!("the server kept running after its data folder was deleted");
+    }
+    tokio::time::sleep(Duration::from_millis(20)).await;
+  };
+  let mut stderr = String::new();
+  std::io::Read::read_to_string(&mut server.stderr.take().unwrap(), &mut stderr).unwrap();
+  assert_eq!(exit.code(), Some(1), "{stderr}");
+  assert!(stderr.contains("was deleted or replaced"), "{stderr}");
 }
 
 #[test]
@@ -185,6 +253,7 @@ fn startup_banner_reports_web_ui_state_independently_of_docs() {
         std::path::Path::new("/tmp/data"),
         docs_enabled,
         web_ui_enabled,
+        false,
       );
       assert!(banner.contains(&format!(
         "Dopbase {}\u{1b}[0m\nKeep control of what they can access.\n\n",
@@ -199,4 +268,22 @@ fn startup_banner_reports_web_ui_state_independently_of_docs() {
       assert_eq!(banner.contains("API Specs:"), docs_enabled);
     }
   }
+}
+
+#[test]
+fn startup_banner_says_whether_errors_leave_the_server() {
+  let banner = |error_reporting| {
+    app::server::startup_banner(
+      "http://localhost:8840",
+      "127.0.0.1:8840",
+      std::path::Path::new("/tmp/data"),
+      false,
+      true,
+      error_reporting,
+    )
+  };
+  assert!(banner(true).contains(
+    "Reporting:  errors, traces and logs go to Dopbase (DOPBASE_ERROR_REPORTING=false turns this off)"
+  ));
+  assert!(!banner(false).contains("Reporting:"), "{}", banner(false));
 }

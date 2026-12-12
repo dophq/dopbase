@@ -156,8 +156,8 @@ First-run CLI restore still works against this listener. In another terminal:
 dopbase restore ./backup.dop --key /path/to/source/master.key --setup-token '<SETUP_TOKEN>' --yes
 ```
 
-Use the endpoint printed by web setup. If it differs from the client default,
-pass `--server URL` to the restore command. See [backup and restore](/guide/backups-and-restore).
+Use the address printed by web setup. If it differs from the client default,
+pass `--server <SERVER>` to the restore command. See [backup and restore](/guide/backups-and-restore).
 
 ## Select the local instance
 
@@ -172,7 +172,7 @@ dopbase --data-dir /srv/dopbase server start --config /etc/dopbase/server.toml
 
 Setup rejects `--server` because it operates on local storage. It preserves
 existing configuration and master keys and does not change the saved client
-endpoint or default environment. Only one setup or server process may use an
+server or default environment. Only one setup or server process may use an
 instance at a time.
 
 ## Existing and reset instances

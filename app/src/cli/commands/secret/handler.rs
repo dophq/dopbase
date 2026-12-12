@@ -1,9 +1,10 @@
-use super::{SecretCommand, args::HISTORY_LIMIT};
+use super::{RollbackTarget, SecretCommand, args::HISTORY_LIMIT};
 use crate::cli::{commands::environment, output, prompt, secret_file};
+use crate::utils::env_layout::valid_key;
 use crate::{
   cli::{client, local_config},
   constants::api as api_paths,
-  modules::secrets::model::{SecretFile, SecretFileInput},
+  modules::secrets::model::{GenerateSpec, SecretFile, SecretFileInput},
 };
 use anyhow::{Context, Result, bail};
 use reqwest::Method;
@@ -15,10 +16,16 @@ use std::{
 };
 use zeroize::Zeroizing;
 
-/// The body of a secret write. `file` marks the value as a file.
+/// The body of a secret write: a value, or `generate` for the server to
+/// make one. `file` marks the value as a file. Leaving `value` out when
+/// generating means a server too old for `generate` refuses the request
+/// instead of storing an empty secret.
 #[derive(Serialize)]
 struct SetSecret<'a> {
-  value: &'a str,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  value: Option<&'a str>,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  generate: Option<GenerateSpec>,
   #[serde(skip_serializing_if = "Option::is_none")]
   file: Option<&'a SecretFileInput>,
 }
@@ -74,11 +81,46 @@ fn show_revealed(
   Ok(())
 }
 
+/// Refuses a key the server would refuse, before any prompt asks for a
+/// value. A lone argument that can't be a key is an environment whose key
+/// was left out, as in `dopbase secret set payment-service/production`.
+fn check_key(command: &SecretCommand) -> Result<()> {
+  let Some(key) = command.key() else {
+    return Ok(());
+  };
+  if valid_key(key) {
+    return Ok(());
+  }
+  if !command.has_environment() {
+    let name = match command {
+      SecretCommand::Set { .. } => "set",
+      SecretCommand::Get { .. } => "get",
+      SecretCommand::History { .. } => "history",
+      SecretCommand::Rollback { .. } => "rollback",
+      SecretCommand::Delete { .. } | SecretCommand::List { .. } => "delete",
+    };
+    bail!(
+      "KEY is missing. {} is an environment, not a secret key. Run: dopbase secret {name} {} API_KEY",
+      output::printable(key),
+      output::printable(key)
+    );
+  }
+  bail!(
+    "{} isn't a secret key. Keys use letters, digits and underscores and can't start with a digit",
+    output::printable(key)
+  )
+}
+
 pub(crate) async fn execute(
-  command: SecretCommand,
+  mut command: SecretCommand,
   server: &local_config::ResolvedServer,
   json_output: bool,
 ) -> Result<i32> {
+  check_key(&command)?;
+  // Settled before signing in, so a missing environment fails first.
+  let environment = server
+    .environment(command.environment_mut().take())?
+    .reference;
   let api = if matches!(&command, SecretCommand::Get { reveal: true, .. }) {
     client::recently_authenticated_client(server).await?
   } else if matches!(
@@ -92,7 +134,7 @@ pub(crate) async fn execute(
     client::human_client(server).await?
   };
   match command {
-    SecretCommand::List { environment } => {
+    SecretCommand::List { .. } => {
       let env = environment::resolve_environment(&api, &environment).await?;
       let data = api
         .request(
@@ -143,20 +185,21 @@ pub(crate) async fn execute(
       }
     }
     SecretCommand::Set {
-      environment,
+      environment: _,
       key,
       stdin,
       file,
+      generate,
     } => {
       // A file is read before anything else, so a file that can't be
       // stored stops the command without touching the server.
       let local = file.as_deref().map(secret_file::read).transpose()?;
-      let typed = match &local {
-        Some(_) => None,
-        None if stdin => Some(Zeroizing::new(prompt::read_secret_stdin(&key)?)),
-        None => {
+      let typed = match (&local, generate) {
+        (Some(_), _) | (None, Some(_)) => None,
+        (None, None) if stdin => Some(Zeroizing::new(prompt::read_secret_stdin(&key)?)),
+        (None, None) => {
           if !io::stdin().is_terminal() {
-            bail!("use --stdin or --file when setting a secret non-interactively");
+            bail!("use --stdin, --file or --generate when setting a secret non-interactively");
           }
           Some(prompt::password(
             "Secret value:",
@@ -165,10 +208,10 @@ pub(crate) async fn execute(
           )?)
         }
       };
-      let value: &str = match (&local, &typed) {
-        (Some(local), _) => &local.value,
-        (None, Some(typed)) => typed,
-        (None, None) => "",
+      let value: Option<&str> = match (&local, &typed) {
+        (Some(local), _) => Some(&local.value),
+        (None, Some(typed)) => Some(typed),
+        (None, None) => None,
       };
       let env = environment::resolve_environment(&api, &environment).await?;
       let data = api
@@ -177,16 +220,24 @@ pub(crate) async fn execute(
           &api_paths::secrets::item(environment::env_id(&env)?, &key),
           &SetSecret {
             value,
+            generate,
             file: local.as_ref().map(|local| &local.tag),
           },
         )
-        .await?;
+        .await
+        .map_err(|error| refused_generate(error, generate.is_some()))?;
       if json_output {
         output::print_json(&data)?;
       } else {
         let saved: Saved = serde_json::from_value(data).context("unexpected secret response")?;
         output::print_success(&format!("Saved {key} in {environment}."));
         let mut fields = vec![("Version:", saved.version.to_string())];
+        if let Some(spec) = generate {
+          fields.push((
+            "Generated:",
+            format!("{}, {} bytes", spec.format.as_str(), spec.bytes),
+          ));
+        }
         if let Some(file) = &saved.file {
           fields.push((
             "File:",
@@ -207,7 +258,7 @@ pub(crate) async fn execute(
       }
     }
     SecretCommand::Get {
-      environment,
+      environment: _,
       key,
       reveal,
       output: output_path,
@@ -251,7 +302,7 @@ pub(crate) async fn execute(
       }
     }
     SecretCommand::Get {
-      environment,
+      environment: _,
       key,
       reveal,
       output: output_path,
@@ -299,7 +350,7 @@ pub(crate) async fn execute(
       }
     }
     SecretCommand::History {
-      environment,
+      environment: _,
       key,
       limit,
       before,
@@ -355,9 +406,7 @@ pub(crate) async fn execute(
       }
     }
     SecretCommand::Rollback {
-      environment,
-      key,
-      version,
+      target: RollbackTarget { key, version, .. },
       yes,
     } => {
       if yes && version.is_none() {
@@ -475,7 +524,7 @@ pub(crate) async fn execute(
       }
     }
     SecretCommand::Delete {
-      environment,
+      environment: _,
       key,
       yes,
     } => {
@@ -578,6 +627,25 @@ fn status_label(item: &Value) -> &'static str {
     "available"
   } else {
     "expired"
+  }
+}
+
+/// A server older than --generate parses the body as `{ value }` and answers
+/// 422 without a JSON body, which alone doesn't say what went wrong. A
+/// current server can't give --generate a 422: the CLI checks the key, the
+/// format and the size first.
+fn refused_generate(
+  error: anyhow::Error,
+  generating: bool,
+) -> anyhow::Error {
+  if generating
+    && client::response_status(&error) == Some(reqwest::StatusCode::UNPROCESSABLE_ENTITY)
+  {
+    error.context(
+      "The server refused --generate. It may be older than this CLI: upgrade it, or set the value with --stdin or --file",
+    )
+  } else {
+    error
   }
 }
 

@@ -60,20 +60,59 @@ export type CliResult = {
   stderr: string;
 };
 
+const WINDOWS = process.platform === "win32";
+
+/** The release build's path, relative to the repository root. */
+export const RELEASE_BINARY = `app/target/release/dopbase${WINDOWS ? ".exe" : ""}`;
+
 /** The binary under test. Set DOPBASE_BIN to test a different build. */
 export function binaryPath(): string {
   return (
     process.env.DOPBASE_BIN ??
-    resolve(import.meta.dirname, "../../app/target/release/dopbase")
+    resolve(import.meta.dirname, "../..", RELEASE_BINARY)
   );
 }
 
+// Windows programs need these to start at all: without SystemRoot, Winsock
+// fails and neither the server nor the CLI can open a socket. None of them
+// carries Dopbase settings.
+const WINDOWS_SYSTEM_NAMES = [
+  "SystemRoot",
+  "SystemDrive",
+  "WINDIR",
+  "ComSpec",
+  "PATHEXT",
+  "TEMP",
+  "TMP",
+  "APPDATA",
+  "LOCALAPPDATA",
+];
+
 // Child processes get PATH and the values set here, nothing else. A
-// DOPBASE_TOKEN or DOPBASE_URL in your shell must never reach a test.
+// DOPBASE_TOKEN or DOPBASE_SERVER in your shell must never reach a test.
+// In the release workflow the binary under test is an official build,
+// which reports errors to Dopbase's Sentry projects by default; test runs
+// must not.
 export function cleanEnv(
   extra: Record<string, string>,
 ): Record<string, string> {
-  return { PATH: process.env.PATH ?? "", ...extra };
+  const env: Record<string, string> = {
+    PATH: process.env.PATH ?? "",
+    DOPBASE_ERROR_REPORTING: "false",
+  };
+  if (WINDOWS) {
+    for (const name of WINDOWS_SYSTEM_NAMES) {
+      const value = process.env[name];
+      if (value !== undefined) env[name] = value;
+    }
+  }
+  Object.assign(env, extra);
+  // Rust's home_dir() reads USERPROFILE on Windows and ignores HOME, so the
+  // temp HOME a test sets would not keep `~` and the default data dir in it.
+  if (WINDOWS && extra.HOME !== undefined && extra.USERPROFILE === undefined) {
+    env.USERPROFILE = extra.HOME;
+  }
+  return env;
 }
 
 export function freePort(): Promise<number> {
@@ -226,7 +265,7 @@ async function bootOnce(root: string, opts: ServerOptions): Promise<Server> {
     setupToken: boot.setupToken,
     cliEnv: {
       HOME: root,
-      DOPBASE_URL: url,
+      DOPBASE_SERVER: url,
       DOPBASE_DATA_DIR: join(root, "client"),
     },
     log: async () =>
@@ -322,14 +361,45 @@ export type RunOptions = {
   signal?: AbortSignal;
   /** False keeps setup and cleanup calls out of CLI coverage. */
   record?: boolean;
+  /** The folder the CLI runs in. Defaults to a new empty one. */
+  cwd?: string;
 };
+
+/**
+ * Runs `start` in `cwd`, or in a new empty folder that is removed after.
+ * The CLI reads a project file from the folder it runs in and its parents,
+ * and `init` writes one there, so it must never run inside the checkout.
+ */
+export async function inFolder<T>(
+  cwd: string | undefined,
+  start: (cwd: string) => Promise<T>,
+): Promise<T> {
+  if (cwd) return start(cwd);
+  const folder = await mkdtemp(join(tmpdir(), "dopbase-e2e-cwd-"));
+  try {
+    return await start(folder);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+}
 
 /** Runs the dopbase CLI with a clean environment plus `env`. */
 export async function runCli(
   args: string[],
   opts: RunOptions = {},
 ): Promise<CliResult> {
-  const child = spawn(binaryPath(), args, { env: cleanEnv(opts.env ?? {}) });
+  return inFolder(opts.cwd, (cwd) => runCliIn(cwd, args, opts));
+}
+
+async function runCliIn(
+  cwd: string,
+  args: string[],
+  opts: RunOptions,
+): Promise<CliResult> {
+  const child = spawn(binaryPath(), args, {
+    cwd,
+    env: cleanEnv(opts.env ?? {}),
+  });
   let stdout = "";
   let stderr = "";
   child.stdout.on("data", (chunk) => {

@@ -55,7 +55,7 @@ const {
   deny,
   switchAccount,
   startOver,
-  goBack,
+  closeTab,
 } = useCliApproveController();
 
 const host = window.location.host;
@@ -117,8 +117,17 @@ const approveLabel = computed(() =>
           :disabled="code.length !== CODE_LENGTH">
           Continue
         </DbButton>
-        <DbButton data-testid="cli-go-back" @click="goBack">Go back</DbButton>
+        <DbButton data-testid="cli-close-tab" @click="closeTab"
+          >Close tab</DbButton
+        >
       </div>
+      <p
+        v-if="closeBlocked"
+        role="status"
+        class="text-[13px] text-ink-muted"
+        data-testid="cli-close-note">
+        Your browser kept this tab open. You can close it now.
+      </p>
       <p v-if="account" class="text-[13px] text-ink-muted">
         Signed in as <span class="text-ink">{{ account.email }}</span
         >. Not you?
@@ -265,6 +274,11 @@ const approveLabel = computed(() =>
           <span class="truncate">{{ approveLabel }}</span>
         </DbButton>
       </div>
+      <p class="text-[13px] leading-relaxed text-ink-muted">
+        Didn't run
+        <span class="font-mono text-ink">dopbase login</span>? Deny it, then
+        tell your admin.
+      </p>
     </div>
 
     <!-- Expired while on screen -->
@@ -285,11 +299,20 @@ const approveLabel = computed(() =>
       </p>
       <DbCode>dopbase login --browser</DbCode>
       <div class="grid grid-cols-2 gap-2">
-        <DbButton data-testid="cli-go-back" @click="goBack">Go back</DbButton>
+        <DbButton data-testid="cli-close-tab" @click="closeTab"
+          >Close tab</DbButton
+        >
         <DbButton variant="primary" @click="startOver">
           Enter a new code
         </DbButton>
       </div>
+      <p
+        v-if="closeBlocked"
+        role="status"
+        class="text-[13px] text-ink-muted"
+        data-testid="cli-close-note">
+        Your browser kept this tab open. You can close it now.
+      </p>
     </div>
 
     <!-- Approved or denied -->
@@ -360,8 +383,17 @@ const approveLabel = computed(() =>
             : "You can close this tab."
         }}
       </p>
+      <p
+        v-else-if="closeBlocked"
+        role="status"
+        class="text-[13px] text-ink-muted"
+        data-testid="cli-close-note">
+        Your browser kept this tab open. You can close it now.
+      </p>
       <div class="grid grid-cols-2 gap-2">
-        <DbButton data-testid="cli-go-back" @click="goBack">Go back</DbButton>
+        <DbButton data-testid="cli-close-tab" @click="closeTab"
+          >Close tab</DbButton
+        >
         <DbButton
           :variant="step === 'denied' ? 'primary' : 'ghost'"
           @click="startOver">
@@ -369,10 +401,6 @@ const approveLabel = computed(() =>
         </DbButton>
       </div>
     </div>
-
-    <template #footer>
-      <span>Didn't run dopbase login? Deny, then tell your admin.</span>
-    </template>
 
     <!-- What the terminal should show, so both sides can be compared. -->
     <template #aside>

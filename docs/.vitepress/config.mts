@@ -361,7 +361,7 @@ const config = defineConfig({
           items: [
             { text: "Server setup", link: "/cli/setup" },
             { text: "Server lifecycle", link: "/cli/serve" },
-            { text: "Client connect", link: "/cli/client-connect" },
+            { text: "Connect", link: "/cli/connect" },
           ],
         },
       ],

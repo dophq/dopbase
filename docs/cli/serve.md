@@ -59,7 +59,7 @@ startup and web setup create missing references after the listener binds:
 
 - `~/.dopbase/server.toml` describes every server setting, including defaults,
   examples, accepted values, and environment overrides.
-- `~/.dopbase/config.toml` describes client connection and default environment
+- `~/.dopbase/dopbase.toml` describes client connection and default environment
   settings.
 
 All generated settings and table headers are commented out. Uncomment the
@@ -115,7 +115,7 @@ dopbase server start --port 9000
 dopbase server start --host 0.0.0.0
 dopbase server start \
   --host 0.0.0.0 \
-  --public-url https://dopbase.example.com
+  --public-url https://example.dopbase.dev
 ```
 
 When the server binds to a non-loopback address without a public URL, Dopbase
@@ -129,11 +129,11 @@ Set the public URL to make generated links ready to use:
 dopbase server start \
   --host 0.0.0.0 \
   --public-url http://203.0.113.10:8840
-dopbase server start --public-url https://dopbase.example.com
-export DOPBASE_PUBLIC_URL=https://dopbase.example.com
+dopbase server start --public-url https://example.dopbase.dev
+export DOPBASE_PUBLIC_URL=https://example.dopbase.dev
 ```
 
-You can also set `public_url = "https://dopbase.example.com"` in `server.toml`.
+You can also set `public_url = "https://example.dopbase.dev"` in `server.toml`.
 Public URLs may use an IP address or domain. Dopbase warns when a remote URL
 uses HTTP because credentials, secrets, and setup tokens are not encrypted.
 Use HTTPS for deployments. Dopbase never derives its public URL from request
@@ -247,7 +247,7 @@ With `--json`:
 
 When the server is stopped, `status` is `"stopped"` and `mode` is `null`.
 
-Use `dopbase client status` to inspect the active client endpoint, login, and
+Use `dopbase status` to inspect the active server, login, and
 default environment. `dopbase status` is an alias for that client command.
 
 ## Removed commands

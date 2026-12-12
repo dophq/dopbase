@@ -230,12 +230,15 @@ async function seed(old: Old) {
   const bot = await old.call("POST", "/service-accounts", {
     name: "deploy-bot",
   });
+  // No expiry on 0.1.x. 0.2 still ends an AI agent's token 90 days after
+  // it was made, so the upgrade suite asks for a rebuild once that passes.
+  const botTokenMadeAt = new Date().toISOString();
   const botToken = await old.call(
     "POST",
     `/service-accounts/${bot.id}/tokens`,
     {
       name: "ci",
-      expiresIn: "30d",
+      expiresIn: "never",
     },
   );
 
@@ -283,7 +286,12 @@ async function seed(old: Old) {
     version: VERSION,
     root: { email: ROOT_EMAIL, password: ROOT_PASSWORD },
     people: people.map((p) => ({ ...p, id: created[p.email] })),
-    agent: { id: bot.id, name: bot.name, token: botToken.plaintextToken },
+    agent: {
+      id: bot.id,
+      name: bot.name,
+      token: botToken.plaintextToken,
+      tokenMadeAt: botTokenMadeAt,
+    },
     project: { id: project.id, name: "shop" },
     environments: { dev: dev.id, prod: prod.id },
     secrets: {

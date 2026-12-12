@@ -34,6 +34,7 @@ pub(crate) async fn execute(
     yes,
   } = args;
   let format = SecretFormat::for_input(&path, format)?;
+  let environment = server.environment(environment)?.reference;
   let api = client::human_client(server).await?;
   let env = environment::resolve_environment(&api, &environment).await?;
   let id = environment::env_id(&env)?;

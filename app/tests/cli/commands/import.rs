@@ -68,8 +68,9 @@ fn save_session(
   let server = ResolvedServer {
     url: url.into(),
     source: ServerSource::Argument,
-    config_path: directory.path().join("config.toml"),
+    config_path: directory.path().join("dopbase.toml"),
     config: ClientConfig::default(),
+    project_file: None,
   };
   session::save(&server, TOKEN, Some("admin@dopbase.com")).unwrap();
 }

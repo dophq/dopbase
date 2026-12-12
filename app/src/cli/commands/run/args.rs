@@ -1,14 +1,6 @@
 use clap::{ArgGroup, Args};
 
-use crate::{constants::help::RUN_ENVIRONMENT_ARG_HELP, utils::env_layout::valid_key};
-
-fn parse_key(value: &str) -> Result<String, String> {
-  if valid_key(value) {
-    Ok(value.to_owned())
-  } else {
-    Err("keys use letters, numbers, and '_', and cannot start with a number".into())
-  }
-}
+use crate::{cli::commands::parse_key, constants::help::RUN_ENVIRONMENT_ARG_HELP};
 
 #[derive(Args, Debug)]
 // One of the two is required, so a bare `dopbase run` still shows the full

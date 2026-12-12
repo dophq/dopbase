@@ -1,9 +1,12 @@
-use super::support::{command, failure, output, success};
+use super::support::{command, failure, login_file, output, success};
 use app::cli::{
   local_config::{ClientConfig, ResolvedServer, ServerSource},
   session,
 };
 use tempfile::TempDir;
+
+/// The server commands use with no flag, variable or saved server.
+const DEFAULT_SERVER: &str = "http://localhost:8840";
 
 #[tokio::test]
 async fn login_token_saves_encrypted_credentials_and_logout_removes_them() {
@@ -18,13 +21,14 @@ async fn login_token_saves_encrypted_credentials_and_logout_removes_them() {
   let resolved = ResolvedServer {
     url: "http://localhost:8840".into(),
     source: ServerSource::Default,
-    config_path: directory.path().join("config.toml"),
+    config_path: directory.path().join("dopbase.toml"),
     config: ClientConfig::default(),
+    project_file: None,
   };
   let saved = session::load(&resolved).unwrap().unwrap();
   assert_eq!(saved.token, token);
   assert!(saved.email.is_none());
-  let encrypted = std::fs::read(directory.path().join("session")).unwrap();
+  let encrypted = std::fs::read(login_file(directory.path(), DEFAULT_SERVER)).unwrap();
   assert!(
     !encrypted
       .windows(token.len())
@@ -43,7 +47,7 @@ async fn login_token_saves_encrypted_credentials_and_logout_removes_them() {
       },
     );
     assert_eq!(
-      std::fs::read(directory.path().join("session")).unwrap(),
+      std::fs::read(login_file(directory.path(), DEFAULT_SERVER)).unwrap(),
       encrypted
     );
   }
@@ -54,7 +58,7 @@ async fn login_token_saves_encrypted_credentials_and_logout_removes_them() {
     assert_eq!(logged_out["authentication"], "none");
     // A runner token has no session to end; it is revoked in the Admin UI.
     assert_eq!(logged_out["server_session"], "not_applicable");
-    assert!(!directory.path().join("session").exists());
+    assert!(!login_file(directory.path(), DEFAULT_SERVER).exists());
     assert!(!directory.path().join("session-key").exists());
   }
 }
@@ -64,7 +68,7 @@ async fn login_token_saves_encrypted_credentials_and_logout_removes_them() {
 async fn human_login_saves_credentials_only_after_success() {
   use super::support::{EMAIL, Fixture, PASSWORD, terminal::Terminal};
   let fixture = Fixture::new().await;
-  let session_path = fixture.client_dir.join("session");
+  let session_path = fixture.login_file();
   let before = std::fs::read(&session_path).unwrap();
   for password in ["wrong-password", PASSWORD] {
     let mut command = fixture.command();
@@ -227,7 +231,7 @@ async fn browser_login_saves_the_approved_session_without_printing_it() {
 async fn browser_login_stops_when_the_request_is_denied() {
   use super::support::{Fixture, browser_credentials};
   let fixture = Fixture::new().await;
-  let before = std::fs::read(fixture.client_dir.join("session")).unwrap();
+  let before = std::fs::read(fixture.login_file()).unwrap();
   let (child, code, _) = start_browser_login(&fixture, &["login", "--browser"]).await;
   let (cookie, csrf) = browser_credentials(&fixture).await;
   crate::commands::support::http()
@@ -245,10 +249,7 @@ async fn browser_login_stops_when_the_request_is_denied() {
     .expect("login did not finish")
     .unwrap();
   assert_eq!(result.status.code(), Some(1));
-  assert_eq!(
-    std::fs::read(fixture.client_dir.join("session")).unwrap(),
-    before
-  );
+  assert_eq!(std::fs::read(fixture.login_file()).unwrap(), before);
 }
 
 #[tokio::test]
@@ -273,7 +274,7 @@ async fn login_and_logout_stop_while_dopbase_token_is_set() {
   let mut cmd = command(directory.path());
   cmd.args(["login", "--token"]);
   success_exit(&output(cmd, Some(saved.as_bytes())).await);
-  let session_path = directory.path().join("session");
+  let session_path = login_file(directory.path(), DEFAULT_SERVER);
   let key_path = directory.path().join("session-key");
   let session_before = std::fs::read(&session_path).unwrap();
   let key_before = std::fs::read(&key_path).unwrap();
@@ -287,11 +288,19 @@ async fn login_and_logout_stop_while_dopbase_token_is_set() {
     &result,
     "DOPBASE_TOKEN is set, so Dopbase signs in with that token",
   );
-  // The suggested command keeps the --data-dir this logout was given.
-  let hint = format!(
-    "env -u DOPBASE_TOKEN dopbase --data-dir {} logout",
-    directory.path().display()
+  // The suggested command keeps the --data-dir this logout was given. On
+  // Windows it is PowerShell, and a path, which always holds `\`, is quoted.
+  #[cfg(not(windows))]
+  let (unset, data_dir) = (
+    "env -u DOPBASE_TOKEN dopbase",
+    directory.path().display().to_string(),
   );
+  #[cfg(windows)]
+  let (unset, data_dir) = (
+    "Remove-Item Env:DOPBASE_TOKEN; dopbase",
+    format!("'{}'", directory.path().display()),
+  );
+  let hint = format!("{unset} --data-dir {data_dir} logout");
   failure(&result, &hint);
   assert!(String::from_utf8_lossy(&result.stdout).is_empty());
   assert_eq!(std::fs::read(&session_path).unwrap(), session_before);
@@ -353,10 +362,7 @@ async fn login_and_logout_stop_while_dopbase_token_is_set() {
     .args(["--server", "http://localhost:8840", "logout"]);
   failure(
     &output(cmd, None).await,
-    &format!(
-      "env -u DOPBASE_TOKEN dopbase --data-dir {} --server http://localhost:8840 logout",
-      directory.path().display()
-    ),
+    &format!("{unset} --data-dir {data_dir} --server http://localhost:8840 logout"),
   );
   let spaced = TempDir::new().unwrap();
   let spaced_dir = spaced.path().join("my data");
@@ -372,28 +378,35 @@ async fn login_and_logout_stop_while_dopbase_token_is_set() {
 
   // Running the suggested command, token still set in the shell, removes
   // the saved runner token and says how to revoke it.
+  #[cfg(not(windows))]
   let mut shell = std::process::Command::new("sh");
+  #[cfg(not(windows))]
+  shell.arg("-c");
+  #[cfg(windows)]
+  let mut shell = std::process::Command::new("powershell");
+  #[cfg(windows)]
+  shell.args(["-NoProfile", "-NonInteractive", "-Command"]);
   for name in app::constants::config::executable_environment_names() {
     shell.env_remove(name);
   }
   let binary = std::path::Path::new(env!("CARGO_BIN_EXE_dopbase"));
+  let path = std::env::join_paths(
+    std::iter::once(binary.parent().unwrap().to_path_buf()).chain(std::env::split_paths(
+      &std::env::var_os("PATH").unwrap_or_default(),
+    )),
+  )
+  .unwrap();
   shell
-    .env(
-      "PATH",
-      format!(
-        "{}:{}",
-        binary.parent().unwrap().display(),
-        std::env::var("PATH").unwrap_or_default()
-      ),
-    )
+    .env("PATH", path)
     .env("NO_COLOR", "1")
     .env("DOPBASE_TOKEN", environment)
-    .args(["-c", &hint]);
+    .arg(&hint);
   let result = output(shell, None).await;
   success_exit(&result);
   assert!(String::from_utf8_lossy(&result.stdout).contains("Logged out from"));
   assert!(
-    String::from_utf8_lossy(&result.stderr).contains("Revoke it with dopbase token revoke"),
+    String::from_utf8_lossy(&result.stderr)
+      .contains("Revoke the runner token with dopbase token revoke"),
     "{}",
     String::from_utf8_lossy(&result.stderr)
   );
@@ -404,7 +417,7 @@ async fn login_and_logout_stop_while_dopbase_token_is_set() {
   cmd.env("DOPBASE_TOKEN", environment).arg("logout");
   let result = output(cmd, None).await;
   failure(&result, "Unset DOPBASE_TOKEN to stop using it");
-  assert!(!String::from_utf8_lossy(&result.stderr).contains("env -u"));
+  assert!(!String::from_utf8_lossy(&result.stderr).contains(unset));
 }
 
 fn success_exit(result: &std::process::Output) {
@@ -447,7 +460,7 @@ async fn logout_ends_the_cli_session_on_the_server() {
     session_status(&fixture.url, &fixture.token).await,
     reqwest::StatusCode::UNAUTHORIZED
   );
-  assert!(!fixture.client_dir.join("session").exists());
+  assert!(!fixture.login_file().exists());
   assert!(!fixture.client_dir.join("session-key").exists());
   let audited: i64 =
     sqlx::query_scalar("SELECT COUNT(*) FROM audit_events WHERE action = 'logout.succeeded'")
@@ -478,7 +491,7 @@ async fn logout_reports_a_session_the_server_already_ended() {
   let data = fixture.json(&["logout"]).await;
   assert_eq!(data["server_session"], "already_ended");
   assert_eq!(data["authentication"], "none");
-  assert!(!fixture.client_dir.join("session").exists());
+  assert!(!fixture.login_file().exists());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -491,8 +504,9 @@ async fn logout_deletes_the_files_when_the_server_cannot_confirm() {
   let resolved = ResolvedServer {
     url: url.clone(),
     source: ServerSource::Argument,
-    config_path: directory.path().join("config.toml"),
+    config_path: directory.path().join("dopbase.toml"),
     config: ClientConfig::default(),
+    project_file: None,
   };
   let cli_session = "dbc_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 
@@ -519,7 +533,7 @@ async fn logout_deletes_the_files_when_the_server_cannot_confirm() {
   );
 
   // A damaged session can't be ended, but logout still clears it.
-  std::fs::write(directory.path().join("session"), b"damaged").unwrap();
+  std::fs::write(login_file(directory.path(), &url), b"damaged").unwrap();
   let mut cmd = command(directory.path());
   cmd.args(["--server", &url, "logout"]);
   let result = output(cmd, None).await;
@@ -528,7 +542,7 @@ async fn logout_deletes_the_files_when_the_server_cannot_confirm() {
   assert!(!session::is_saved(&resolved).unwrap());
 
   // JSON tells a damaged login apart from a server that didn't answer.
-  std::fs::write(directory.path().join("session"), b"damaged").unwrap();
+  std::fs::write(login_file(directory.path(), &url), b"damaged").unwrap();
   let mut cmd = command(directory.path());
   cmd.args(["--json", "--server", &url, "logout"]);
   assert_eq!(
@@ -539,7 +553,7 @@ async fn logout_deletes_the_files_when_the_server_cannot_confirm() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn logout_ends_a_saved_login_on_the_server_that_issued_it() {
+async fn logging_out_of_another_server_keeps_this_servers_login() {
   use super::support::Fixture;
   let fixture = Fixture::new().await;
   // Another server, which must never receive the saved token.
@@ -550,14 +564,13 @@ async fn logout_ends_a_saved_login_on_the_server_that_issued_it() {
   let mut cmd = command(&fixture.client_dir);
   cmd.args(["--json", "--server", &other_url, "logout"]);
   let data = success(&output(cmd, None).await);
-  assert_eq!(data["server_session"], "revoked");
-  assert_eq!(data["server_url"], other_url);
-  assert_eq!(data["session_server_url"], fixture.url);
+  assert_eq!(data["server_session"], "not_applicable");
+  assert_eq!(data["server"], other_url);
   assert_eq!(
     session_status(&fixture.url, &fixture.token).await,
-    reqwest::StatusCode::UNAUTHORIZED
+    reqwest::StatusCode::OK
   );
-  assert!(!fixture.client_dir.join("session").exists());
+  assert!(fixture.login_file().exists());
   assert_eq!(
     other.accept().unwrap_err().kind(),
     std::io::ErrorKind::WouldBlock,
@@ -580,4 +593,192 @@ async fn human_login_asks_again_for_an_empty_password() {
   let saved = session::load(&fixture.resolved()).unwrap().unwrap();
   assert_ne!(saved.token, fixture.token);
   fixture.stop().await;
+}
+
+/// A checkout whose `dopbase.json` names `url`, beside the data directory.
+fn project_checkout(
+  directory: &TempDir,
+  url: &str,
+) -> std::path::PathBuf {
+  let repo = directory.path().join("repo");
+  std::fs::create_dir_all(&repo).unwrap();
+  std::fs::write(
+    repo.join("dopbase.json"),
+    format!(r#"{{"server":"{url}"}}"#),
+  )
+  .unwrap();
+  app::cli::project_config::canonical(&repo)
+}
+
+/// `url` as the data directory `data` sees it.
+fn resolved(
+  data: &std::path::Path,
+  url: &str,
+) -> ResolvedServer {
+  ResolvedServer {
+    url: url.into(),
+    source: ServerSource::Project,
+    config_path: data.join("dopbase.toml"),
+    config: ClientConfig::default(),
+    project_file: None,
+  }
+}
+
+const RUNNER: &str = "dbs_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+const PROJECT_URL: &str = "https://secrets.example.com";
+
+#[tokio::test]
+async fn login_to_a_project_server_nobody_confirmed_is_refused_without_a_terminal() {
+  let directory = TempDir::new().unwrap();
+  let data = directory.path().join("data");
+  let repo = project_checkout(&directory, PROJECT_URL);
+
+  let mut cmd = command(&data);
+  cmd.current_dir(&repo).args(["login", "--token"]);
+  let result = output(cmd, Some(RUNNER.as_bytes())).await;
+  failure(&result, &format!("{PROJECT_URL} isn't trusted yet"));
+  assert!(!session::is_saved(&resolved(&data, PROJECT_URL)).unwrap());
+}
+
+#[tokio::test]
+async fn login_in_a_project_folder_without_a_terminal_saves_a_token_for_the_folder() {
+  let directory = TempDir::new().unwrap();
+  let data = directory.path().join("data");
+  let repo = project_checkout(&directory, PROJECT_URL);
+  app::cli::trust::remember(&resolved(&data, PROJECT_URL)).unwrap();
+
+  let mut cmd = command(&data);
+  cmd.current_dir(&repo).args(["--json", "login", "--token"]);
+  let saved = success(&output(cmd, Some(RUNNER.as_bytes())).await);
+  assert_eq!(saved["authentication"], "folder_token");
+  assert_eq!(saved["folder"], repo.display().to_string());
+  let server = resolved(&data, PROJECT_URL);
+  assert_eq!(
+    session::load_slot(&server, session::Slot::Folder(&repo))
+      .unwrap()
+      .unwrap()
+      .token,
+    RUNNER
+  );
+  assert!(!session::is_saved(&server).unwrap());
+}
+
+#[tokio::test]
+async fn logout_in_a_project_folder_removes_its_token_before_your_login() {
+  let directory = TempDir::new().unwrap();
+  let data = directory.path().join("data");
+  let repo = project_checkout(&directory, PROJECT_URL);
+  let server = resolved(&data, PROJECT_URL);
+  session::save(&server, RUNNER, None).unwrap();
+  session::save_slot(&server, session::Slot::Folder(&repo), RUNNER, None).unwrap();
+
+  let mut cmd = command(&data);
+  cmd.current_dir(&repo).args(["--json", "logout"]);
+  let first = success(&output(cmd, None).await);
+  assert_eq!(first["removed"], "folder_token");
+  // What signs commands in here now.
+  assert_eq!(first["authentication"], "encrypted_session");
+  assert!(!session::is_slot_saved(&server, session::Slot::Folder(&repo)).unwrap());
+  assert!(session::is_saved(&server).unwrap());
+
+  let mut cmd = command(&data);
+  cmd.current_dir(&repo).args(["--json", "logout"]);
+  success(&output(cmd, None).await);
+  assert!(!session::is_saved(&server).unwrap());
+}
+
+#[tokio::test]
+async fn logout_in_a_project_folder_keeps_a_token_saved_for_another_server() {
+  let directory = TempDir::new().unwrap();
+  let data = directory.path().join("data");
+  let repo = project_checkout(&directory, PROJECT_URL);
+  let server = resolved(&data, PROJECT_URL);
+  let before = resolved(&data, "https://old.example.com");
+  session::save(&server, RUNNER, None).unwrap();
+  session::save_slot(&before, session::Slot::Folder(&repo), RUNNER, None).unwrap();
+
+  let mut cmd = command(&data);
+  cmd.current_dir(&repo).args(["--json", "logout"]);
+  let removed = success(&output(cmd, None).await);
+  assert_eq!(removed["removed"], "encrypted_session");
+  assert!(!session::is_saved(&server).unwrap());
+  assert!(session::is_slot_saved(&before, session::Slot::Folder(&repo)).unwrap());
+}
+
+#[cfg(unix)]
+#[test]
+fn login_in_a_project_folder_in_a_terminal_trusts_the_server_then_saves_for_the_folder() {
+  use super::support::terminal::Terminal;
+  let directory = TempDir::new().unwrap();
+  let data = directory.path().join("data");
+  let repo = project_checkout(&directory, PROJECT_URL);
+
+  let mut cmd = command(&data);
+  cmd.current_dir(&repo).args(["login", "--token"]);
+  let mut terminal = Terminal::new(cmd);
+  terminal.reply("Trust this server", "y\r");
+  // The first choice, this project only.
+  terminal.reply("Save this login for", "\r");
+  terminal.reply("Token:", &format!("{RUNNER}\r"));
+  assert!(terminal.finish().success(), "{}", terminal.transcript);
+
+  assert!(
+    terminal
+      .transcript
+      .contains("Saved a runner token for this project."),
+    "{}",
+    terminal.transcript
+  );
+  let server = resolved(&data, PROJECT_URL);
+  assert_eq!(
+    session::load_slot(&server, session::Slot::Folder(&repo))
+      .unwrap()
+      .unwrap()
+      .token,
+    RUNNER
+  );
+  assert!(!session::is_saved(&server).unwrap());
+}
+
+#[tokio::test]
+async fn logout_in_a_project_folder_says_it_removed_the_project_token() {
+  let directory = TempDir::new().unwrap();
+  let data = directory.path().join("data");
+  let repo = project_checkout(&directory, PROJECT_URL);
+  let server = resolved(&data, PROJECT_URL);
+  session::save(&server, RUNNER, None).unwrap();
+  session::save_slot(&server, session::Slot::Folder(&repo), RUNNER, None).unwrap();
+
+  let mut cmd = command(&data);
+  cmd.current_dir(&repo).arg("logout");
+  let result = output(cmd, None).await;
+  assert_eq!(result.status.code(), Some(0), "{result:?}");
+  assert_eq!(
+    String::from_utf8_lossy(&result.stdout).lines().next(),
+    Some("Removed this project's token.")
+  );
+}
+
+#[tokio::test]
+async fn login_token_names_the_kind_of_token_it_saved() {
+  for (token, kind) in [
+    (
+      "dbs_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "runner token",
+    ),
+    (
+      "dpp_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "personal token",
+    ),
+  ] {
+    let directory = TempDir::new().unwrap();
+    let mut cmd = command(directory.path());
+    cmd.args(["login", "--token"]);
+    let result = output(cmd, Some(format!("{token}\n").as_bytes())).await;
+    assert_eq!(result.status.code(), Some(0), "{result:?}");
+    assert_eq!(
+      String::from_utf8_lossy(&result.stdout).trim(),
+      format!("Saved a {kind} for {DEFAULT_SERVER}.")
+    );
+  }
 }

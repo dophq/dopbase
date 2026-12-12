@@ -14,6 +14,6 @@ mod restore;
 mod run;
 mod secret;
 mod server;
-mod support;
+pub(crate) mod support;
 mod token;
 mod update;

@@ -32,8 +32,10 @@ pub use server::{ServerCommand, ServerLaunchArgs, ServerSetupArgs, ServerStartAr
 pub use token::TokenCommand;
 
 #[derive(Parser, Debug)]
+// `bin_name` keeps help reading `dopbase`, not `dopbase.exe`, on Windows.
 #[command(
   name = "dopbase",
+  bin_name = "dopbase",
   version,
   disable_version_flag = true,
   about = "Secrets management in one binary",
@@ -50,9 +52,9 @@ pub struct Cli {
     action = ArgAction::Version
   )]
   version: Option<bool>,
-  /// Client endpoint for this invocation, overriding the saved server and
-  /// DOPBASE_URL. This does not apply to local server commands.
-  #[arg(long, global = true, value_name = "URL")]
+  /// Server for this invocation, overriding the saved server and
+  /// DOPBASE_SERVER. This does not apply to local server commands.
+  #[arg(long, global = true, value_name = "SERVER")]
   pub server: Option<String>,
   /// Directory for Dopbase state and configuration.
   #[arg(long, global = true, value_name = "DIR")]
@@ -65,6 +67,18 @@ pub struct Cli {
 }
 
 impl Cli {
+  /// Whether this is `server setup` or `server start`, the commands that
+  /// report errors. Client commands run on people's own machines and never
+  /// do.
+  pub fn runs_server(&self) -> bool {
+    matches!(
+      self.command,
+      Command::Server {
+        command: ServerCommand::Setup(_) | ServerCommand::Start(_)
+      }
+    )
+  }
+
   /// Parse CLI arguments, showing the active command's help when required
   /// input is missing.
   pub fn try_parse_with_help_from<I, T>(arguments: I) -> Result<Self, clap::Error>
@@ -131,23 +145,40 @@ pub enum Command {
     #[command(subcommand)]
     command: ServerCommand,
   },
-  /// Connect the CLI to a Dopbase server (`client connect <url>`).
+  /// Save the server this CLI talks to, or `local` for this machine's own.
   ///
-  /// Without a saved server, client commands use http://localhost:8840.
-  #[command(after_help = client::HELP)]
-  Client {
-    #[command(subcommand)]
-    command: ClientCommand,
+  /// Domains must include http:// or https://. Bare IP addresses use HTTP.
+  /// The `local` alias selects this machine's own instance at its public URL
+  /// (http://localhost:8840 by default), even while that server is stopped.
+  /// Without a saved server, commands use http://localhost:8840. Switching
+  /// servers clears the default project and environment, and asks for
+  /// confirmation unless --yes is passed. Logins are kept per server, so
+  /// switching back needs no new login.
+  #[command(after_help = client::CONNECT_HELP)]
+  Connect {
+    /// Server address or bare IP to save, or `local` for this machine's own
+    /// instance.
+    #[arg(value_name = "SERVER")]
+    target: String,
+    /// Switch servers without asking. Scripts and CI need it, since the
+    /// question needs a terminal.
+    #[arg(long)]
+    yes: bool,
   },
+  /// Show the active server, connection state, login, and default environment.
+  #[command(after_help = client::STATUS_HELP)]
+  Status,
   /// Authenticate with the active server.
   #[command(after_help = auth::LOGIN_HELP)]
   Login(LoginArgs),
   /// End the saved login on the server that issued it and remove it.
   #[command(after_help = auth::LOGOUT_HELP)]
   Logout,
-  /// Alias for `dopbase client status`.
-  #[command(after_help = client::STATUS_ALIAS_HELP)]
-  Status,
+  #[command(hide = true, about = "Removed: use dopbase connect or dopbase status", after_help = client::CLIENT_REMOVED)]
+  Client {
+    #[command(subcommand)]
+    command: Option<ClientCommand>,
+  },
   /// Create a project, its first environment, and import secrets.
   #[command(after_help = init::HELP)]
   Init(InitArgs),
@@ -176,7 +207,7 @@ pub enum Command {
   /// --dry-run to preview the result without changing anything.
   #[command(after_help = import::HELP)]
   Import(ImportArgs),
-  /// Export secrets as dotenv, JSON, YAML, TOML, or a Docker env file.
+  /// Export secrets as dotenv, JSON, YAML, TOML, shell, or a Docker env file.
   ///
   /// Requires --output <FILE> or --stdout. --force overwrites an existing
   /// file. With a saved login, every export asks you to confirm your
@@ -194,7 +225,7 @@ pub enum Command {
   /// Show what you, or the personal token in DOPBASE_TOKEN, can reach.
   #[command(after_help = access::HELP)]
   Access(AccessArgs),
-  /// Verify the integrity of the audit log (administrator only).
+  /// List, export and verify the audit log (administrator only).
   ///
   /// The audit log is a hash chain: each record stores the hash of the one
   /// before it. Verification recomputes every hash in order and reports the

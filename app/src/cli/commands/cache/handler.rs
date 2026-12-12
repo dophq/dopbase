@@ -22,21 +22,21 @@ fn list(
   server: &ResolvedServer,
   json_output: bool,
 ) -> Result<i32> {
-  let token = cache_token(server)?;
-  let snapshot = store::inspect(server, token.as_deref(), Utc::now())?;
+  let (token, slot) = cache_credential(server)?;
+  let snapshot = store::inspect(server, token.as_deref(), &slot, Utc::now())?;
   if json_output {
     output::print_json(&json!({
-      "server_url": snapshot.server_url,
+      "server": snapshot.server,
       "entry_count": snapshot.entries.len(),
       "entries": snapshot.entries,
     }))?;
   } else {
     let empty_message = format!(
       "No encrypted runtime cache entries found for {}.",
-      snapshot.server_url
+      snapshot.server
     );
     print_entries(
-      &snapshot.server_url,
+      &snapshot.server,
       &snapshot.entries,
       &empty_message,
       &cached_environment_count(snapshot.entries.len()),
@@ -50,9 +50,9 @@ fn clean(
   args: CacheCleanArgs,
   json_output: bool,
 ) -> Result<i32> {
-  let token = cache_token(server)?;
+  let (token, slot) = cache_credential(server)?;
   let now = Utc::now();
-  let snapshot = store::inspect(server, token.as_deref(), now)?;
+  let snapshot = store::inspect(server, token.as_deref(), &slot, now)?;
   let age = args.older_than.unwrap_or_default();
   let matches = snapshot
     .entries
@@ -64,7 +64,7 @@ fn clean(
   if args.dry_run {
     print_clean_result(
       json_output,
-      &snapshot.server_url,
+      &snapshot.server,
       true,
       args.all,
       &age,
@@ -79,7 +79,7 @@ fn clean(
   if matches.is_empty() {
     print_clean_result(
       json_output,
-      &snapshot.server_url,
+      &snapshot.server,
       false,
       args.all,
       &age,
@@ -99,10 +99,10 @@ fn clean(
     .iter()
     .map(CacheMetadata::candidate)
     .collect::<Vec<_>>();
-  let removal = store::remove(server, token, &candidates, Utc::now())?;
+  let removal = store::remove(server, token, &slot, &candidates, Utc::now())?;
   print_clean_result(
     json_output,
-    &snapshot.server_url,
+    &snapshot.server,
     false,
     args.all,
     &age,
@@ -114,11 +114,24 @@ fn clean(
   Ok(0)
 }
 
-fn cache_token(server: &ResolvedServer) -> Result<Option<String>> {
-  if store::has_document(server)? {
-    Ok(client::credential(server)?.token)
+/// The credential that unlocks this folder's cache, and the cache it names.
+/// The cache is local, so no token is sent anywhere and no server needs
+/// confirming. With no cache at all the credential isn't read, so a missing
+/// or broken one doesn't stop `cache list` from saying the cache is empty.
+fn cache_credential(server: &ResolvedServer) -> Result<(Option<String>, String)> {
+  let mut any_cache = false;
+  for slot in client::cache_slots(server) {
+    any_cache |= store::has_document(server, &slot)?;
+  }
+  if !any_cache {
+    return Ok((None, client::LOGIN_CACHE_SLOT.into()));
+  }
+  let credential = client::saved_credential(server)?;
+  let slot = credential.cache_slot();
+  if store::has_document(server, &slot)? {
+    Ok((credential.token, slot))
   } else {
-    Ok(None)
+    Ok((None, slot))
   }
 }
 
@@ -136,7 +149,7 @@ fn print_clean_result(
 ) -> Result<()> {
   if json_output {
     output::print_json(&json!({
-      "server_url": server_url,
+      "server": server_url,
       "dry_run": dry_run,
       "all": all,
       "older_than": if all { None } else { Some(age.to_string()) },

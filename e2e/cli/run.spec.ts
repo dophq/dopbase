@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
 import { readFile, readdir, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { printVar, tempDir } from "../harness/helpers.ts";
 import {
   about,
@@ -33,7 +33,7 @@ async function runnerEnv(
 ): Promise<Record<string, string>> {
   return {
     HOME: app.server.root,
-    DOPBASE_URL: url,
+    DOPBASE_SERVER: url,
     DOPBASE_TOKEN: token,
     DOPBASE_DATA_DIR: await tempDir(app, "runner"),
   };
@@ -72,7 +72,7 @@ test(
       "stderr names the environment, 2 keys and source=live",
       async () => {
         expect(result.stderr).toContain(
-          `Dopbase: ${env.ref} (${env.id}), 2 key(s), source=live`,
+          `Dopbase: ${env.ref} (${env.id}) on ${app.url}, from argument, 2 key(s), source=live`,
         );
       },
     );
@@ -133,6 +133,10 @@ test(
     ),
   },
   async () => {
+    test.skip(
+      process.platform === "win32",
+      "On Windows --command runs the string in cmd and ignores SHELL; these strings are POSIX sh",
+    );
     const env = await app.make.environment();
     const apiKey = await app.make.secret(env, "API_KEY");
     const dbUrl = await app.make.secret(env, "DATABASE_URL");
@@ -151,7 +155,7 @@ test(
       "stderr names the shell and never the string or a value",
       async () => {
         expect(chained.stderr).toContain(
-          `Dopbase: ${env.ref} (${env.id}), 2 key(s), source=live, shell=sh`,
+          `Dopbase: ${env.ref} (${env.id}) on ${app.url}, from argument, 2 key(s), source=live, shell=sh`,
         );
         expect(chained.stderr).not.toContain("printf");
         expect(chained.stderr).not.toContain(apiKey);
@@ -219,7 +223,9 @@ test(
       "A runner token runs it too, and its banner leaves out the environment",
       async () => {
         expect(ci.stdout).toBe(apiKey);
-        expect(ci.stderr).toContain("Dopbase: 2 key(s), source=live, shell=sh");
+        expect(ci.stderr).toContain(
+          `Dopbase: 2 key(s) on ${app.url}, source=live, shell=sh`,
+        );
         expect(ci.stderr).not.toContain(env.id);
       },
     );
@@ -266,8 +272,11 @@ test(
       expect(empty.stderr).toContain(
         "--command needs a command, such as --command 'npm start'.",
       );
+      // --command runs in cmd on Windows, which reads %NAME%.
+      const variable =
+        process.platform === "win32" ? '"%SSH_PRIVATE%"' : '"$SSH_PRIVATE"';
       expect(bare.stderr).toContain(
-        `--command doesn't replace {SSH_PRIVATE}. Write "$SSH_PRIVATE" instead; it holds the file's path.`,
+        `--command doesn't replace {SSH_PRIVATE}. Write ${variable} instead; it holds the file's path.`,
       );
       expect(bare.stderr).not.toContain("Dopbase:");
     });
@@ -302,6 +311,10 @@ test(
     ),
   },
   async () => {
+    test.skip(
+      process.platform === "win32",
+      "On Windows --command runs the string in cmd; this string is POSIX sh and checks Unix file modes",
+    );
     const env = await app.make.environment();
     const pasted = `-----BEGIN OPENSSH PRIVATE KEY-----\n${app.value()}\n-----END OPENSSH PRIVATE KEY-----`;
     await app.api.must(
@@ -362,6 +375,10 @@ test(
     ),
   },
   async () => {
+    test.skip(
+      process.platform === "win32",
+      "Stops the chain with SIGTERM to a process group; Windows has neither, and its --command shell is cmd",
+    );
     const env = await app.make.environment();
     await app.make.secret(env, "SSH_PRIVATE");
     const cliEnv = await signedInEnv(app);
@@ -524,7 +541,9 @@ test(
       "The child gets the value; stderr doesn't name the environment",
       async () => {
         expect(result.stdout).toBe(value);
-        expect(result.stderr).toContain("Dopbase: 1 key(s), source=live");
+        expect(result.stderr).toContain(
+          `Dopbase: 1 key(s) on ${app.url}, source=live`,
+        );
         expect(result.stderr).not.toContain(env.ref);
       },
     );
@@ -803,15 +822,20 @@ test(
     await writeFile(expectKeystore, new Uint8Array(keystore));
     await writeFile(expectKey, `${pasted}\n`);
     // Exits 0 only when every file is exactly right, then prints where the
-    // key was mounted.
+    // key and the keystore were mounted, one per line.
     const check = [
       '[ "$1" = "$SSH_PRIVATE" ] || exit 41',
       `cmp -s "$ANDROID_KEYSTORE" '${expectKeystore}' || exit 42`,
       `cmp -s "$SSH_PRIVATE" '${expectKey}' || exit 43`,
-      'case "$ANDROID_KEYSTORE" in */ANDROID_KEYSTORE/release.jks) ;; *) exit 44 ;; esac',
-      '[ "$(ls -l "$SSH_PRIVATE" | cut -c1-10)" = "-rw-------" ] || exit 45',
+      // Windows has no mode bits: the file keeps the ACL of its folder.
+      ...(process.platform === "win32"
+        ? []
+        : [
+            '[ "$(ls -l "$SSH_PRIVATE" | cut -c1-10)" = "-rw-------" ] || exit 45',
+          ]),
       `[ "$API_KEY" = '${apiKey}' ] || exit 46`,
-      'printf %s "$SSH_PRIVATE"',
+      'echo "$SSH_PRIVATE"',
+      'printf %s "$ANDROID_KEYSTORE"',
     ].join("\n");
     const mountArgs = [
       "--mount",
@@ -828,14 +852,18 @@ test(
       `dopbase run ${env.ref} --mount ANDROID_KEYSTORE,SSH_PRIVATE -- sh check.sh {SSH_PRIVATE}`,
       async () => app.cli(["run", env.ref, ...mountArgs]),
     );
+    const [keyPath = "", keystorePath = ""] = result.stdout.split("\n");
     await step("The command saw both files, exactly right", async () => {
       expect(result.code, result.stderr).toBe(0);
       expect(result.stderr).toContain("3 key(s), 2 as files");
+      // Checked here, not in sh: Windows paths use backslashes.
+      expect(basename(keystorePath)).toBe("release.jks");
+      expect(basename(dirname(keystorePath))).toBe("ANDROID_KEYSTORE");
     });
     await step("The files are gone once the command ended", async () => {
-      expect(result.stdout).toContain("SSH_PRIVATE");
-      expect(existsSync(result.stdout)).toBe(false);
-      expect(existsSync(dirname(result.stdout))).toBe(false);
+      expect(keyPath).toContain("SSH_PRIVATE");
+      expect(existsSync(keyPath)).toBe(false);
+      expect(existsSync(dirname(keyPath))).toBe(false);
     });
 
     const token = await runnerToken(env);
@@ -847,7 +875,7 @@ test(
     await step("A runner token mounts the same files", async () => {
       expect(ci.code, ci.stderr).toBe(0);
       expect(ci.stderr).toContain("2 as files");
-      expect(existsSync(ci.stdout)).toBe(false);
+      expect(existsSync(ci.stdout.split("\n")[0]!)).toBe(false);
     });
 
     const missing = await step(

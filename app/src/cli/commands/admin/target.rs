@@ -17,7 +17,7 @@ use url::{Host, Url};
 const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// Refuse `dopbase admin <command>` unless the CLI's saved connection
-/// (client config or `DOPBASE_URL`) points at the instance in `config`.
+/// (client config or `DOPBASE_SERVER`) points at the instance in `config`.
 /// With no saved connection there is nothing to contradict, so it passes.
 ///
 /// An address can look like this instance and still be another one: a

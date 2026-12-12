@@ -25,7 +25,7 @@ committed. Subsequent startup never generates a replacement password. See
 
 ## The client cannot connect
 
-1. Run `dopbase client status` and confirm the effective server and its source.
+1. Run `dopbase status` and confirm the effective server and its source.
 2. Confirm the server process is running.
 3. Check the scheme, hostname, port, firewall, and TLS configuration.
 4. Do not assume the client will fall back to another endpoint.
@@ -50,9 +50,15 @@ with:
 curl -fsSL https://dopbase.com/install.sh | sh
 ```
 
+On Windows, run this in PowerShell instead:
+
+```powershell
+irm https://dopbase.com/install.ps1 | iex
+```
+
 ## Authentication fails
 
-Connecting and logging in are separate. Run `dopbase client status` to verify the
+Connecting and logging in are separate. Run `dopbase status` to verify the
 resolved endpoint and authentication source. A saved token is used only for the
 normalized server that issued it. A token issued by one server is not reused on
 another.

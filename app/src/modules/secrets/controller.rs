@@ -68,8 +68,9 @@ pub async fn get(
 /// Set a secret
 ///
 /// Create the secret or store a new encrypted version of its value. With
-/// `createOnly`, only create it. Requires the CSRF header for browser
-/// sessions.
+/// `createOnly`, only create it. Send `generate` instead of `value` to have
+/// the server make a random value, which the response leaves out. Requires
+/// the CSRF header for browser sessions.
 #[utoipa::path(
   put,
   path = crate::constants::api::secrets::ITEM,
@@ -83,7 +84,7 @@ pub async fn get(
     (status = 403, description = "Administrator with a valid CSRF token is required", body = crate::http::ErrorBody),
     (status = 404, description = "The environment was not found", body = crate::http::ErrorBody),
     (status = 409, description = "createOnly was set and the key already exists", body = crate::http::ErrorBody),
-    (status = 422, description = "The secret key or value is invalid", body = crate::http::ErrorBody),
+    (status = 422, description = "The secret key or value is invalid, or the generate request is invalid (SECRET_GENERATE_INVALID)", body = crate::http::ErrorBody),
   ),
 )]
 pub async fn set(
@@ -332,7 +333,7 @@ pub async fn layout(
 /// `files` says which entries are files. With `?files=exclude` file secrets
 /// are left out and never decrypted. With `?references=resolve` and secret
 /// references on, `${KEY}` references are filled in; otherwise values come
-/// back as stored.
+/// back as stored. With `?keys=A,B` only those keys are exported and audited.
 /// Browser sessions require recent password authentication and the CSRF header.
 /// Runner tokens may export only their assigned environment.
 /// Every successful export is recorded in the audit log.
@@ -360,7 +361,15 @@ pub async fn export(
     require_mutation(&identity, &headers)?;
   }
   Ok(HttpResponse::ok(
-    service::export(&state, &identity, &id, query.files, query.references).await?,
+    service::export(
+      &state,
+      &identity,
+      &id,
+      query.files,
+      query.references,
+      query.keys.as_deref(),
+    )
+    .await?,
     "SECRETS_EXPORTED",
   ))
 }

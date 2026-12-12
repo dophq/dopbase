@@ -60,7 +60,7 @@ export function useRunDialogController(
       case "docker":
         return [
           "docker run \\",
-          `  -e DOPBASE_URL=${serverUrl} \\`,
+          `  -e DOPBASE_SERVER=${serverUrl} \\`,
           "  -e DOPBASE_TOKEN \\",
           `  your-image dopbase run ${env.id} -- npm start`,
         ].join("\n");
@@ -69,7 +69,7 @@ export function useRunDialogController(
           "- name: Run with Dopbase",
           `  run: dopbase run ${env.id} -- npm test`,
           "  env:",
-          `    DOPBASE_URL: ${serverUrl}`,
+          `    DOPBASE_SERVER: ${serverUrl}`,
           "    DOPBASE_TOKEN: ${{ secrets.DOPBASE_TOKEN }}",
         ].join("\n");
       default:

@@ -1,15 +1,39 @@
-#[tokio::main]
-async fn main() {
-  tracing_subscriber::fmt()
-    .with_writer(std::io::stderr)
-    .with_env_filter(
-      tracing_subscriber::EnvFilter::try_from_default_env()
-        .unwrap_or_else(|_| "app=info,tower_http=info".into()),
-    )
-    .init();
+use sentry::integrations::tracing::{ErrorLayer, LogLayer, SpanLayer};
+use tracing_subscriber::{EnvFilter, filter::LevelFilter, prelude::*};
+
+// No `#[tokio::main]`: Sentry has to start before the runtime does.
+fn main() {
   let cli = app::cli::Cli::parse_with_help();
+  let error_reporting = if cli.runs_server() {
+    app::services::error_reporting::init_from_environment()
+  } else {
+    None
+  };
+  let reporting = error_reporting.is_some();
+  tracing_subscriber::registry()
+    .with(EnvFilter::try_from_default_env().unwrap_or_else(|_| "app=info,tower_http=info".into()))
+    .with(tracing_subscriber::fmt::layer().with_writer(std::io::stderr))
+    .with(reporting.then(|| SpanLayer::new().with_filter(LevelFilter::INFO)))
+    .with(reporting.then(|| LogLayer::new().with_filter(LevelFilter::INFO)))
+    .with(reporting.then(|| ErrorLayer::new().with_filter(LevelFilter::ERROR)))
+    .init();
   let json = cli.json;
-  match app::cli::execute(cli).await {
+  // The runtime stays alive until `process::exit`, as it did under
+  // `#[tokio::main]`: dropping it would wait on blocking tasks such as a
+  // prompt still reading stdin.
+  let runtime = tokio::runtime::Builder::new_multi_thread()
+    .enable_all()
+    .build();
+  let result = match &runtime {
+    Ok(runtime) => runtime.block_on(app::cli::execute(cli)),
+    Err(error) => Err(anyhow::anyhow!(
+      "could not start the async runtime: {error}"
+    )),
+  };
+  // `process::exit` skips destructors, and dropping the guard is what sends
+  // the events still queued.
+  drop(error_reporting);
+  match result {
     Ok(code) => std::process::exit(code),
     Err(error) => {
       if let Some(cancelled) = error.downcast_ref::<app::cli::CliCancelled>() {

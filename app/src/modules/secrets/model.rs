@@ -58,7 +58,13 @@ pub struct SecretMetadata {
 #[derive(Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct SetSecretRequest {
-  pub value: String,
+  /// The value to store. Send it or `generate`, not both.
+  #[serde(default)]
+  pub value: Option<String>,
+  /// Have the server make a random value instead of sending one. The
+  /// response never includes it; reveal the secret to read it.
+  #[serde(default)]
+  pub generate: Option<GenerateSpec>,
   /// Only create the key. If it exists by the time the write runs, the
   /// request is refused with `SECRET_VERSION_CONFLICT` and nothing changes,
   /// so a value someone else just set isn't overwritten. Defaults to
@@ -71,6 +77,20 @@ pub struct SetSecretRequest {
   #[serde(default)]
   pub file: Option<SecretFileInput>,
 }
+/// What a generated value looks like. An unknown field is refused, so a
+/// misspelt `bytes` can't quietly fall back to the default size.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GenerateSpec {
+  pub format: GenerateFormat,
+  /// Bytes of entropy, 16 to 1024. Defaults to 32.
+  #[serde(default = "default_generate_bytes")]
+  pub bytes: u32,
+}
+fn default_generate_bytes() -> u32 {
+  crate::utils::generator::DEFAULT_GENERATE_BYTES
+}
+pub use crate::utils::generator::GenerateFormat;
 #[derive(Serialize, ToSchema)]
 pub struct RevealedSecret {
   pub key: String,
@@ -203,6 +223,11 @@ pub struct ExportQuery {
   /// `resolve` fills in `${KEY}` references. Without it values come back
   /// as stored.
   pub references: Option<ExportReferences>,
+  /// Comma-separated keys to export, such as `API_KEY,DB_URL`. Only these
+  /// are sent and recorded in the audit log, and the layout is left out. A
+  /// key that isn't stored is simply absent. With `references=resolve`, the
+  /// keys left out still fill in references.
+  pub keys: Option<String>,
 }
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in=Query)]

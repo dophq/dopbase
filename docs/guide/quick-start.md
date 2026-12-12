@@ -29,28 +29,18 @@ On macOS or Linux, install to `~/.local/bin`:
 curl -fsSL https://dopbase.com/install.sh | sh
 ```
 
-On Windows x64, download the zip from GitHub Releases, check it against the
-release's `checksums.txt`, and unpack it into a folder on your `PATH`. In
-PowerShell:
+On Windows x64, in PowerShell:
 
 ```powershell
-$version = (Invoke-RestMethod https://api.github.com/repos/dopbase/dopbase/releases/latest).tag_name
-$base = "https://github.com/dopbase/dopbase/releases/download/$version"
-$zip = "dopbase_${version}_windows_amd64.zip"
-Invoke-WebRequest "$base/$zip" -OutFile $zip
-Invoke-WebRequest "$base/checksums.txt" -OutFile checksums.txt
-$expected = ((Select-String -Path checksums.txt -SimpleMatch "  $zip").Line -split " ")[0]
-if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $expected) { throw "Checksum mismatch" }
-$dir = "$env:LOCALAPPDATA\Programs\Dopbase"
-Expand-Archive $zip -DestinationPath $dir -Force
-$path = [Environment]::GetEnvironmentVariable("Path", "User")
-if (($path -split ";") -notcontains $dir) {
-  [Environment]::SetEnvironmentVariable("Path", ((@($path, $dir) | Where-Object { $_ }) -join ";"), "User")
-}
+irm https://dopbase.com/install.ps1 | iex
 ```
 
-Open a new terminal so it sees the new `PATH`. Run the same steps to update;
-the folder is only added to `PATH` once. There is no PowerShell installer yet.
+The PowerShell installer downloads the zip from GitHub Releases, checks it
+against the release's `checksums.txt` and runs the binary's version check, the
+same way the shell installer does. It installs `dopbase.exe` in
+`%LOCALAPPDATA%\Programs\Dopbase` and adds that folder to your user `PATH`.
+Terminals that were already open need a restart to see it. Run the same line
+to update. Windows 11 on ARM runs the AMD64 build under emulation.
 
 Add the reported installation directory to `PATH` if the installer asks you
 to, then confirm the installation:

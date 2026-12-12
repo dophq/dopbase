@@ -22,19 +22,6 @@
 </p>
 
 <p align="center">
-  <a href="#quick-start">Quick start</a> |
-  <a href="#cli-reference">CLI reference</a> |
-  <a href="#demo">Demo</a> |
-  <a href="#why-dopbase">Why Dopbase</a> |
-  <a href="https://dopbase.com/how-it-works">How it works</a> |
-  <a href="https://docs.dopbase.com">Documentation</a> |
-  <a href="./SECURITY.md">Security</a> |
-  <a href="https://github.com/dopbase/dopbase/discussions">Discussions</a> |
-  <a href="./CONTRIBUTING.md">Contributing</a> |
-  <a href="./CODE_OF_CONDUCT.md">Code of conduct</a>
-</p>
-
-<p align="center">
   <img src="./assets/product-of-the-day.svg" alt="Product of the Day: Secret Manager" width="260" />
 </p>
 
@@ -46,42 +33,98 @@
   <sub>The Admin UI ships inside the Dopbase executable, so there is no separate frontend to deploy.</sub>
 </p>
 
-Delete the .env, run with secrets, and give agents access to only the secrets they need. Dopbase keeps application secrets organized by project and environment on infrastructure you control. Runtime data stays separate from the executable: its SQLite database, configuration, and master key live under `~/.dopbase` by default.
+[Dopbase](https://dopbase.com) replaces your `.env` files. Secrets live on your own server or on
+Dopbase Cloud, grouped by project and environment, and `dopbase run` hands
+them to your app when it starts. An AI coding agent gets its own token that
+reaches only the secrets you grant it.
 
 > [!IMPORTANT]
-> **Running 0.1.10 or earlier?** There is no automatic upgrade to 0.2.0.
-> Reinstalling or replacing the binary isn't enough: 0.2.0 won't start on a
-> 0.1.x data directory. Back up on 0.1.x, install 0.2.0 on an empty data
-> directory, and restore the backup there. Follow the
-> [upgrade guide](./docs/self-hosting/upgrade-to-0-2.md) step by step.
+> **Running 0.1.10 or earlier?** 0.2.0 won't start on a 0.1.x data
+> directory. Read [Upgrading](#upgrading) before you install.
+
+## Contents
+
+- [Quick start](#quick-start)
+- [Docker](#docker)
+- [Supported platforms](#supported-platforms)
+- [Why Dopbase](#why-dopbase)
+- [How it works](#how-it-works)
+- [How secrets are protected](#how-secrets-are-protected)
+- [Demo](#demo)
+- [CLI reference](#cli-reference)
+- [Upgrading](#upgrading)
+- [Development](#development)
+- [Security](#security), [License](#license) and [Community](#community)
 
 ## Quick start
 
-Install the latest release on macOS or Linux and start it:
+1. Install the CLI. On macOS or Linux:
+
+   ```bash
+   curl -fsSL https://dopbase.com/install.sh | sh
+   ```
+
+   On Windows, in PowerShell:
+
+   ```powershell
+   irm https://dopbase.com/install.ps1 | iex
+   ```
+
+2. Connect to your server. Skip this step for a server on this machine, which
+   the CLI uses by default:
+
+   ```bash
+   dopbase connect <SERVER_URL|WORKSPACE_URL>
+   ```
+
+   To host it yourself, run `dopbase server start` (or use [Docker](#docker))
+   and open the setup link it prints to create the root account. The CLI
+   talks to this local server by default.
+
+3. Sign in, import your `.env` and run your app from the project folder:
+
+   ```bash
+   dopbase login
+   dopbase init
+   dopbase run my-app/development -- npm start
+   ```
+
+   `init` asks for a name like `my-app/development` and stores each line of
+   `.env` as an encrypted secret. `run` hands them to your app as environment
+   variables and writes no `.env` file.
+
+The [quick-start guide](https://docs.dopbase.com/guide/quick-start) covers each step in
+detail, and [server setup](https://docs.dopbase.com/cli/setup) covers setup without a
+browser. To learn more, read [how Dopbase works](https://dopbase.com/how-it-works),
+see how it [gives AI agents only the secrets they need](https://dopbase.com/ai-agents),
+and check [what works today](https://docs.dopbase.com/guide/product-status)
+before you rely on it.
+
+## Docker
+
+Run your own server in a container instead of a terminal:
 
 ```bash
-curl -fsSL https://dopbase.com/install.sh | sh
-dopbase server start
+docker run -d --name dopbase --init \
+  --stop-timeout 15 \
+  --cap-drop ALL \
+  --security-opt no-new-privileges:true \
+  -e DOPBASE_ROOT_EMAIL=root@dopbase.com \
+  -e DOPBASE_PUBLIC_URL=http://localhost:8840 \
+  -p 127.0.0.1:8840:8840 \
+  -v dopbase-data:/data \
+  dopbase/dopbase:latest
+
+docker logs dopbase
 ```
 
-On fresh storage, startup prints the existing protected web setup link. Open it
-to create root or restore a backup. The server continues running after setup.
-An initialized instance starts normally.
-
-To create root without browser setup, run
-`DOPBASE_ROOT_EMAIL=admin@dopbase.com dopbase server start`. Save the generated
-password shown once, then sign in. Later starts ignore this bootstrap input and
-preserve credentials. Docker, systemd, or redirected output can retain the
-generated password in logs.
-
-`dopbase server setup` remains available for guided terminal setup;
-`server setup --email` generates a password and exits, while
-`server setup --web --email` prefills the existing browser form. With the web UI
-disabled, supply a root email or complete CLI setup first. Interrupted factory
-resets still require explicit setup.
-
-The [quick-start guide](./docs/guide/quick-start.md)
-covers sign-in, importing a `.env` file, and running an application with its secrets.
+The log shows the root account's generated password once, so treat it as
+sensitive. Sign in at http://localhost:8840, then point the CLI at it with
+`dopbase connect http://localhost:8840`. The `dopbase-data` volume holds the
+database and the master key; protect it like the secrets themselves. Pin a
+version tag such as `dopbase/dopbase:0.2.4` in production. Compose,
+configuration and upgrade notes are on
+[Docker Hub](https://hub.docker.com/r/dopbase/dopbase).
 
 ## Supported platforms
 
@@ -93,13 +136,118 @@ Every release ships a native build for each of these:
 | Linux    | AMD64, ARM64  | `dopbase_<version>_linux_<arch>.tar.gz`  |
 | Windows  | AMD64         | `dopbase_<version>_windows_amd64.zip`    |
 
-The install script covers macOS and Linux. On Windows, download the zip and
-follow the [Windows steps](./docs/guide/quick-start.md) in the quick-start
-guide. There, `dopbase run --command` runs its string with `cmd /C`, so
-variables are written `%NAME%`, and `dopbase env edit` isn't available yet.
-Anything else can run the Docker image.
+`install.sh` covers macOS and Linux. On Windows, `install.ps1` checks the zip
+against the release's `checksums.txt`, puts `dopbase.exe` in
+`%LOCALAPPDATA%\Programs\Dopbase` and adds that folder to your user `PATH`.
+Windows 11 on ARM runs the AMD64 build under emulation. On Windows,
+`dopbase run --command` runs its string with `cmd /C`, so variables are
+written `%NAME%`, and `dopbase env edit` isn't available yet. Anything else
+can run the Docker image.
+
+## Why Dopbase
+
+`.env` files are convenient on one machine. They become difficult to track when a project has several developers, CI jobs, servers, and deployment environments. Dopbase is intended to add encrypted storage, individual secret records, access control, history, and audit events without requiring a large supporting infrastructure stack.
+
+The model stays small:
+
+```text
+Project
+  └── Environment
+        └── Secrets
+```
+
+The server and client are built into the same `dopbase` executable:
+
+```bash
+dopbase server start
+dopbase login
+dopbase init
+dopbase run payment-service/development -- npm start
+```
+
+A production build embeds the Vue Admin UI in that executable. By default, its
+SQLite database, lock files, configuration, and local master key live under
+`~/.dopbase`. Use `--data-dir` or `DOPBASE_DATA_DIR` to relocate them.
+
+Read the [public documentation](https://docs.dopbase.com) for the product model, CLI, self-hosting guidance, security design, and roadmap.
+
+See [users and AI agents](https://docs.dopbase.com/ui/users) and [role permissions](https://docs.dopbase.com/reference/identity) for how access works.
+
+## How it works
+
+One executable carries the server and the client. The client authenticates,
+fetches one environment, and injects its secrets straight into your application
+process without writing a shared `.env` file to the runtime.
+
+<p align="center">
+  <img src="./assets/how-it-works.svg" alt="How Dopbase works: the client authenticates with the server, fetches one environment, and injects its secrets into an isolated application process, while the server keeps encrypted secrets and an audit history" width="100%" />
+</p>
+
+See [server and client](https://docs.dopbase.com/guide/server-client) for the full walkthrough.
+
+## How secrets are protected
+
+- Each secret value gets its own random 256-bit data key. XChaCha20-Poly1305
+  encrypts the value with that key and wraps the key with the master key. The
+  environment ID, secret name, and version are authenticated with the
+  ciphertext, so a value moved to another row fails to decrypt.
+- The 256-bit master key lives in a file outside the database. On Unix, a key
+  that Dopbase generates is readable by its owner only. Dopbase doesn't check
+  the permissions of a key file you supply, so restrict that file yourself. A
+  copy of the database alone doesn't reveal any values.
+- `dopbase run` passes one environment to your process as environment
+  variables and writes no `.env` file. `--only` narrows that to the keys you
+  name. The offline cache it keeps is encrypted, and opening it needs the same
+  credential that fetched it.
+- An AI agent token can start at names only. It can list secret names and
+  compare environments, but it is refused when it reads a value or runs a
+  command with secrets. Grants go per project or per environment.
+- Application logs and audit events record what happened, never the values.
+  The audit log is a hash chain. `dopbase audit verify` stops at the first
+  record that was edited, removed, or put out of order and reports where the
+  chain breaks. Deleting the newest records leaves no break; see below.
+
+Some things are outside what Dopbase can protect:
+
+- Once a value is injected, the process holds it in plain text. Anything that
+  can read that process's environment can read the value, including an agent
+  running inside it. Scope what reaches the process with `--only` and
+  per-environment grants. `--only` isn't a security boundary, though: anything
+  that can use your saved login or `DOPBASE_TOKEN` can run `dopbase run` again
+  without it. Keep an untrusted agent away from your Dopbase credentials and
+  data directory.
+- Anyone who has both the database and the master key file can decrypt every
+  value. Guard the master key file as closely as the secrets themselves.
+- Someone who can write the database file can rewrite the whole audit chain or
+  delete its newest records, and the chain still verifies. To catch that, save
+  the head sequence and hash that `dopbase audit verify` prints somewhere off
+  the server and check against them later with `--anchor SEQ:HASH`, or stream
+  `dopbase audit export` to storage the database writer can't change. Export
+  with no filters or limit, as an account with `audit.read_all`, or the copy
+  leaves out events you can't see. Records written after the saved head aren't
+  covered.
+- If the server is down, `dopbase run` can fall back to the cache and inject
+  values that were revoked in the meantime.
+- You run TLS, network access, backups, and master-key storage yourself.
+
+Read the [security model](https://docs.dopbase.com/reference/security) for the full design.
+The [September 2026 review](https://docs.dopbase.com/security/audits/2026-09) was done
+internally; Dopbase has not had an independent security audit yet.
+
+## Demo
+
+<p align="center">
+  <img src="./assets/demo-dopbase-highlight.gif" alt="Dopbase demo showing the Admin UI workflow" width="100%" />
+</p>
+
+<p align="center">
+  <a href="https://github.com/dopbase/dopbase/raw/refs/heads/main/assets/demo-dopbase-1912.mp4">See full demo (MP4 download)</a>
+</p>
 
 ## CLI reference
+
+<details>
+<summary>Output of <code>dopbase --help</code></summary>
 
 ```text
 Dopbase keeps application secrets in one binary: run a server, store secrets per project and environment, and inject them into any command with `run`.
@@ -163,41 +311,25 @@ Common server options:
 Run 'dopbase help <command>' for details on any command.
 ```
 
-Fresh instances enter automatic setup during `server start`; completed resets
-use the same flow. Pending resets still require explicit setup. `init` creates
-a project and its first environment; it does not initialize the server.
+</details>
 
 `server start` runs in the terminal until you press Ctrl+C. To keep the server
 running, use the Docker image or a service manager such as systemd. See
-[server lifecycle](./docs/cli/serve.md) for a systemd unit and the commands
+[server lifecycle](https://docs.dopbase.com/cli/serve) for a systemd unit and the commands
 that were removed with the background server.
 
-## Why Dopbase
+## Upgrading
 
-`.env` files are convenient on one machine. They become difficult to track when a project has several developers, CI jobs, servers, and deployment environments. Dopbase is intended to add encrypted storage, individual secret records, access control, history, and audit events without requiring a large supporting infrastructure stack.
+> [!IMPORTANT]
+> **Running 0.1.10 or earlier?** There is no automatic upgrade to 0.2.0.
+> Reinstalling or replacing the binary isn't enough: 0.2.0 won't start on a
+> 0.1.x data directory. Back up on 0.1.x, install 0.2.0 on an empty data
+> directory, and restore the backup there. Follow the
+> [upgrade guide](https://docs.dopbase.com/self-hosting/upgrade-to-0-2) step by step.
 
-The model stays small:
+Databases and backups from before 0.1.0 are not supported.
 
-```text
-Project
-  └── Environment
-        └── Secrets
-```
-
-The server and client are built into the same `dopbase` executable:
-
-```bash
-dopbase server start
-dopbase login
-dopbase init
-dopbase run payment-service/development -- npm start
-```
-
-A production build embeds the Vue Admin UI in that executable. By default, its
-SQLite database, lock files, configuration, and local master key live under
-`~/.dopbase`. Use `--data-dir` or `DOPBASE_DATA_DIR` to relocate them.
-
-Read the [public documentation](./docs/) for the product model, CLI, self-hosting guidance, security design, and roadmap.
+### Recent releases
 
 Dopbase 0.2.0 adds roles, grants and groups, so you can give people access per
 project or per environment. Personal tokens let scripts and AI agents act as
@@ -209,94 +341,22 @@ hash chain that `dopbase audit verify` checks, and backups are encrypted.
 hands to a command as a temporary file. 0.2.2 adds `dopbase run --command` for
 shell strings and opt-in secret references such as `${DB_PASS}`. 0.2.3 makes
 the password prompt before sensitive actions configurable and off by default.
+0.2.4 adds Windows x64 builds with a PowerShell installer, a committed project
+file per repository, and secret values the server generates.
 
-See [users and AI agents](./docs/ui/users.md) and [role permissions](./docs/reference/identity.md) for how access works.
-To move a 0.1.x instance to 0.2.0, follow
-[Upgrade to 0.2.0](./docs/self-hosting/upgrade-to-0-2.md). Databases and backups
-from before 0.1.0 are not supported.
-
-## How it works
-
-One executable carries the server and the client. The client authenticates,
-fetches one environment, and injects its secrets straight into your application
-process without writing a shared `.env` file to the runtime.
-
-<p align="center">
-  <img src="./assets/how-it-works.svg" alt="How Dopbase works: the client authenticates with the server, fetches one environment, and injects its secrets into an isolated application process, while the server keeps encrypted secrets and an audit history" width="100%" />
-</p>
-
-See [server and client](./docs/guide/server-client.md) for the full walkthrough.
-
-## How secrets are protected
-
-- Each secret value gets its own random 256-bit data key. XChaCha20-Poly1305
-  encrypts the value with that key and wraps the key with the master key. The
-  environment ID, secret name, and version are authenticated with the
-  ciphertext, so a value moved to another row fails to decrypt.
-- The 256-bit master key lives in a file outside the database. On Unix, a key
-  that Dopbase generates is readable by its owner only. Dopbase doesn't check
-  the permissions of a key file you supply, so restrict that file yourself. A
-  copy of the database alone doesn't reveal any values.
-- `dopbase run` passes one environment to your process as environment
-  variables and writes no `.env` file. `--only` narrows that to the keys you
-  name. The offline cache it keeps is encrypted, and opening it needs the same
-  credential that fetched it.
-- An AI agent token can start at names only. It can list secret names and
-  compare environments, but it is refused when it reads a value or runs a
-  command with secrets. Grants go per project or per environment.
-- Application logs and audit events record what happened, never the values.
-  The audit log is a hash chain. `dopbase audit verify` stops at the first
-  record that was edited, removed, or put out of order and reports where the
-  chain breaks. Deleting the newest records leaves no break; see below.
-
-Some things are outside what Dopbase can protect:
-
-- Once a value is injected, the process holds it in plain text. Anything that
-  can read that process's environment can read the value, including an agent
-  running inside it. Scope what reaches the process with `--only` and
-  per-environment grants. `--only` isn't a security boundary, though: anything
-  that can use your saved login or `DOPBASE_TOKEN` can run `dopbase run` again
-  without it. Keep an untrusted agent away from your Dopbase credentials and
-  data directory.
-- Anyone who has both the database and the master key file can decrypt every
-  value. Guard the master key file as closely as the secrets themselves.
-- Someone who can write the database file can rewrite the whole audit chain or
-  delete its newest records, and the chain still verifies. To catch that, save
-  the head sequence and hash that `dopbase audit verify` prints somewhere off
-  the server and check against them later with `--anchor SEQ:HASH`, or stream
-  `dopbase audit export` to storage the database writer can't change. Export
-  with no filters or limit, as an account with `audit.read_all`, or the copy
-  leaves out events you can't see. Records written after the saved head aren't
-  covered.
-- If the server is down, `dopbase run` can fall back to the cache and inject
-  values that were revoked in the meantime.
-- You run TLS, network access, backups, and master-key storage yourself.
-
-Read the [security model](./docs/reference/security.md) for the full design.
-The [September 2026 review](./docs/security/audits/2026-09.md) was done
-internally; Dopbase has not had an independent security audit yet.
-
-## Demo
-
-<p align="center">
-  <img src="./assets/demo-dopbase-highlight.gif" alt="Dopbase demo showing the Admin UI workflow" width="100%" />
-</p>
-
-<p align="center">
-  <a href="https://github.com/dopbase/dopbase/raw/refs/heads/main/assets/demo-dopbase-1912.mp4">See full demo (MP4 download)</a>
-</p>
-
-## Repository layout
-
-| Path         | Purpose                                             | Current state                 |
-| ------------ | --------------------------------------------------- | ----------------------------- |
-| `app/`       | Rust service and command-line application           | v0.2.3 backend implementation |
-| `app/tests/` | Rust integration tests                              | Backend and CLI test suite    |
-| `ui/`        | Vue administration interface and its unit tests     | Embedded Admin UI             |
-| `docs/`      | VitePress product documentation                     | Active public specification   |
-| `e2e/`       | End-to-end tests for the CLI, REST API and Admin UI | Runs the release binary       |
+Every release is described in [CHANGELOG.md](./CHANGELOG.md).
 
 ## Development
+
+### Repository layout
+
+| Path         | Purpose                                             | Current state               |
+| ------------ | --------------------------------------------------- | --------------------------- |
+| `app/`       | Rust service and command-line application           | Server and CLI              |
+| `app/tests/` | Rust integration tests                              | Backend and CLI test suite  |
+| `ui/`        | Vue administration interface and its unit tests     | Embedded Admin UI           |
+| `docs/`      | VitePress product documentation                     | Active public specification |
+| `e2e/`       | End-to-end tests for the CLI, REST API and Admin UI | Runs the release binary     |
 
 You need **Bun** and a Rust toolchain with Rust 2024 edition support.
 

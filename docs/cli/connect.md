@@ -56,7 +56,14 @@ An actual server change requires a yes/no confirmation. The warning identifies
 the current and destination endpoints and explains that Dopbase will clear the
 saved default project and environment, which belong to the old server. Your
 login for each server stays saved, so switching back doesn't mean signing in
-again. There is no non-interactive bypass.
+again.
+
+`--yes` switches without asking. Scripts and CI need it, because without a
+terminal `connect` stops before it changes anything:
+
+```bash
+dopbase connect https://dopbase.example.com --yes
+```
 
 If the current server is a local one running from the same data
 directory, `connect` refuses to switch away from it and tells you to stop that

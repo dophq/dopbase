@@ -1,8 +1,12 @@
 [package]
 name = "app"
-version = "0.2.3"
+version = "0.2.4"
 edition = "2024"
 license = "Apache-2.0"
+
+[lib]
+test = false
+doctest = false
 
 [[bin]]
 name = "dopbase"
@@ -141,6 +145,9 @@ p256 = { version = "0.13", features = ["ecdsa"] }
 
 [profile.dev]
 debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
 
 [profile.release]
 opt-level = "z"

@@ -13,12 +13,13 @@ This is the official Dopbase Docker image. The server, the CLI, and the Admin UI
 
 | Tag               | Dopbase version | Platforms                    |
 | ----------------- | --------------- | ---------------------------- |
-| `0.2.3`, `latest` | 0.2.3           | `linux/amd64`, `linux/arm64` |
+| `0.2.4`, `latest` | 0.2.4           | `linux/amd64`, `linux/arm64` |
+| `0.2.3`           | 0.2.3           | `linux/amd64`, `linux/arm64` |
 | `0.2.2`           | 0.2.2           | `linux/amd64`, `linux/arm64` |
 | `0.2.1`           | 0.2.1           | `linux/amd64`, `linux/arm64` |
 | `0.2.0`           | 0.2.0           | `linux/amd64`, `linux/arm64` |
 
-Pin a version tag in production. `latest` moves to each new release, and a data volume from 0.1.x does not start on 0.2.x (see "Upgrading from 0.1.x" below). A volume that 0.2.1 has opened doesn't start on 0.2.0 again, and one that 0.2.2 has opened doesn't start on 0.2.1. 0.2.3 doesn't migrate the database, so a volume can move between 0.2.2 and 0.2.3.
+Pin a version tag in production. `latest` moves to each new release, and a data volume from 0.1.x does not start on 0.2.x (see "Upgrading from 0.1.x" below). A volume that 0.2.1 has opened doesn't start on 0.2.0 again, and one that 0.2.2 has opened doesn't start on 0.2.1. 0.2.3 and 0.2.4 don't migrate the database, so a volume can move between 0.2.2, 0.2.3 and 0.2.4.
 
 ## Quick start with Docker
 
@@ -31,7 +32,7 @@ docker run -d --name dopbase --init \
   -e DOPBASE_PUBLIC_URL=http://localhost:8840 \
   -p 127.0.0.1:8840:8840 \
   -v dopbase-data:/data \
-  dopbase/dopbase:0.2.3
+  dopbase/dopbase:0.2.4
 ```
 
 On a new volume, Dopbase creates the root account for that email and prints a generated password once. Read it from the startup output:
@@ -44,14 +45,12 @@ Open http://localhost:8840 and sign in. Docker keeps the startup output in the c
 
 If you leave out `DOPBASE_ROOT_EMAIL`, the startup output has a one-time setup link instead. Open it to create the root account in the browser or to restore a backup.
 
-Dopbase has no native Windows build, so this image is also how you run it on Windows.
-
 ## Run Dopbase with Docker Compose
 
 ```yaml
 services:
   dopbase:
-    image: dopbase/dopbase:0.2.3
+    image: dopbase/dopbase:0.2.4
     environment:
       DOPBASE_ROOT_EMAIL: root@dopbase.com
       DOPBASE_PUBLIC_URL: http://localhost:8840
@@ -107,6 +106,7 @@ Set these environment variables on the container.
 | `DOPBASE_RBAC_MAX_USERS`       | no limit         | Most active people the instance holds while `DOPBASE_RBAC=true`.                    |
 | `DOPBASE_SSO`                  | `false`          | Turns on single sign-on.                                                            |
 | `DOPBASE_AUDIT_RETENTION_DAYS` | `365`            | Days to keep audit records. `0` keeps them forever.                                 |
+| `DOPBASE_ERROR_REPORTING`      | `true`           | Sends errors, traces and logs to Dopbase's Sentry. `false` turns it off.            |
 
 The [environment variable reference](https://docs.dopbase.com/cli/environment-variables) lists the rest, and the [self-hosting guide](https://docs.dopbase.com/self-hosting/) covers day-to-day operations.
 
@@ -120,7 +120,7 @@ Dopbase creates encrypted backups of an instance. The [backups and restore guide
 
 ## Use the secrets in your app
 
-Install the Dopbase CLI on the machine that runs your app (macOS or Linux), connect it to your server, and start the app through `dopbase run`:
+Install the Dopbase CLI on the machine that runs your app, connect it to your server, and start the app through `dopbase run`:
 
 ```bash
 curl -fsSL https://dopbase.com/install.sh | sh
@@ -129,6 +129,8 @@ dopbase login
 dopbase init myapp/dev --from .env
 dopbase run myapp/dev -- node server.js
 ```
+
+On Windows, install the CLI in PowerShell with `irm https://dopbase.com/install.ps1 | iex` instead of the `curl` line.
 
 `dopbase run` passes one environment's secrets to the process as environment variables and writes no `.env` file. The [quick-start guide](https://docs.dopbase.com/guide/quick-start) walks through signing in, importing a `.env` file, and running an app.
 
@@ -142,7 +144,9 @@ Application logs and audit events record what happened and never the values. The
 
 Read [how Dopbase works](https://dopbase.com/how-it-works) and the [security documentation](https://docs.dopbase.com/security/) for the details.
 
-## New in Dopbase 0.2.3
+## New in Dopbase 0.2.4
+
+Version 0.2.4 adds native Windows x64 builds with a PowerShell installer, a committed `dopbase.json` that picks the server, project and environment for a repository, and secret values the server generates. `dopbase export --only` sends just the keys you name. The image sends server and Admin UI errors, traces and logs to Dopbase's Sentry; set `DOPBASE_ERROR_REPORTING=false` to turn that off. On the CLI, `dopbase client connect` is now `dopbase connect` and `DOPBASE_URL` is now `DOPBASE_SERVER`. 0.2.4 doesn't migrate the database.
 
 Version 0.2.3 lets you choose how often revealing secrets, minting tokens and backups ask for your password, with `DOPBASE_REAUTH_INTERVAL_MINUTES` from 1 to 1440 minutes. The prompt is off by default now. Set `DOPBASE_REAUTH_INTERVAL_MINUTES=10` to keep what 0.2.2 did. New projects start with `local`, `stag` and `prod` environments.
 
@@ -158,7 +162,7 @@ The [changelog](https://github.com/dopbase/dopbase/blob/main/CHANGELOG.md) has t
 
 ## Upgrading from 0.1.x
 
-There is no automatic upgrade from 0.1.x. Dopbase 0.2.x does not start on a 0.1.x data directory, so pulling the new image over an old volume fails. Back up on 0.1.x, start 0.2.3 on an empty volume, and restore the backup there. Follow the [upgrade guide](https://github.com/dopbase/dopbase/blob/main/docs/self-hosting/upgrade-to-0-2.md) step by step.
+There is no automatic upgrade from 0.1.x. Dopbase 0.2.x does not start on a 0.1.x data directory, so pulling the new image over an old volume fails. Back up on 0.1.x, start 0.2.4 on an empty volume, and restore the backup there. Follow the [upgrade guide](https://github.com/dopbase/dopbase/blob/main/docs/self-hosting/upgrade-to-0-2.md) step by step.
 
 ## Image details
 
@@ -167,7 +171,7 @@ There is no automatic upgrade from 0.1.x. Dopbase 0.2.x does not start on a 0.1.
 - User: `dopbase`, UID 10001. The container does not run as root.
 - Port: 8840.
 - Volume: `/data`.
-- Entrypoint: `dopbase`, with `server start` as the default command. `docker run --rm dopbase/dopbase:0.2.3 --version` prints the version.
+- Entrypoint: `dopbase`, with `server start` as the default command. `docker run --rm dopbase/dopbase:0.2.4 --version` prints the version.
 - Health endpoint: `GET /api/v1/health`.
 
 ## Help and security

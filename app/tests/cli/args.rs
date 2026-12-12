@@ -1195,12 +1195,12 @@ fn resource_parameters_use_consistent_value_names() {
 
 #[test]
 fn connect_takes_its_server_without_setting_the_global_one() {
-  let cli = Cli::try_parse_from(["dopbase", "connect", "https://dopbase.example.com"]).unwrap();
+  let cli = Cli::try_parse_from(["dopbase", "connect", "https://example.dopbase.dev"]).unwrap();
   assert_eq!(cli.server, None);
   assert!(
     matches!(
       &cli.command,
-      Command::Connect { target } if target == "https://dopbase.example.com"
+      Command::Connect { target, yes: false } if target == "https://example.dopbase.dev"
     ),
     "{:?}",
     cli.command
@@ -1335,7 +1335,7 @@ fn parses_each_public_command_and_detects_missing_cases() {
     &["dopbase", "server", "setup"],
     &["dopbase", "server", "start"],
     &["dopbase", "server", "status"],
-    &["dopbase", "connect", "https://dopbase.example.com"],
+    &["dopbase", "connect", "https://example.dopbase.dev"],
     &["dopbase", "login"],
     &["dopbase", "logout"],
     &["dopbase", "status"],

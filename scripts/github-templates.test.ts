@@ -183,6 +183,20 @@ Earlier release.
   assert(!notes.includes("{{"));
 });
 
+test("copies dollar signs from the changelog into the notes as written", () => {
+  const notes = renderReleaseNotes({
+    template: releaseTemplate,
+    changelog:
+      "## 1.0.0 - 2026-09-08\n\nKeeps `$` and $& and $' and $$ as typed.\n\n### Added\n\n- Leaves `$HOME` in `export KEY='$`.\n",
+    currentVersion: "1.0.0",
+    previousVersion: "0.9.0",
+    repository: "dopbase/dopbase",
+  });
+
+  assert(notes.includes("Keeps `$` and $& and $' and $$ as typed."));
+  assert(notes.includes("- Leaves `$HOME` in `export KEY='$`."));
+});
+
 test("allows a release with only the required fields", () => {
   const notes = renderReleaseNotes({
     template: releaseTemplate,

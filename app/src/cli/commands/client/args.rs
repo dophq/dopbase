@@ -2,8 +2,8 @@ use clap::Subcommand;
 
 pub(crate) const CONNECT_HELP: &str = "\
 Examples:
-  dopbase connect https://dopbase.example.com
-  dopbase connect http://dopbase.internal
+  dopbase connect https://example.dopbase.dev
+  dopbase connect https://example.dopbase.dev --yes
   dopbase connect 192.168.1.20:8840
   dopbase connect local
 ";

@@ -416,7 +416,7 @@ pub fn normalize(value: &str) -> Result<String> {
   })?;
   if !matches!(url.scheme(), "http" | "https") {
     bail!(
-      "The server address must use http:// or https://. For example: https://dopbase.example.com"
+      "The server address must use http:// or https://. For example: https://example.dopbase.dev"
     );
   }
   if !url.username().is_empty() || url.password().is_some() {
@@ -462,7 +462,7 @@ pub fn normalize_connect_target(value: &str) -> Result<String> {
       }
       if matches!(url.host(), Some(Host::Domain(host)) if valid_domain(host)) {
         bail!(
-          "Server domains must include http:// or https://. For example: https://dopbase.example.com"
+          "Server domains must include http:// or https://. For example: https://example.dopbase.dev"
         );
       }
     }
@@ -528,7 +528,7 @@ fn without_credentials(value: &str) -> String {
 fn invalid_server_address(value: &str) -> anyhow::Error {
   let value = without_credentials(value);
   anyhow::anyhow!(
-    "The server address \"{value}\" is not valid. Enter an HTTP or HTTPS domain, or an IP address with an optional port. For example: https://dopbase.example.com or 192.168.1.20:8840"
+    "The server address \"{value}\" is not valid. Enter an HTTP or HTTPS domain, or an IP address with an optional port. For example: https://example.dopbase.dev or 192.168.1.20:8840"
   )
 }
 

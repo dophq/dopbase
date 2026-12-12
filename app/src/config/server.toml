@@ -21,7 +21,7 @@
 
 # Address clients use to reach this server.
 # Accepts an absolute HTTP or HTTPS URL.
-# Examples: "http://localhost:9000", "https://dopbase.example.com".
+# Examples: "http://localhost:9000", "https://example.dopbase.dev".
 # When omitted, local binds use http://localhost:<port>.
 # Network binds show http://SERVER_HOST:<port> until you set this.
 # Environment: DOPBASE_PUBLIC_URL

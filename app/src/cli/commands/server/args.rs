@@ -45,7 +45,7 @@ Examples:
   dopbase server start
   dopbase server start --port 9000
   dopbase server start --no-web-ui
-  dopbase server start --host 0.0.0.0 --public-url https://dopbase.example.com
+  dopbase server start --host 0.0.0.0 --public-url https://example.dopbase.dev
 ";
 const STATUS_HELP: &str = "\
 Examples:

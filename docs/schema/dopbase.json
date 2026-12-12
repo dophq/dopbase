@@ -13,7 +13,7 @@
     "server": {
       "type": "string",
       "description": "The Dopbase server for this project. HTTPS, or HTTP on localhost. --server and DOPBASE_SERVER override it.",
-      "examples": ["https://dopbase.example.com"]
+      "examples": ["https://example.dopbase.dev"]
     },
     "project": {
       "type": "string",

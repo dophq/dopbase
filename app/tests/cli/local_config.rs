@@ -124,8 +124,8 @@ fn an_old_key_in_dopbase_toml_is_refused_by_name() {
 #[test]
 fn explicit_server_urls_accept_http_and_https() {
   for url in [
-    "https://dopbase.example.com",
-    "http://dopbase.example.com",
+    "https://example.dopbase.dev",
+    "http://example.dopbase.dev",
     "http://localhost:8840",
     "http://127.0.0.42:8840",
     "http://[::1]:8840",
@@ -159,10 +159,10 @@ fn bare_ip_addresses_default_to_http() {
 #[test]
 fn bare_domains_require_an_explicit_scheme() {
   assert_eq!(
-    normalize_connect_target("dopbase.example.com")
+    normalize_connect_target("example.dopbase.dev")
       .unwrap_err()
       .to_string(),
-    "Server domains must include http:// or https://. For example: https://dopbase.example.com"
+    "Server domains must include http:// or https://. For example: https://example.dopbase.dev"
   );
 }
 
@@ -170,11 +170,11 @@ fn bare_domains_require_an_explicit_scheme() {
 fn invalid_server_input_explains_the_accepted_formats() {
   let error = normalize_connect_target("sdkfsdf").unwrap_err().to_string();
   assert!(error.contains("is not valid"), "{error}");
-  assert!(error.contains("https://dopbase.example.com"), "{error}");
+  assert!(error.contains("https://example.dopbase.dev"), "{error}");
   assert!(error.contains("192.168.1.20:8840"), "{error}");
 
   for value in [
-    " http://dopbase.example.com",
+    " http://example.dopbase.dev",
     "http://sdkfsdf",
     "192.168.1.999",
   ] {
@@ -193,8 +193,8 @@ fn invalid_server_ports_have_a_focused_error() {
   for value in [
     "192.168.1.20:0",
     "192.168.1.20:65536",
-    "https://dopbase.example.com:0",
-    "https://dopbase.example.com:65536",
+    "https://example.dopbase.dev:0",
+    "https://example.dopbase.dev:65536",
   ] {
     assert_eq!(
       normalize_connect_target(value).unwrap_err().to_string(),
@@ -207,14 +207,14 @@ fn invalid_server_ports_have_a_focused_error() {
 #[test]
 fn unsupported_schemes_and_url_metadata_are_rejected() {
   assert_eq!(
-    normalize_connect_target("ftp://dopbase.example.com")
+    normalize_connect_target("ftp://example.dopbase.dev")
       .unwrap_err()
       .to_string(),
-    "The server address must use http:// or https://. For example: https://dopbase.example.com"
+    "The server address must use http:// or https://. For example: https://example.dopbase.dev"
   );
 
   assert!(
-    normalize_connect_target("https://user:pass@dopbase.example.com")
+    normalize_connect_target("https://user:pass@example.dopbase.dev")
       .unwrap_err()
       .to_string()
       .contains("must not contain credentials")
@@ -222,11 +222,11 @@ fn unsupported_schemes_and_url_metadata_are_rejected() {
   // A rejected address is echoed, often into CI logs, without its password.
   for value in [
     "https://ci:hunter2@intranet",
-    " https://ci:hunter2@dopbase.example.com",
+    " https://ci:hunter2@example.dopbase.dev",
     "https://ci:hunter2@exa mple.com",
     "ci:hunter2@sdkfsdf",
-    " https://ci:hun/ter2@dopbase.example.com",
-    "https://ci:hunter2@dopbase.example.com\n",
+    " https://ci:hun/ter2@example.dopbase.dev",
+    "https://ci:hunter2@example.dopbase.dev\n",
     "https://ci:12/hunter2@intranet",
     " ci:hunter2@host/a://b",
   ] {
@@ -234,7 +234,7 @@ fn unsupported_schemes_and_url_metadata_are_rejected() {
     assert!(!error.contains("hunter2"), "{value}: {error}");
   }
   assert!(
-    normalize_connect_target("https://dopbase.example.com?mode=test")
+    normalize_connect_target("https://example.dopbase.dev?mode=test")
       .unwrap_err()
       .to_string()
       .contains("must not contain a query or fragment")

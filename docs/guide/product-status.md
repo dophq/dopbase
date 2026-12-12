@@ -15,7 +15,10 @@ documentation, and SQLite storage in one executable.
 - Encryption before persistence with separate master-key material
 - Guided project and environment creation from `./.env` through `dopbase init`
 - dotenv, JSON, YAML, and TOML import and export through the CLI, plus Docker
-  env-file export
+  env-file and shell export, with `--only` to send just the keys you name
+- A committed `dopbase.json` or `dopbase.toml` that picks the server, project
+  and environment for a repository
+- Secret values the server generates, from the CLI, the API and the Admin UI
 - An embedded browser Admin UI covering setup, sign-in, project and
   environment management, secret management with a `.env` editor, runner
   tokens, audit events, and instance status
@@ -57,16 +60,16 @@ cannot go back to 0.1.9. 0.2.0 doesn't migrate a 0.1.x database at all: move
 it with a backup and restore, as described in
 [Upgrade to 0.2.0](/self-hosting/upgrade-to-0-2). A database that 0.2.1 has
 opened cannot go back to 0.2.0, and one that 0.2.2 has opened cannot go back to
-0.2.1. 0.2.3 doesn't migrate the database, so 0.2.2 still opens it. Back up the database and
-master key before you upgrade. Databases and `.dop` backups from releases before 0.1.0 are not
-supported. Keep the matching master key with every backup, and test restores
-before relying on them for recovery.
+0.2.1. 0.2.3 and 0.2.4 don't migrate the database, so 0.2.2 still opens it.
+Back up the database and master key before you upgrade. Databases and `.dop`
+backups from releases before 0.1.0 are not supported. Keep the matching master
+key with every backup, and test restores before relying on them for recovery.
 
 Dopbase Cloud is not available yet. The current release does not include a
-Windows ARM64 binary, a Windows installer, automatic upgrades, or managed
-backups. Self-hosted operators remain responsible for TLS, network access,
-database backups, master-key storage, monitoring, upgrades, and incident
-response.
+Windows ARM64 binary, automatic upgrades, or managed backups. Windows 11 on ARM
+runs the AMD64 build under emulation. Self-hosted operators remain responsible
+for TLS, network access, database backups, master-key storage, monitoring,
+upgrades, and incident response.
 
 Windows has no Unix file modes. A folder Dopbase creates there for its data or
 for mounted secrets can only be opened by you, SYSTEM and Administrators; a

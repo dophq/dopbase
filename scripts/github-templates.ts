@@ -25,21 +25,40 @@ export const REQUIRED_CHECKLIST_ITEMS = [
   "I added a screenshot or video demo for a feature or improvement, or explained why one is not needed.",
 ];
 
-// A Markdown or HTML image, an HTML video, a GitHub upload, or a link to an
-// image or video file.
+// A Markdown or HTML image, an HTML video, or a link to an image or video
+// file.
 const DEMO_MEDIA_PATTERNS = [
   /!\[[^\]]*\]\([^)\s]+[^)]*\)/,
   /<(img|video)\b[^>]*\bsrc=/i,
-  /https:\/\/github\.com\/user-attachments\/assets\/[\w-]+/,
   /https:\/\/\S+\.(png|jpe?g|gif|webp|mp4|mov|webm)(\?\S*)?(\s|\)|$)/i,
 ];
 const DEMO_EXEMPTION = /^not needed:\s*\S/im;
+const LINK = /https:\/\/[^\s)"'<>\]]+/g;
+const GITHUB_UPLOAD_PATH = /^\/user-attachments\/assets\/[\w-]+/;
 
 function hasDemo(content: string): boolean {
   return (
     DEMO_EXEMPTION.test(content) ||
-    DEMO_MEDIA_PATTERNS.some((pattern) => pattern.test(content))
+    DEMO_MEDIA_PATTERNS.some((pattern) => pattern.test(content)) ||
+    hasGithubUpload(content)
   );
+}
+
+// Each link is parsed so its host is checked: a pattern on the text also
+// matches the upload URL inside another site's link, such as its query.
+function hasGithubUpload(content: string): boolean {
+  for (const [link] of content.matchAll(LINK)) {
+    let url: URL;
+    try {
+      url = new URL(link);
+    } catch {
+      continue;
+    }
+    if (url.host === "github.com" && GITHUB_UPLOAD_PATH.test(url.pathname)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function escapeRegex(value: string): string {

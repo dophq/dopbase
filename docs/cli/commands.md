@@ -33,8 +33,8 @@ the [CLI cheat sheet](./cheat-sheet).
 | `dopbase admin factory-reset`          | Reset the local instance offline    |
 
 When no server is configured, client commands use `http://localhost:8840`.
-`connect` validates a new server, asks for interactive confirmation,
-clears the saved default project and environment, and then saves the new
+`connect` validates a new server, asks for confirmation unless `--yes` is
+passed, clears the saved default project and environment, and then saves the new
 server. Your login for each server stays saved, so switching back doesn't
 need a new login. It refuses to switch away from a
 local server that is running from the data directory, so stop that server

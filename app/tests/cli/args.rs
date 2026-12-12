@@ -1200,7 +1200,7 @@ fn connect_takes_its_server_without_setting_the_global_one() {
   assert!(
     matches!(
       &cli.command,
-      Command::Connect { target } if target == "https://example.dopbase.dev"
+      Command::Connect { target, yes: false } if target == "https://example.dopbase.dev"
     ),
     "{:?}",
     cli.command

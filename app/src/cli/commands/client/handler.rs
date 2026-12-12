@@ -20,6 +20,7 @@ use std::{env, path::Path, time::Duration};
 
 pub(crate) async fn connect(
   value: &str,
+  yes: bool,
   data_dir: Option<&Path>,
   json_output: bool,
 ) -> Result<()> {
@@ -126,7 +127,9 @@ pub(crate) async fn connect(
     );
   }
 
-  confirm_server_switch(&current.url, &target).await?;
+  if !yes {
+    confirm_server_switch(&current.url, &target).await?;
+  }
 
   // Logins are saved per server, so the one for the server you leave stays
   // for when you come back. The default project and environment belong to

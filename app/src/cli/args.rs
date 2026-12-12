@@ -151,15 +151,19 @@ pub enum Command {
   /// The `local` alias selects this machine's own instance at its public URL
   /// (http://localhost:8840 by default), even while that server is stopped.
   /// Without a saved server, commands use http://localhost:8840. Switching
-  /// servers asks for confirmation in a terminal and clears the default
-  /// project and environment. Logins are kept per server, so switching back
-  /// needs no new login.
+  /// servers clears the default project and environment, and asks for
+  /// confirmation unless --yes is passed. Logins are kept per server, so
+  /// switching back needs no new login.
   #[command(after_help = client::CONNECT_HELP)]
   Connect {
     /// Server address or bare IP to save, or `local` for this machine's own
     /// instance.
     #[arg(value_name = "SERVER")]
     target: String,
+    /// Switch servers without asking. Scripts and CI need it, since the
+    /// question needs a terminal.
+    #[arg(long)]
+    yes: bool,
   },
   /// Show the active server, connection state, login, and default environment.
   #[command(after_help = client::STATUS_HELP)]

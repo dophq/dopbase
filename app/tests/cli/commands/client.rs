@@ -258,6 +258,49 @@ async fn connection_switch_preserves_state_until_confirmed() {
   assert_eq!(std::fs::read(fixture.login_file()).unwrap(), session_before);
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn connect_yes_switches_servers_without_a_terminal() {
+  use super::support::{Fixture, command, output, success};
+  let fixture = Fixture::new().await;
+  let destination = Fixture::new().await;
+  let id = fixture.environment().await;
+  fixture.json(&["env", "default", &id]).await;
+  let config_path = fixture.client_dir.join("dopbase.toml");
+  let mut config = app::cli::local_config::read(&config_path).unwrap();
+  config.server = Some(fixture.url.clone());
+  app::cli::local_config::write(&config_path, &config).unwrap();
+
+  let mut connect = command(&fixture.client_dir);
+  connect.args(["--json", "connect", "--yes", &destination.url]);
+  let result = success(&output(connect, None).await);
+
+  assert_eq!(result["changed"], true);
+  let config = app::cli::local_config::read(&config_path).unwrap();
+  assert_eq!(config.server.as_deref(), Some(destination.url.as_str()));
+  assert!(config.environment.is_none());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn connect_without_a_terminal_or_yes_leaves_the_server_alone() {
+  use super::support::{Fixture, command, failure, output};
+  let fixture = Fixture::new().await;
+  let destination = Fixture::new().await;
+  let config_path = fixture.client_dir.join("dopbase.toml");
+  let mut config = app::cli::local_config::read(&config_path).unwrap();
+  config.server = Some(fixture.url.clone());
+  app::cli::local_config::write(&config_path, &config).unwrap();
+  let before = std::fs::read(&config_path).unwrap();
+
+  let mut connect = command(&fixture.client_dir);
+  connect.args(["connect", &destination.url]);
+  failure(
+    &output(connect, None).await,
+    "Pass --yes for non-interactive use",
+  );
+
+  assert_eq!(std::fs::read(&config_path).unwrap(), before);
+}
+
 /// Holds the instance lock for the client's data directory, the way a
 /// foreground `dopbase server start` would.
 #[cfg(unix)]

@@ -3,7 +3,7 @@
 // `cli/connect.html` to `cli/connect/index.html`, so that
 // cleanUrls-style links (`/cli/connect`) resolve natively on the host.
 import { copyFileSync, mkdirSync, readdirSync, renameSync } from "node:fs";
-import { join, dirname, relative } from "node:path";
+import { join, relative } from "node:path";
 
 const dist = new URL("../.vitepress/dist", import.meta.url).pathname;
 

@@ -72,6 +72,20 @@ test("accepts a screenshot, a video, or an uploaded file as the demo", () => {
   }
 });
 
+test("doesn't take a GitHub upload URL inside another site's link as a demo", () => {
+  for (const demo of [
+    "https://example.com/?next=https://github.com/user-attachments/assets/1b2c3d4e",
+    "https://example.com/https://github.com/user-attachments/assets/1b2c3d4e",
+  ]) {
+    assert(
+      validatePullRequestBody(completedPullRequest(demo)).includes(
+        'The Demo section needs a screenshot or video, or "Not needed:" with a reason.',
+      ),
+      demo,
+    );
+  }
+});
+
 test("rejects a demo without media or a reason", () => {
   for (const demo of [
     "Ran it locally and it works.",

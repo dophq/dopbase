@@ -88,7 +88,7 @@ docker compose up -d
 docker compose logs dopbase
 ```
 
-Behind an HTTPS reverse proxy, set `DOPBASE_PUBLIC_URL` to the address people use, such as `https://dopbase.example.com`, and forward requests to port 8840 of the container.
+Behind an HTTPS reverse proxy, set `DOPBASE_PUBLIC_URL` to the address people use, such as `https://example.dopbase.dev`, and forward requests to port 8840 of the container.
 
 ## Configuration
 
@@ -124,7 +124,7 @@ Install the Dopbase CLI on the machine that runs your app, connect it to your se
 
 ```bash
 curl -fsSL https://dopbase.com/install.sh | sh
-dopbase connect https://dopbase.example.com
+dopbase connect https://example.dopbase.dev
 dopbase login
 dopbase init myapp/dev --from .env
 dopbase run myapp/dev -- node server.js

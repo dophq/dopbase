@@ -35,11 +35,11 @@ development.
 Set the public URL in one of these ways, then restart the server:
 
 ```bash
-dopbase server start --public-url https://dopbase.example.com
-DOPBASE_PUBLIC_URL=https://dopbase.example.com dopbase server start
+dopbase server start --public-url https://example.dopbase.dev
+DOPBASE_PUBLIC_URL=https://example.dopbase.dev dopbase server start
 ```
 
-or `public_url = "https://dopbase.example.com"` in `server.toml`. Behind a
+or `public_url = "https://example.dopbase.dev"` in `server.toml`. Behind a
 reverse proxy that terminates TLS, use the URL people open in their browser.
 
 ## Set it up
@@ -47,7 +47,7 @@ reverse proxy that terminates TLS, use the URL people open in their browser.
 1. Open **Single sign-on** in the Admin UI.
 2. At your provider, create a web application that uses the authorization code
    flow and has a client secret. Add the redirect URI shown on the page, for
-   example `https://dopbase.example.com/api/v1/auth/sso/callback`, and allow
+   example `https://example.dopbase.dev/api/v1/auth/sso/callback`, and allow
    the `openid`, `email`, and `profile` scopes.
 3. Back in Dopbase, choose the provider and enter the issuer URL, client ID,
    and client secret. Saving reads the provider's discovery document first, so

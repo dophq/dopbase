@@ -238,6 +238,13 @@ async function folderWithProjectFile(): Promise<{ dir: string; toml: string }> {
   return { dir, toml };
 }
 
+/**
+ * The "Replace <path> to link this folder? (y/N)" prompt. It holds the
+ * temp folder's path, so the 80-column terminal wraps it at a spot that
+ * depends on the path's length, even mid-word; the match spans the break.
+ */
+const REPLACE_PROMPT = /Replace [\s\S]*?\(y\/N\)/;
+
 /** The CLI env of root's saved login, for runs in a terminal. */
 async function rootEnv(): Promise<Record<string, string>> {
   return { ...app.server.cliEnv, DOPBASE_DATA_DIR: await app.cliLogin(ROOT) };
@@ -261,7 +268,7 @@ test(
         pty(["init", `${project}/dev`, "--from", file], {
           env: await rootEnv(),
           cwd: dir,
-          steps: [{ wait: "to link this folder?", send: "y\r" }],
+          steps: [{ wait: REPLACE_PROMPT, send: "y\r" }],
         }),
     );
     await step(
@@ -350,7 +357,7 @@ test(
           cwd: dir,
           steps: [
             ...answers(unlinkedProject).slice(0, 2),
-            { wait: "to link this folder?", send: "n\r" },
+            { wait: REPLACE_PROMPT, send: "n\r" },
             { wait: "Delete .env now?", send: "n\r" },
           ],
         }),

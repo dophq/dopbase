@@ -163,9 +163,14 @@ test(
     await step(
       "It names the project file and the unused global server",
       async () => {
-        expect(human).toMatch(
-          new RegExp(`Project config:\\s+${join(dir, "dopbase.json")}$`, "m"),
-        );
+        // Compared as text: a Windows path's backslashes would read as
+        // regex escapes such as \d and \w.
+        const projectConfig = human
+          .split("\n")
+          .find((line) => line.startsWith("Project config:"));
+        expect(
+          projectConfig?.replace(/^Project config:\s+/, "").trimEnd(),
+        ).toBe(join(dir, "dopbase.json"));
         expect(human).toMatch(
           new RegExp(
             `Global server:\\s+${elsewhere} \\(not used here\\)$`,

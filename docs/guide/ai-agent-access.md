@@ -5,39 +5,44 @@ description: "Let an AI coding agent read Dopbase projects with a personal token
 
 # AI agent access
 
-An AI coding agent often needs to know how a project is configured: which
-variables exist in each environment, which ones the code references but nobody
-has set, what belongs in `.env.example`. Dopbase gives it that with a token it
-uses through `DOPBASE_TOKEN`, limited to the projects and level you choose.
+An AI coding agent often needs something from Dopbase. It may need to run your
+app or tests with real values, or only to know how a project is configured:
+which variables exist in each environment, which ones the code references but
+nobody has set, what belongs in `.env.example`. Give it a token of its own,
+limited to the projects, environments and level you choose.
 
-There are two ways to do it:
+There are two kinds of token:
 
 | Use                                                         | When                                                             |
 | ----------------------------------------------------------- | ---------------------------------------------------------------- |
-| [Your own personal token](#use-your-personal-token)         | An agent on your machine works on your projects, as you          |
-| [A shared AI agent account](#use-a-shared-ai-agent-account) | A team bot or a CI job needs its own identity, owned by a person |
+| [A shared AI agent account](#use-a-shared-ai-agent-account) | An agent needs its own identity, owned by a person               |
+| [Your own personal token](#use-your-personal-token)         | A script or agent on your machine works on your projects, as you |
 
 Either way, the token never reaches more than its account does, and you can
-revoke it at any time.
+revoke it at any time. For an agent that works in your repository, start with
+[a coding agent that runs your app](#a-coding-agent-that-runs-your-app). To
+install the official skill that teaches agents to work this way, see
+[Use Dopbase from a coding agent](./coding-agents).
 
 ## What an agent should get
 
-Start with **Names only** (`metadata`). The agent can then list projects,
-environments, secret names, versions, timestamps, and the `.env` layout, which
-covers tasks such as:
+Give it the lowest level that does the job, on the smallest scope:
 
-- checking that every variable the code references exists in Dopbase;
-- comparing secret names across development, staging, and production;
-- finding a missing or renamed variable;
-- writing an `.env.example` with empty placeholders.
+| The agent                                                       | Level                       | Scope                      |
+| --------------------------------------------------------------- | --------------------------- | -------------------------- |
+| Compares names, finds a missing variable, writes `.env.example` | **Names only** (`metadata`) | The project or environment |
+| Runs your dev server, tests or migrations with `dopbase run`    | **Read**                    | One environment            |
+| Sets or rotates secrets                                         | **Write**                   | The environment it changes |
 
-Give **Read** only when the agent must run something with real values, such as
-integration tests, and only on the environment it needs. A Read token prints
-values with `dopbase secret get --reveal` and `dopbase export` without a
-password prompt, so the agent can see every value in its scope. An AI agent
-account can go as far as Write, for an agent that sets or rotates secrets. Give
-Write only on the environment it changes. For a deployed application, use an
-environment-scoped [runner token](./run-an-application) instead.
+Names only lets the agent list projects, environments, secret names,
+versions, timestamps and the `.env` layout. It never sees a value.
+
+A Read token prints values with `dopbase secret get --reveal` and
+`dopbase export` without a password prompt, so the agent can see every value
+in its scope. Grant it on one environment, not the project: a grant on the
+project reaches production too. An AI agent account can go as far as Write.
+For a deployed application, use an environment-scoped
+[runner token](./run-an-application) instead.
 
 ::: warning Names are sensitive too
 Secret names and project structure say a lot about your infrastructure. Scope
@@ -46,11 +51,94 @@ the token to the project or environment the task needs. For a
 the filename and size, such as `AuthKey_8XK2P9.p8`.
 :::
 
+## A coding agent that runs your app
+
+This is the setup we recommend for an agent such as Claude Code, Cursor or
+Codex that starts your dev server and runs your tests:
+
+- an [AI agent account](#use-a-shared-ai-agent-account), not your own login;
+- **Read** on the one environment it works in, usually `development`;
+- a token that lasts 30 days, then a new one;
+- the token saved for the repository with `dopbase login --token`.
+
+The repository needs a [project file](/cli/configuration#project-file) first,
+so Dopbase knows which folder the token belongs to. Then, in the repository:
+
+```bash
+dopbase login --token
+```
+
+Paste the token at the masked prompt and choose **this project only**. Dopbase
+encrypts it under `folders/` in your Dopbase data directory, never in the
+repository, and uses it in that folder and the folders below it. Outside a
+folder with a project file, `login --token` replaces your own login for the
+server instead, so check for the project file before you run it.
+
+Check what the agent will reach:
+
+```bash
+dopbase status
+dopbase access
+```
+
+`status` shows `AI agent token (saved for this folder)`, and `access` shows
+the token's grants and limit.
+
+### A folder token falls back to your login
+
+When you also have a login saved for that server, Dopbase uses it whenever
+the server refuses the folder token:
+
+- A rejected, expired or revoked token (401) switches to your login for the
+  rest of the command. Dopbase prints
+  `this project's token was refused, so your login is used instead`.
+- A token that isn't allowed to make a change (403) switches for that change.
+  Dopbase prints `this project's token can't do that, so your login is used instead`.
+
+`dopbase secret get --reveal` and `dopbase export` count as changes here,
+because they fetch values with a POST request. A Names only token saved for a
+folder therefore reveals and exports values with your login, without a
+terminal or a password prompt. `dopbase run` and other reads stay refused.
+The official skill stops when it sees `your login is used instead`. Other
+agents may not.
+
+### When to use DOPBASE_TOKEN instead
+
+`DOPBASE_TOKEN` never falls back. A token in it that is invalid, expired,
+revoked or not allowed to do something fails the command, whatever login you
+have saved. Use it when the limit has to hold: CI, a container, a shared
+machine, or an agent you don't trust to stop at the warning. See
+[give the token to the agent](#give-the-token-to-the-agent).
+
+An agent that runs as your user can still unset the variable and use your
+saved login. For a limit it can't get around, run the agent where no Dopbase
+login is saved, such as a container or a separate account.
+
+## Use a shared AI agent account
+
+An AI agent account has a name instead of an email, no password, and an owner:
+the person who created it. It reaches only what it has been granted, and never
+more than its owner. Disabling the owner disables the agent.
+
+1. Open **AI agents** and choose **Add AI agent**. You become its owner. This
+   needs `agents.view`, which Admins and Members have.
+2. On the agent's **Access** tab, choose **Give access** and pick the level
+   and the project or environment it needs. You can give your own agent
+   anything you reach, up to your own level there.
+3. On its **Tokens** tab, choose **New token**, pick what the token can do and
+   when it expires, and confirm it's you.
+4. Copy the token when it appears. Dopbase shows it once.
+
+Agent tokens last at most 90 days. Getting a new token revokes the agent's
+previous one. Before deleting yourself, delete your agents or give them another
+owner.
+
 ## Use your personal token
 
 1. Open **Account** and choose **New token** under **Personal tokens**.
 2. Name it after the agent or machine, such as `laptop-agent`.
-3. Pick **Names only** and the project it needs, then a short expiry.
+3. Pick the level and the project or environment it needs, then a short
+   expiry.
 4. Copy the token when it appears. Dopbase shows it once.
 
 Or from the CLI, signed in as yourself:
@@ -63,29 +151,12 @@ dopbase token personal create --name laptop-agent --level metadata \
 Personal tokens start with `dpp_`. The token acts as you: if you lose access to
 the project, so does the token.
 
-## Use a shared AI agent account
-
-An AI agent account has a name instead of an email, no password, and an owner:
-the person who created it. It reaches only what it has been granted, and never
-more than its owner. Disabling the owner disables the agent.
-
-1. Open **AI agents** and choose **Add AI agent**. You become its owner. This
-   needs `agents.view`, which Admins and Members have.
-2. On the agent's **Access** tab, choose **Give access** and give it **Names
-   only** on a project or environment. You can give your own agent anything
-   you reach, up to your own level there.
-3. On its **Tokens** tab, choose **New token**, pick what the token can do and
-   when it expires, and confirm it's you.
-4. Copy the token when it appears.
-
-Agent tokens last at most 90 days. Getting a new token revokes the agent's
-previous one. Before deleting yourself, delete your agents or give them another
-owner.
-
 ## Give the token to the agent
 
-Keep the token in a password manager or a secret store, and load it into the
-agent's shell before it starts, outside the conversation:
+To save the token for a repository, see
+[a coding agent that runs your app](#a-coding-agent-that-runs-your-app). To
+use it with no fallback, keep it in a password manager or a secret store, and
+load it into the agent's shell before it starts, outside the conversation:
 
 ```bash
 export DOPBASE_SERVER=https://example.dopbase.dev
@@ -110,8 +181,9 @@ dopbase --json secret get payment-service/staging DATABASE_URL
 ```
 
 With Names only, these return identifiers, names, versions, and timestamps,
-never a value. An invalid, expired, or revoked token fails without falling back
-to a saved human session.
+never a value. With `DOPBASE_TOKEN`, an invalid, expired, or revoked token
+fails without falling back to your login. A token saved for a folder
+[falls back](#a-folder-token-falls-back-to-your-login).
 
 For example, ask a coding agent:
 
@@ -123,7 +195,8 @@ names. Use metadata commands only. Do not attempt to reveal or change secrets.
 
 ## What the agent can't do
 
-A Names only token is refused when it tries to read or change values:
+In `DOPBASE_TOKEN`, a Names only token is refused when it tries to read or
+change values:
 
 ```bash
 dopbase secret get payment-service/staging DATABASE_URL --reveal
@@ -131,6 +204,9 @@ dopbase run payment-service/staging -- npm test
 printf '%s' 'replacement' | \
   dopbase secret set payment-service/staging DATABASE_URL --stdin
 ```
+
+Saved for a folder, the same token is refused for `dopbase run`, but the
+other two go through with your login, after the warning.
 
 No personal token manages people, grants, projects, or other tokens, whatever
 its level. Don't swap in a human session to get around these limits.

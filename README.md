@@ -206,11 +206,11 @@ See [server and client](https://docs.dopbase.com/guide/server-client) for the fu
   variables and writes no `.env` file. `--only` narrows that to the keys you
   name. The offline cache it keeps is encrypted, and opening it needs the same
   credential that fetched it.
-- An AI agent token can start at names only. It can list secret names and
-  compare environments, but it is refused when it reads a value or runs a
-  command with secrets. Grants go per project or per environment. A token
-  saved for a folder falls back to your login when it's refused, so use
-  `DOPBASE_TOKEN` where that must not happen. See
+- An AI agent token reaches what you grant it, per project or per
+  environment: Names only to list secret names and compare environments,
+  Read to reveal values and run commands with them, or Write to change them.
+  A token saved for a folder falls back to your login when it's refused, so
+  use `DOPBASE_TOKEN` where that must not happen. See
   [AI agent access](./docs/guide/ai-agent-access.md#a-folder-token-falls-back-to-your-login).
 - Application logs and audit events record what happened, never the values.
   The audit log is a hash chain. `dopbase audit verify` stops at the first

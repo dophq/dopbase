@@ -72,7 +72,9 @@ We recommend an AI agent account with:
 - the token saved inside the repository with `dopbase login --token`,
   choosing **this project only**.
 
-A token saved this way falls back to your login when the server refuses it.
-If you want no fallback at all, export it as `DOPBASE_TOKEN` instead. See
+A token saved this way falls back to your login when the server refuses it,
+so in that folder most commands the token can't run still run with your own
+access, after a warning. If you want no fallback at all, export it as
+`DOPBASE_TOKEN` instead. See
 [a coding agent that runs your app](./ai-agent-access#a-coding-agent-that-runs-your-app)
 for the steps and how the fallback works.

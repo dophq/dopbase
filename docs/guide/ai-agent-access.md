@@ -1,6 +1,6 @@
 ---
 title: "Give AI agents scoped access to projects"
-description: "Let an AI coding agent read Dopbase projects with a personal token or a shared AI agent account, limited to the projects, environments, and level it needs."
+description: "Give an AI coding agent its own Dopbase token with Names only, Read or Write on the projects and environments it needs, and see how a folder token falls back."
 ---
 
 # AI agent access
@@ -24,9 +24,11 @@ revoke it at any time. For an agent that works in your repository, start with
 install the official skill that teaches agents to work this way, see
 [Use Dopbase from a coding agent](./coding-agents).
 
-## What an agent should get
+## What an agent can do
 
-Give it the lowest level that does the job, on the smallest scope:
+An agent can do what its token's level allows wherever the token is granted,
+and never more than its account: **Names only**, **Read** or **Write**. Give
+it the lowest level that does the job, on the smallest scope:
 
 | The agent                                                       | Level                       | Scope                      |
 | --------------------------------------------------------------- | --------------------------- | -------------------------- |
@@ -34,14 +36,14 @@ Give it the lowest level that does the job, on the smallest scope:
 | Runs your dev server, tests or migrations with `dopbase run`    | **Read**                    | One environment            |
 | Sets or rotates secrets                                         | **Write**                   | The environment it changes |
 
-Names only lets the agent list projects, environments, secret names,
-versions, timestamps and the `.env` layout. It never sees a value.
+With Names only, the agent lists projects, environments, secret names,
+versions, timestamps and the `.env` layout, and the server refuses values.
 
 A Read token prints values with `dopbase secret get --reveal` and
 `dopbase export` without a password prompt, so the agent can see every value
 in its scope. Grant it on one environment, not the project: a grant on the
-project reaches production too. An AI agent account can go as far as Write.
-For a deployed application, use an environment-scoped
+project reaches production too. A Write token can also set, import and roll
+back secrets. For a deployed application, use an environment-scoped
 [runner token](./run-an-application) instead.
 
 ::: warning Names are sensitive too
@@ -95,12 +97,14 @@ the server refuses the folder token:
 - A token that isn't allowed to make a change (403) switches for that change.
   Dopbase prints `this project's token can't do that, so your login is used instead`.
 
-`dopbase secret get --reveal` and `dopbase export` count as changes here,
-because they fetch values with a POST request. A Names only token saved for a
-folder therefore reveals and exports values with your login, without a
-terminal or a password prompt. `dopbase run` and other reads stay refused.
-The official skill stops when it sees `your login is used instead`. Other
-agents may not.
+So in a folder where your login is saved, a command the token can't run
+usually still runs with your own access, after the warning.
+`dopbase secret get --reveal` and
+`dopbase export` count as changes here, because they send a POST request, and
+they print values without a terminal or a password prompt. Only reads sent
+with GET, such as `dopbase run` and `dopbase secret list`, stay refused. The
+official skill stops when it sees `your login is used instead`. Other agents
+may not.
 
 ### When to use DOPBASE_TOKEN instead
 
@@ -193,10 +197,11 @@ names with payment-service/staging in Dopbase and report missing or unused
 names. Use metadata commands only. Do not attempt to reveal or change secrets.
 ```
 
-## What the agent can't do
+## What a token is refused
 
-In `DOPBASE_TOKEN`, a Names only token is refused when it tries to read or
-change values:
+A token is refused anything above its level or outside its grants. In
+`DOPBASE_TOKEN`, a Names only token is refused all three of these, and a Read
+token only the last:
 
 ```bash
 dopbase secret get payment-service/staging DATABASE_URL --reveal
@@ -205,8 +210,8 @@ printf '%s' 'replacement' | \
   dopbase secret set payment-service/staging DATABASE_URL --stdin
 ```
 
-Saved for a folder, the same token is refused for `dopbase run`, but the
-other two go through with your login, after the warning.
+Saved for a folder, a refused command other than `dopbase run` goes through
+with your login, after the warning.
 
 No personal token manages people, grants, projects, or other tokens, whatever
 its level. Don't swap in a human session to get around these limits.

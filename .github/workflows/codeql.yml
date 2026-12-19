@@ -40,18 +40,24 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
 
-      # A pull request scans only the languages it changed. Pushes and the
-      # weekly run scan all three, so each base keeps a full set of results
-      # to compare pull requests with.
+      # Pushes and the weekly run scan all three, so each base keeps a full
+      # set of results to compare pull requests with. A pull request into a
+      # release branch scans only the languages it changed.
+      #
+      # A pull request into main scans all three. The code scanning rule on
+      # main blocks a merge while any configuration main has results for is
+      # missing from the pull request, so a docs-only change would never
+      # merge.
       - name: Pick the languages to scan
         id: filter
         env:
           EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
         shell: bash
         run: |
           set -euo pipefail
           all='["actions","javascript-typescript","rust"]'
-          if [[ "$EVENT_NAME" != pull_request ]]; then
+          if [[ "$EVENT_NAME" != pull_request || "$BASE_REF" == main ]]; then
             echo "languages=$all" | tee -a "$GITHUB_OUTPUT"
             exit 0
           fi

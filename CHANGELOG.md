@@ -27,7 +27,6 @@ All notable changes to Dopbase are documented in this file.
   now say so, and recommend `DOPBASE_TOKEN`, which never falls back, where
   the limit has to hold. See
   [tokens for one folder](docs/cli/configuration.md#tokens-for-one-folder).
-- README badges and links point at `dophq/dopbase`.
 
 ## 0.2.5 - 2026-12-18
 

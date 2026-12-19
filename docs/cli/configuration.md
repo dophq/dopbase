@@ -233,8 +233,9 @@ folder token is refused, Dopbase falls back to your login for that server:
 - A rejected or expired token (401) switches to your login for the rest of
   the command, with a warning.
 - A token that isn't allowed to make a change (403) switches for that change.
-  A read it isn't allowed to make stays refused, so you never read through
-  another identity without asking for it.
+  A read it isn't allowed to make stays refused, `secret get --reveal` and
+  `export` included, so you never read through another identity without
+  asking for it.
 - A command that needs a person, such as `token create`, uses your login
   when the folder holds a runner token.
 

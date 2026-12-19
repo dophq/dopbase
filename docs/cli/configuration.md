@@ -235,9 +235,10 @@ falls back to the login and prints a line containing
 - A rejected or expired token (401) switches to your login for the rest of
   the command, with a warning.
 - A token that isn't allowed to make a change (403) switches for that change.
-  A read it isn't allowed to make stays refused, `secret get --reveal` and
-  `export` included, so you never read through another identity without
-  asking for it.
+  `secret get --reveal` and `export` count as changes, because they fetch
+  values with a POST request, so a token that can't read values reveals and
+  exports them with your login, without a password prompt. Other reads stay
+  refused, such as `run`, `secret list` and `secret get` without `--reveal`.
 - A command that needs a person, such as `secret list` or `token create`,
   uses your login when the folder holds a runner token. `run` and `export`
   use the runner token and stay limited to its environment.

@@ -483,7 +483,10 @@ Dopbase does not provide a plaintext `--value` argument. With a saved login,
 `--reveal` requires interactive password confirmation on every invocation and
 cannot be bypassed with `--json`, stdin, or a confirmation flag. A personal
 token reveals without a prompt when it reaches read on the environment; a
-names-only token is refused, and so is a runner token. Without a terminal, set
+names-only token is refused, and so is a runner token. A token saved for a
+folder that is refused here uses your saved login instead, without the
+prompt; see [tokens for one folder](./configuration#tokens-for-one-folder).
+Without a terminal, set
 `DOPBASE_TOKEN` to a personal token. Reveal and deletion
 operations are explicit, permission-controlled, and audited. Normal human and
 JSON output never contains a value.
@@ -670,6 +673,9 @@ Human CLI exports require interactive password confirmation. Runner tokens can
 export only their assigned environment without a prompt, using `DOPBASE_TOKEN`
 or an encrypted saved runner credential. A personal token exports without a
 prompt when it reaches read on the environment; a names-only token is refused.
+A token saved for a folder that is refused here uses your saved login
+instead, without the prompt; see
+[tokens for one folder](./configuration#tokens-for-one-folder).
 
 Exports require a live server response. They never fall back to the encrypted
 run cache. Authentication, network, or rendering failures leave an existing

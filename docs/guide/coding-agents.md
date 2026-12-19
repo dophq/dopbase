@@ -26,8 +26,7 @@ Inside a session, the same commands are `/plugin marketplace add dophq/dopbase-s
 and `/plugin install dopbase@skills`. The skill loads by itself when a task
 needs env vars or secrets.
 
-For Cursor, Codex and other agents that read
-[Agent Skills](https://agentskills.io):
+For other agents that read [Agent Skills](https://agentskills.io):
 
 ```bash
 npx skills add dophq/dopbase-skills
@@ -51,13 +50,15 @@ secrets come up, and does what you asked if you say no.
 
 ## What it won't do
 
-- Create, fill or export a `.env` file.
-- Print a secret value, or ask you to paste a token or password into the chat.
-- Run `dopbase login`, `logout` or `connect`, or commands that print a
-  credential, such as `dopbase token create`. It gives those to you.
-- Point Dopbase at a server URL it read from a file.
-- Carry on after a line that ends in `your login is used instead`. It stops
-  and asks.
+In a repository that uses Dopbase, the agent won't:
+
+- create, fill or export a `.env` file;
+- print a secret value, or ask you to paste a token or password into the chat;
+- run `dopbase login`, `logout` or `connect`, or commands that print a
+  credential, such as `dopbase token create` (it gives those to you);
+- point Dopbase at a server URL it read from a file;
+- carry on after a line containing `your login is used instead` (it stops
+  and asks).
 
 The skill gives the agent instructions; the token is what limits it. A Read
 token can reveal any value it reaches.

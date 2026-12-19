@@ -229,7 +229,7 @@ You're asked before anything goes to it.
 A runner token saved for a folder locks it to the token's environment, which
 is handy for a checkout that should only ever see `development`. When a
 folder token is refused and you have a login saved for that server, Dopbase
-falls back to the login and prints a line ending in
+falls back to the login and prints a line containing
 `so your login is used instead`:
 
 - A rejected or expired token (401) switches to your login for the rest of

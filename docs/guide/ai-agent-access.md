@@ -68,7 +68,7 @@ so Dopbase knows which folder the token belongs to. Then, in the repository:
 dopbase login --token
 ```
 
-Paste the token at the masked prompt and choose **this project only**. Dopbase
+Choose **this project only**, then paste the token at the masked prompt. Dopbase
 encrypts it under `folders/` in your Dopbase data directory, never in the
 repository, and uses it in that folder and the folders below it. Outside a
 folder with a project file, `login --token` replaces your own login for the

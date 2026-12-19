@@ -228,15 +228,22 @@ You're asked before anything goes to it.
 
 A runner token saved for a folder locks it to the token's environment, which
 is handy for a checkout that should only ever see `development`. When a
-folder token is refused, Dopbase falls back to your login for that server:
+folder token is refused and you have a login saved for that server, Dopbase
+falls back to the login and prints a line ending in
+`so your login is used instead`:
 
 - A rejected or expired token (401) switches to your login for the rest of
   the command, with a warning.
 - A token that isn't allowed to make a change (403) switches for that change.
-  A read it isn't allowed to make stays refused, so you never read through
-  another identity without asking for it.
-- A command that needs a person, such as `token create`, uses your login
-  when the folder holds a runner token.
+  A read it isn't allowed to make stays refused, `secret get --reveal` and
+  `export` included, so you never read through another identity without
+  asking for it.
+- A command that needs a person, such as `secret list` or `token create`,
+  uses your login when the folder holds a runner token. `run` and `export`
+  use the runner token and stay limited to its environment.
+
+`DOPBASE_TOKEN` never falls back. Use it instead of a folder token when a
+script or agent must never act with your login.
 
 `dopbase logout` in such a folder removes the folder token first. Run it
 again to log out of the server itself.

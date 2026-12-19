@@ -9,7 +9,6 @@ use crate::{
   utils::private_file,
 };
 use anyhow::{Context, Result, bail};
-use reqwest::Method;
 use secret_format::ExportFormat;
 use serde_json::{Value, json};
 
@@ -47,7 +46,7 @@ pub(crate) async fn execute(
   let id = environment::env_id(&env)?;
   // Final values, as `dopbase run` gets them, unless asked for the stored text.
   let path = api::secrets::export_for(id, raw, &only);
-  let data = api.request(Method::POST, &path, None).await?;
+  let data = api.read_values(&path).await?;
   let mut entries = pick(parse_entries(&data)?, &only, allow_missing)?;
   if matches!(format, ExportFormat::Shell) {
     entries = shell_names(entries, only)?;

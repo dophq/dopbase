@@ -147,7 +147,7 @@ pub(super) async fn execute(
   }
   let mut snapshot: Snapshot = serde_json::from_value(
     api
-      .request(Method::POST, &api::secrets::export_without_files(id), None)
+      .read_values(&api::secrets::export_without_files(id))
       .await?,
   )
   // serde's message can quote a secret value from the snapshot, so it is

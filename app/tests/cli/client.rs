@@ -956,6 +956,19 @@ async fn a_read_the_folder_token_cannot_make_is_not_retried() {
 }
 
 #[tokio::test]
+async fn a_value_read_the_folder_token_cannot_make_is_not_retried() {
+  let (url, tokens) = folder_token_server(403, Method::POST).await;
+  let api = folder_client(&url, Some("dbc_login"));
+
+  let error = api
+    .read_values("/api/v1/environments/env_1/secrets/KEY/reveal")
+    .await
+    .unwrap_err();
+  assert!(error.to_string().contains("REFUSED"), "{error}");
+  assert_eq!(*tokens.lock().unwrap(), ["dpp_folder"]);
+}
+
+#[tokio::test]
 async fn a_refused_folder_token_without_a_login_is_reported() {
   let (url, tokens) = folder_token_server(401, Method::GET).await;
   let api = folder_client(&url, None);

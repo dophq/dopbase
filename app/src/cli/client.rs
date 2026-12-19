@@ -268,6 +268,24 @@ pub fn cache_slots(server: &ResolvedServer) -> Vec<String> {
   slots
 }
 
+/// Whether a request only reads. It decides if a folder token refused with
+/// 403 may retry with your login, so a read sent as POST must say so.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Access {
+  Read,
+  Change,
+}
+
+impl Access {
+  fn of(method: &Method) -> Self {
+    if matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS) {
+      Self::Read
+    } else {
+      Self::Change
+    }
+  }
+}
+
 pub struct ApiClient {
   pub base_url: String,
   client: reqwest::Client,
@@ -352,6 +370,25 @@ impl ApiClient {
       .await
   }
 
+  /// A POST that returns secret values and changes nothing, such as a
+  /// reveal or an export. A folder token refused here is not retried with
+  /// your login, as for any other read.
+  pub async fn read_values(
+    &self,
+    path: &str,
+  ) -> Result<Value> {
+    self
+      .request_with(
+        Method::POST,
+        Access::Read,
+        path,
+        None,
+        false,
+        self.request_timeout,
+      )
+      .await
+  }
+
   /// [`ApiClient::request`] for a call that copies a whole instance, such as
   /// a restore, under the transfer limit.
   pub(crate) async fn request_transfer(
@@ -391,12 +428,27 @@ impl ApiClient {
       .await
   }
 
-  /// Sends a request once, and once more with your login when the server
-  /// refuses a folder token. A refusal comes before the server changes
-  /// anything, so the retry can't apply a change twice.
   async fn request_inner(
     &self,
     method: Method,
+    path: &str,
+    body: Option<Value>,
+    classify_availability: bool,
+    limit: Duration,
+  ) -> Result<Value> {
+    let access = Access::of(&method);
+    self
+      .request_with(method, access, path, body, classify_availability, limit)
+      .await
+  }
+
+  /// Sends a request once, and once more with your login when the server
+  /// refuses a folder token. A refusal comes before the server changes
+  /// anything, so the retry can't apply a change twice.
+  async fn request_with(
+    &self,
+    method: Method,
+    access: Access,
     path: &str,
     body: Option<Value>,
     classify_availability: bool,
@@ -408,7 +460,7 @@ impl ApiClient {
       .send_once(method.clone(), path, body, classify_availability, limit)
       .await;
     match (result, retry_body) {
-      (Err(error), Some(body)) if self.falls_back(&error, &method) => {
+      (Err(error), Some(body)) if self.falls_back(&error, access) => {
         self
           .send_once(method, path, body, classify_availability, limit)
           .await
@@ -428,12 +480,12 @@ impl ApiClient {
   fn falls_back(
     &self,
     error: &anyhow::Error,
-    method: &Method,
+    access: Access,
   ) -> bool {
     let Some(status) = response_status(error) else {
       return false;
     };
-    let write = !matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS);
+    let write = access == Access::Change;
     if status == reqwest::StatusCode::UNAUTHORIZED {
       eprintln!(
         "Dopbase warning: this project's token was refused, so your login is used instead. Run `dopbase login` to replace it."

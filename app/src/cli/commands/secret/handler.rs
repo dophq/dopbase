@@ -282,11 +282,7 @@ pub(crate) async fn execute(
       let env_id = environment::env_id(&env)?;
       if reveal {
         let data = api
-          .request(
-            Method::POST,
-            &api_paths::secrets::version_reveal(env_id, &key, version),
-            None,
-          )
+          .read_values(&api_paths::secrets::version_reveal(env_id, &key, version))
           .await?;
         show_revealed(data, reveal_file, json_output)?;
       } else {
@@ -320,18 +316,16 @@ pub(crate) async fn execute(
       version: None,
     } => {
       let env = environment::resolve_environment(&api, &environment).await?;
-      let action = if reveal {
-        api_paths::secrets::reveal(environment::env_id(&env)?, &key)
+      let env_id = environment::env_id(&env)?;
+      let data = if reveal {
+        api
+          .read_values(&api_paths::secrets::reveal(env_id, &key))
+          .await?
       } else {
-        api_paths::secrets::item(environment::env_id(&env)?, &key)
+        api
+          .request(Method::GET, &api_paths::secrets::item(env_id, &key), None)
+          .await?
       };
-      let data = api
-        .request(
-          if reveal { Method::POST } else { Method::GET },
-          &action,
-          None,
-        )
-        .await?;
       if reveal {
         show_revealed(data, reveal_file, json_output)?;
       } else if json_output {

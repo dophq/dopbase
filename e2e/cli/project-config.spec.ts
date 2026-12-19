@@ -111,14 +111,26 @@ function saveFolderToken(c: Client, cwd: string, token: string) {
 }
 
 /** A Member's personal token with read on `project`. */
-async function memberToken(project: Project): Promise<string> {
+async function memberToken(
+  project: Project,
+  level: "metadata" | "read" = "read",
+): Promise<string> {
   const member = await app.make.user({ role: "Member" });
   await grant(app, member, "read", { project: project.name });
   const created = await app
-    .cli(["--json", "token", "personal", "create", "--name", app.uniq("pt")], {
-      as: member,
-      record: false,
-    })
+    .cli(
+      [
+        "--json",
+        "token",
+        "personal",
+        "create",
+        "--name",
+        app.uniq("pt"),
+        "--level",
+        level,
+      ],
+      { as: member, record: false },
+    )
     .json();
   return created.plaintextToken;
 }
@@ -1261,6 +1273,55 @@ test(
         expect(keys.map((s) => s.key)).toContain("NEW_KEY");
       },
     );
+  },
+);
+
+test(
+  "a project's names-only token can't reveal or export through your login",
+  {
+    tag: "@config",
+    annotation: about(
+      "Revealing and exporting send a POST but only read, so a token without Read is refused there instead of handing over to your login.",
+    ),
+  },
+  async () => {
+    const { project, env, where } = await environments(["development"]);
+    const token = await memberToken(project, "metadata");
+    const c = await client({ signedIn: true });
+    const dir = await repo({
+      server: app.url,
+      project: project.name,
+      environment: "development",
+    });
+    await saveFolderToken(c, dir, token).ok();
+    const reveal = await step(
+      "dopbase secret get WHERE --reveal, in the folder",
+      async () =>
+        app
+          .cliRaw(["secret", "get", env.development.ref, "WHERE", "--reveal"], {
+            env: c.env,
+            cwd: dir,
+          })
+          .fails(1),
+    );
+    await step("The reveal is refused, not run with your login", async () => {
+      expect(reveal.stderr).not.toContain("your login is used instead");
+      expect(reveal.stdout).not.toContain(where.development);
+    });
+    const exported = await step(
+      "dopbase export --stdout, in the folder",
+      async () =>
+        app
+          .cliRaw(["export", env.development.ref, "--stdout"], {
+            env: c.env,
+            cwd: dir,
+          })
+          .fails(1),
+    );
+    await step("The export is refused, not run with your login", async () => {
+      expect(exported.stderr).not.toContain("your login is used instead");
+      expect(exported.stdout).not.toContain(where.development);
+    });
   },
 );
 

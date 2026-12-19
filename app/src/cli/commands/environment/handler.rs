@@ -312,7 +312,7 @@ async fn clone_environment(
     .await?;
   let destination_id = env_id(&created)?.to_owned();
   let export = api
-    .request(Method::POST, &api_paths::secrets::export(source_id), None)
+    .read_values(&api_paths::secrets::export(source_id))
     .await
     .and_then(parse_clone_export);
   let (entries, files) = match export {

@@ -86,9 +86,10 @@ printf '%s' "$RUNNER_TOKEN" | dopbase login --token
 
 CI and deployment platforms should inject `DOPBASE_TOKEN` from their secret
 store. Authentication uses `DOPBASE_TOKEN`, then a token saved for the project
-folder, then your saved login for the server. An invalid environment
-credential stops the command; Dopbase does not fall back to a saved
-credential.
+folder, then your saved login for the server. An invalid `DOPBASE_TOKEN`
+stops the command; Dopbase does not fall back to a saved credential. A token
+saved for a folder does fall back to your login when the server refuses it.
+See [tokens for one folder](/cli/configuration#tokens-for-one-folder).
 
 `dopbase login` and `dopbase login --token` encrypt their credential in a
 file under `logins/` in the Dopbase data directory, one per server. Inside a

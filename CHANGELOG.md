@@ -13,6 +13,16 @@ All notable changes to Dopbase are documented in this file.
 - `dopbase update` tells a binary installed with npm to upgrade with
   `npm install --global dopbase@latest` instead of the install script.
 
+### Security
+
+- A token saved for a project folder could reveal and export values it
+  isn't allowed to read. `secret get --reveal` and `export` read with a POST
+  request, so a refusal handed them to your saved login, which printed the
+  values after a "your login is used instead" line. They now stay refused,
+  as `run` does. The snapshot `env edit` opens and the copy `env clone`
+  reads work the same way. See
+  [tokens for one folder](docs/cli/configuration.md#tokens-for-one-folder).
+
 ## 0.2.5 - 2026-12-18
 
 [Dopbase](https://dopbase.com) 0.2.5 is a small release.

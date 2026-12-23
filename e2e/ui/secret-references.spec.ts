@@ -34,6 +34,22 @@ async function caretToEnd(box: ReturnType<Page["getByRole"]>): Promise<void> {
 }
 
 /**
+ * Gives the reference that ends at the caret a fallback, then picks its key
+ * again. The caret ends up after the key, inside the reference.
+ */
+async function pickBeforeFallback(
+  box: ReturnType<Page["getByRole"]>,
+  list: ReturnType<Page["getByRole"]>,
+): Promise<void> {
+  await box.press("ArrowLeft");
+  await box.pressSequentially(":-x");
+  for (let presses = 0; presses < 3; presses++) await box.press("ArrowLeft");
+  await box.press("Backspace");
+  await expect(list).toBeVisible();
+  await box.press("Enter");
+}
+
+/**
  * The widths, from 320px to as wide as the box can get, where a character of
  * the coloured copy isn't where the text box has it. A caret at such a width
  * is drawn off its text. The box must hold one line, in view.
@@ -142,6 +158,12 @@ test(
       await expect(value).toHaveValue("pgsql://${DB_USER}");
       await expect(suggestions).toBeHidden();
     });
+    await step("Pick a key before a fallback: the list closes", async () => {
+      await pickBeforeFallback(value, suggestions);
+      await expect(value).toHaveValue("pgsql://${DB_USER:-x}");
+      await expect(suggestions).toBeHidden();
+      await value.fill("pgsql://${DB_USER}");
+    });
     await step(
       "Escape closes the list and leaves the dialog open",
       async () => {
@@ -173,6 +195,16 @@ test(
         "pgsql://${DB_USER}:${DB_PASS}@db:5432/app",
       );
       await expect(add.getByTestId("reference-hint")).toBeHidden();
+    });
+    await step("Undo brings DB_PASSWORD back, redo fixes it", async () => {
+      await value.press("ControlOrMeta+z");
+      await expect(value).toHaveValue(
+        "pgsql://${DB_USER}:${DB_PASSWORD}@db:5432/app",
+      );
+      await value.press("ControlOrMeta+Shift+z");
+      await expect(value).toHaveValue(
+        "pgsql://${DB_USER}:${DB_PASS}@db:5432/app",
+      );
     });
     await step("Both references are coloured in the box", async () => {
       await expect(
@@ -302,11 +334,22 @@ test(
       await expect(list).toBeHidden();
       await editor.press("End");
     });
+    await step("Pick a key before a fallback: the list closes", async () => {
+      await pickBeforeFallback(
+        editor,
+        page.getByRole("listbox", { name: "Secrets in dev" }),
+      );
+      await expect(editor).toHaveValue(/READONLY_USER=\$\{DB_USER:-x\}$/);
+      await expect(
+        page.getByRole("listbox", { name: "Secrets in dev" }),
+      ).toBeHidden();
+      await editor.press("End");
+    });
     await step("Tab adds two spaces, undo takes them out", async () => {
       await editor.press("Tab");
-      await expect(editor).toHaveValue(/READONLY_USER=\$\{DB_USER\} {2}$/);
+      await expect(editor).toHaveValue(/READONLY_USER=\$\{DB_USER:-x\} {2}$/);
       await editor.press("ControlOrMeta+z");
-      await expect(editor).toHaveValue(/READONLY_USER=\$\{DB_USER\}$/);
+      await expect(editor).toHaveValue(/READONLY_USER=\$\{DB_USER:-x\}$/);
     });
     await step(
       "Move through the finished ${DB_USER} with the keys",

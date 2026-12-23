@@ -21,7 +21,8 @@ export function typeText(el: HTMLTextAreaElement, text: string): boolean {
   el.focus();
   el.setSelectionRange(start, old.length - same);
   const typed = text.slice(start, text.length - same);
-  return document.execCommand?.("insertText", false, typed) ?? false;
+  document.execCommand?.("insertText", false, typed);
+  return el.value === text;
 }
 
 /** Whether an `input` event came from undo or redo and not from typing. */

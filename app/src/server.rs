@@ -813,11 +813,15 @@ fn embedded_asset(path: &str) -> Option<Response> {
     header::CONTENT_TYPE,
     HeaderValue::from_str(mime.as_ref()).ok()?,
   );
-  // Vite puts a hash of the content in every name under `assets/`, so those
-  // files never change. The ones from `ui/public` keep their name.
+  // Vite puts a hash of the content in the name of every file directly under
+  // `assets/`, so those never change. The rest may keep their name when they
+  // do.
+  let hashed = key
+    .strip_prefix("assets/")
+    .is_some_and(|name| !name.contains('/'));
   let cache = if key == "index.html" {
     "no-cache"
-  } else if key.starts_with("assets/") {
+  } else if hashed {
     "public, max-age=31536000, immutable"
   } else {
     "public, max-age=3600"

@@ -24,6 +24,13 @@ All notable changes to Dopbase are documented in this file.
   environment first, and offers the import only for a new project.
 - The error for a missing default environment now points to `dopbase init`.
 
+### Fixed
+
+- In the `.env` editor and the **Value** box, moving the cursor through a
+  finished `${KEY}` no longer opens the key list, which took over the arrow
+  keys and Enter. Picking a key there replaces the whole name.
+- The cursor in both stays on its text when a long value with references wraps.
+
 ## 0.2.5 - 2026-12-18
 
 [Dopbase](https://dopbase.com) 0.2.5 is a small release.

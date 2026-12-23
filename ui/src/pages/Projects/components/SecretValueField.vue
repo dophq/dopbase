@@ -23,7 +23,7 @@ import { DbExpand } from "~/components/ui";
  *
  * A transparent textarea sits over a coloured copy of its text, the way
  * `EnvFileEditor` does it. Both share the same font, size and padding, so
- * they wrap the same. Presentation-only: the parent owns the value.
+ * `code-wrap` makes them wrap the same. Presentation-only: the parent owns the value.
  */
 const props = withDefaults(
   defineProps<{
@@ -174,7 +174,7 @@ function useKey(from: string, to: string): void {
           <!-- The coloured copy. It sets the height; the textarea covers it. -->
           <div
             aria-hidden="true"
-            class="value-text min-h-[7.25rem] whitespace-pre-wrap break-words pb-2.5 pl-3.5 pr-3.5 pt-1 font-mono text-base leading-relaxed text-ink-strong sm:text-xs"
+            class="value-text code-wrap min-h-[7.25rem] whitespace-pre-wrap break-words pb-2.5 pl-3.5 pt-1 font-mono text-base leading-relaxed text-ink-strong sm:text-xs"
             data-testid="secret-value-overlay">
             <template v-if="split"
               ><span
@@ -226,7 +226,7 @@ function useKey(from: string, to: string): void {
             :aria-activedescendant="
               showList ? `${listId}-${active}` : undefined
             "
-            class="value-text absolute inset-0 h-full w-full resize-none overflow-hidden bg-transparent pb-2.5 pl-3.5 pr-3.5 pt-1 font-mono text-base leading-relaxed text-transparent caret-ink-strong outline-none selection:bg-accent-soft placeholder:text-ink-faint disabled:cursor-default sm:text-xs"
+            class="value-text code-wrap absolute inset-0 h-full w-full resize-none overflow-hidden bg-transparent pb-2.5 pl-3.5 pt-1 font-mono text-base leading-relaxed text-transparent caret-ink-strong outline-none selection:bg-accent-soft placeholder:text-ink-faint disabled:cursor-default sm:text-xs"
             @input="onInput"
             @keydown="onKeydown"
             @keyup="track"
@@ -293,5 +293,7 @@ function useKey(from: string, to: string): void {
 <style scoped>
 .value-text {
   font-variant-ligatures: none;
+  --code-left: 0.875rem;
+  --code-right: 0.875rem;
 }
 </style>

@@ -345,7 +345,7 @@ defineExpose({ focus });
     <!-- Code area: gutter column + tokenized highlight overlay, on the
          darker canvas so the editor reads as a distinct surface. -->
     <div class="max-h-[26rem] min-h-[12rem] overflow-y-auto bg-canvas">
-      <div class="relative">
+      <div class="relative [--code-left:6ch] [--code-right:1ch]">
         <!-- Highlight overlay: gutter number + tokens per logical line. -->
         <div
           aria-hidden="true"
@@ -363,7 +363,7 @@ defineExpose({ focus });
               "
               >{{ line + 1 }}</span
             ><span
-              class="min-w-0 flex-1 whitespace-pre-wrap break-words pr-[1ch]"
+              class="code-wrap min-w-0 flex-1 whitespace-pre-wrap break-words"
               :class="line + 1 === caretLine ? 'bg-raised' : ''"
               ><template v-if="caretLineParts && line + 1 === caretLine"
                 ><span
@@ -406,7 +406,7 @@ defineExpose({ focus });
           :aria-activedescendant="
             suggestions.length > 0 ? `${listId}-${active}` : undefined
           "
-          class="absolute inset-0 w-full resize-none overflow-hidden whitespace-pre-wrap break-words bg-transparent py-3 pr-[1ch] font-mono text-xs leading-relaxed text-transparent caret-accent-strong outline-none selection:bg-accent-soft placeholder:text-ink-faint disabled:opacity-50"
+          class="code-wrap absolute inset-0 w-full resize-none overflow-hidden whitespace-pre-wrap break-words bg-transparent py-3 font-mono text-xs leading-relaxed text-transparent caret-accent-strong outline-none selection:bg-accent-soft placeholder:text-ink-faint disabled:opacity-50"
           :style="{ paddingLeft: `${GUTTER_CH}ch` }"
           @input="onInput"
           @keydown="onKeydown"

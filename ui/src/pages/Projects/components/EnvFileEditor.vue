@@ -392,8 +392,11 @@ defineExpose({ focus });
   <div
     data-testid="env-editor"
     data-fill-page
-    class="flex flex-1 flex-col overflow-hidden rounded-card border bg-panel transition-colors focus-within:border-accent"
-    :class="issues.length > 0 ? 'border-crit/60' : 'border-line'">
+    class="flex flex-col overflow-hidden rounded-card border bg-panel transition-colors focus-within:border-accent"
+    :class="[
+      height === null ? 'flex-1' : '',
+      issues.length > 0 ? 'border-crit/60' : 'border-line',
+    ]">
     <!-- Editor tab bar: filename + dirty dot + context, editor chrome. -->
     <div
       class="flex items-center gap-2 border-b border-line-soft bg-panel px-3 py-2">

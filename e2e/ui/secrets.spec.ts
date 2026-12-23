@@ -683,6 +683,10 @@ test(
       await page.mouse.up();
       expect(await areaHeight()).toBeCloseTo(full - 200, 0);
     });
+    await step("The whole editor gets shorter with it", async () => {
+      const editorBox = (await page.getByTestId("env-editor").boundingBox())!;
+      expect(Math.round(editorBox.y + editorBox.height)).toBe(900 - 24 - 200);
+    });
     await step(
       "Turn Wrap lines off: a long line runs off the side",
       async () => {

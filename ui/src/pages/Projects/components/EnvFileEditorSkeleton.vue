@@ -40,7 +40,8 @@ const STAGGER_MS = 120;
     data-testid="env-editor-skeleton"
     aria-busy="true"
     data-fill-page
-    class="flex flex-1 flex-col overflow-hidden rounded-card border border-line bg-panel">
+    class="flex flex-col overflow-hidden rounded-card border border-line bg-panel"
+    :class="height === null ? 'flex-1' : ''">
     <div
       aria-hidden="true"
       class="flex items-center gap-2 border-b border-line-soft bg-panel px-3 py-2">

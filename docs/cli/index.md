@@ -54,8 +54,8 @@ See [environment variables](./environment-variables) for every supported
 1. Run `dopbase server start` and complete first-run setup, or use another Dopbase server.
 2. Use implicit localhost or select another server with `dopbase connect`.
 3. Authenticate with `dopbase login` or a scoped runner token.
-4. Run `dopbase init` from a directory with a `.env`, or pass a target and file explicitly.
-5. Pass an environment reference to secret, import, export, or run commands.
+4. Run `dopbase init` in your application folder to link it to an environment, new or existing.
+5. Run secret, import, export, or run commands there, or pass an environment reference to use another one.
 
 ## Output and secrets
 

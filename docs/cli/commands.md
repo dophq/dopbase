@@ -215,39 +215,65 @@ reference out. They then use `DOPBASE_ENV`, the
 project is set, in the project file or with the saved default, a bare name
 such as `staging` means an environment of that project.
 
-## Bootstrap a project
+## Set up a folder
 
-`init` creates a project, its first environment, and its secrets in one
-operation:
+`init` links the folder it runs in to an environment by writing a
+`dopbase.json` with the server, project and environment. Commands you run
+there can then leave the environment out. See
+[Project file](./configuration#project-file).
 
 ```bash
 dopbase init
+dopbase init payment-service/development
+```
+
+Without arguments, `init` checks the server and login, then asks for a
+`project/environment`. What happens next depends on what the server has:
+
+| On the server                               | What `init` does                                                                                      |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| The environment exists                      | Links the folder. Nothing changes on the server.                                                      |
+| The project exists, the environment doesn't | Asks before it creates the environment, then links the folder.                                        |
+| You have no project with that name          | Asks before it creates the project and environment, offers to import `./.env`, then links the folder. |
+
+You don't need a `.env`. If there is one and the project is new, `init` shows
+how many variables it found and asks whether to import them. A check of the
+key names estimates how many may be sensitive, without using or printing their
+values. If you say yes, every variable is imported. Afterwards Dopbase asks
+whether to delete `.env`, with Yes selected by default. It keeps the file if
+it changed after Dopbase read it, and never edits `.gitignore`.
+
+For a project that already exists, `init` leaves `.env` alone and prints the
+`dopbase import` command that adds it.
+
+When a different project file is already in the folder, `init` asks before
+replacing it. If the file already links the same environment, it stays as it
+is.
+
+### In scripts
+
+Without a terminal, or with `--json`, `init PROJECT_NAME/ENVIRONMENT_NAME`
+only links the folder. It exits with 1 and creates nothing when the
+environment doesn't exist or you can't open it. It also exits with 1 when a
+different project file is in the folder, and prints what to put in it.
+
+To create a project from a script, pass its secrets with `--from`:
+
+```bash
 dopbase init payment-service/development --from .env
 dopbase init worker/development --from secrets.json
 cat secrets.yml | dopbase init storefront/development --from - --format yaml
 ```
 
-Run `dopbase init` without arguments from a directory that contains `.env`.
-The CLI checks the server and login, shows the number of variables it found,
-and asks for a new `project/environment` target. A key-name check estimates how
-many variables may be sensitive without using or printing their values. All
-variables are imported.
+`--from` reads dotenv, JSON, YAML or TOML, and fails if the project already
+exists. Dopbase checks the whole file, then creates the project, environment
+and secrets in one step, so a failed request can't leave a partial project.
+If a different project file is in the folder, it stays there and `init` prints
+what to put in it. The command still exits with 0, because the project was
+created.
 
-After a successful interactive import, Dopbase asks whether to delete `.env`.
-Yes is selected by default. The file is kept if it changed after Dopbase read
-it, and the command never edits `.gitignore`.
-
-Use the explicit form for scripts, stdin, JSON, YAML, TOML, or machine-readable
-output. Both modes validate the complete file before changing server state.
-The project, environment, and secrets are created atomically, so a failed
-request cannot leave a partial project. Terminal output never includes secret
-values.
-
-After the import, `init` links the folder it ran in by writing a
-`dopbase.json` with the server, project and environment, and `--json` output
-names it in `projectFile`. When a project file is already there, `init` asks
-before replacing it, or without a terminal leaves it alone and prints what to
-put in it. See [Project file](./configuration#project-file).
+`--json` output names the project file in `projectFile`. Terminal output never
+includes secret values.
 
 ## Project commands
 

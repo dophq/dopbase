@@ -87,7 +87,7 @@ reaches only the secrets you grant it.
    and open the setup link it prints to create the root account. The CLI
    talks to this local server by default.
 
-3. Sign in, import your `.env` and run your app from the project folder:
+3. Sign in, set up the project folder and run your app from it:
 
    ```bash
    dopbase login
@@ -95,9 +95,9 @@ reaches only the secrets you grant it.
    dopbase run my-app/development -- npm start
    ```
 
-   `init` asks for a name like `my-app/development` and stores each line of
-   `.env` as an encrypted secret. `run` hands them to your app as environment
-   variables and writes no `.env` file.
+   `init` asks for a name like `my-app/development`, creates it if it's new,
+   and offers to store each line of `.env` as an encrypted secret. `run` hands
+   them to your app as environment variables and writes no `.env` file.
 
 The [quick-start guide](https://docs.dopbase.com/guide/quick-start) covers each step in
 detail, and [server setup](https://docs.dopbase.com/cli/setup) covers setup without a
@@ -266,7 +266,7 @@ Commands:
   status   Show the active server, connection state, login, and default environment
   login    Authenticate with the active server
   logout   End the saved login on the server that issued it and remove it
-  init     Create a project, its first environment, and import secrets
+  init     Link this folder to an environment, creating the project if needed
   project  Manage projects (create, list, show, rename, delete)
   env      Manage environments inside a project (create, clone, edit, list, rename, delete)
   secret   Manage secrets in an environment (list, set, get, delete, history, rollback)

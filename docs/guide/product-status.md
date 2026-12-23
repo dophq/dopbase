@@ -13,7 +13,8 @@ documentation, and SQLite storage in one executable.
 
 - Projects, environments, and individually managed secrets
 - Encryption before persistence with separate master-key material
-- Guided project and environment creation from `./.env` through `dopbase init`
+- Guided folder setup through `dopbase init`, which links an existing project
+  or creates one, with an optional import of `./.env`
 - dotenv, JSON, YAML, and TOML import and export through the CLI, plus Docker
   env-file and shell export, with `--only` to send just the keys you name
 - A committed `dopbase.json` or `dopbase.toml` that picks the server, project

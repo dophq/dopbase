@@ -136,6 +136,27 @@ describe("insertReference", () => {
       caret: 10,
     });
   });
+
+  it("replaces the whole name when the caret is inside a finished reference", () => {
+    expect(insertReference("a ${user} b", 5, 2, "user_id")).toEqual({
+      text: "a ${user_id} b",
+      caret: 12,
+    });
+  });
+
+  it("keeps the fallback of the reference it renames", () => {
+    expect(insertReference("${port:-5432}", 4, 0, "DB_PORT")).toEqual({
+      text: "${DB_PORT:-5432}",
+      caret: 9,
+    });
+  });
+
+  it("leaves text after an unfinished reference alone", () => {
+    expect(insertReference("${DB_host", 5, 0, "DB_USER")).toEqual({
+      text: "${DB_USER}host",
+      caret: 10,
+    });
+  });
 });
 
 describe("closestKey", () => {

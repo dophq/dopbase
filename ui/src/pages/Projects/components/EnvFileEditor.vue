@@ -161,12 +161,17 @@ function syncCaret(el: HTMLTextAreaElement): void {
 
 /* Key suggestions after `${`, under the line being typed on. */
 const focused = ref(false);
-const dismissed = ref(false);
+/**
+ * The list opens from typing only, and moving the caret closes it. It takes
+ * the arrow keys and Enter, so a list that opened as the caret passed through
+ * a finished `${KEY}` would trap the caret there.
+ */
+const typing = ref(false);
 const active = ref(0);
 const listId = `${useId()}-suggestions`;
 
 const openReference = computed(() => {
-  if (!props.references || !focused.value || dismissed.value) return null;
+  if (!props.references || !focused.value || !typing.value) return null;
   return openReferenceAt(props.modelValue, caretIndex.value);
 });
 const suggestions = computed(() => {
@@ -257,7 +262,7 @@ function onSuggestionKey(event: KeyboardEvent): boolean {
   }
   if (event.key === "Escape") {
     event.preventDefault();
-    dismissed.value = true;
+    typing.value = false;
     return true;
   }
   return false;
@@ -269,7 +274,10 @@ function useKey(from: string, to: string): void {
 }
 
 function onCaretMove(event: Event): void {
-  syncCaret(event.target as HTMLTextAreaElement);
+  const el = event.target as HTMLTextAreaElement;
+  // The keyup and select events that follow typing report the same caret.
+  if (el.selectionStart !== caretIndex.value) typing.value = false;
+  syncCaret(el);
   if (active.value >= suggestions.value.length) active.value = 0;
 }
 
@@ -277,7 +285,7 @@ const textarea = ref<HTMLTextAreaElement | null>(null);
 
 function onInput(event: Event): void {
   const el = event.target as HTMLTextAreaElement;
-  dismissed.value = false;
+  typing.value = true;
   active.value = 0;
   emit("update:modelValue", el.value);
   syncCaret(el);

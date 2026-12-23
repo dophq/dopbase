@@ -263,6 +263,18 @@ describe("SecretValueField", () => {
     expect(value.value).toBe("${DB_PASS}");
   });
 
+  it("leaves the arrow keys to the caret inside a finished reference", async () => {
+    mount("pgsql://${DB_USER}@db");
+    const el = textarea();
+    el.focus();
+    el.setSelectionRange(12, 12);
+    el.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true }));
+    await nextTick();
+
+    expect(options()).toEqual([]);
+    expect(key("ArrowDown").defaultPrevented).toBe(false);
+  });
+
   it("closes the list on blur", async () => {
     mount();
     await type("${DB_");

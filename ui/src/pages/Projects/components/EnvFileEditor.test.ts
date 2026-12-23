@@ -194,6 +194,53 @@ describe("EnvFileEditor keys, issues and chrome", () => {
     expect(options()).toHaveLength(0);
   });
 
+  /** Moves the caret the way a click or an arrow key does. */
+  async function moveCaret(to: number): Promise<void> {
+    input().setSelectionRange(to, to);
+    input().dispatchEvent(new KeyboardEvent("keyup", { bubbles: true }));
+    await nextTick();
+  }
+
+  const finished = "user=app\nuser_id=7\nDB_URL='pg://${user}@db'";
+  const insideUser = finished.indexOf("${user}") + "${us".length;
+
+  it("stays closed when the caret moves into a finished reference", async () => {
+    await mountPlain(finished);
+    input().focus();
+
+    await moveCaret(insideUser);
+
+    expect(options()).toHaveLength(0);
+  });
+
+  it("leaves the arrow keys to the caret inside a finished reference", async () => {
+    await mountPlain(finished);
+    input().focus();
+    await moveCaret(insideUser);
+
+    // dispatchEvent returns false when a handler took the key.
+    expect(key("ArrowDown")).toBe(true);
+  });
+
+  it("closes the suggestions when the caret moves away and back", async () => {
+    await mountPlain("");
+    await type(draft);
+
+    await moveCaret(0);
+    await moveCaret(draft.length);
+
+    expect(options()).toHaveLength(0);
+  });
+
+  it("keeps the suggestions open on the keyup of the key just typed", async () => {
+    await mountPlain("");
+    await type(draft);
+
+    await moveCaret(draft.length);
+
+    expect(options()).toHaveLength(3);
+  });
+
   it("splits the caret's line around the caret while suggestions show", async () => {
     await mountPlain("");
     await type("A_ONE=1\nX=${A_ tail", "A_ONE=1\nX=${A_".length);

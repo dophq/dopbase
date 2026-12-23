@@ -62,14 +62,15 @@ const unknown = computed(() =>
     .map((name) => ({ name, closest: closestKey(name, props.keys) })),
 );
 
-/* Suggestions follow the caret. Escape hides them until the text changes. */
+/* Suggestions open from typing. Escape or moving the caret closes them, so
+   the arrow keys and Enter work normally inside a finished `${KEY}`. */
 const caret = ref(0);
 const focused = ref(false);
-const dismissed = ref(false);
+const typing = ref(false);
 const active = ref(0);
 
 const open = computed(() => {
-  if (!focused.value || dismissed.value) return null;
+  if (!focused.value || !typing.value) return null;
   return openReferenceAt(props.modelValue, caret.value);
 });
 const suggestions = computed(() =>
@@ -91,13 +92,15 @@ watch([showList, caret, () => props.modelValue], () => place(), {
 function track(): void {
   const el = textarea.value;
   if (!el) return;
+  // The keyup and select events that follow typing report the same caret.
+  if (el.selectionStart !== caret.value) typing.value = false;
   caret.value = el.selectionStart;
   if (active.value >= suggestions.value.length) active.value = 0;
 }
 
 function onInput(event: Event): void {
   const el = event.target as HTMLTextAreaElement;
-  dismissed.value = false;
+  typing.value = true;
   active.value = 0;
   emit("update:modelValue", el.value);
   caret.value = el.selectionStart;
@@ -143,7 +146,7 @@ function onKeydown(event: KeyboardEvent): void {
     // Closes the list, not the dialog around it.
     event.preventDefault();
     event.stopPropagation();
-    dismissed.value = true;
+    typing.value = false;
   }
 }
 

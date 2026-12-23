@@ -229,6 +229,21 @@ test(
       await expect(list).toBeHidden();
       await expect(editor).toHaveValue(/READONLY_USER=\$\{DB_USER\}$/);
     });
+    await step(
+      "Move through the finished ${DB_USER} with the keys",
+      async () => {
+        const list = page.getByRole("listbox", { name: "Secrets in dev" });
+        const line = () => page.getByTestId("env-editor").getByText(/^Ln \d+/);
+        const before = await editor.inputValue();
+        for (let presses = 0; presses < 4; presses++)
+          await editor.press("ArrowLeft");
+        await expect(list).toBeHidden();
+        const at = Number((await line().innerText()).match(/\d+/)![0]);
+        await editor.press("ArrowUp");
+        await expect(line()).toHaveText(new RegExp(`^Ln ${at - 1},`));
+        expect(await editor.inputValue()).toBe(before);
+      },
+    );
     await step("References to keys in the draft are coloured", async () => {
       await expect(
         page.getByTestId("env-editor").locator(".text-accent-strong", {

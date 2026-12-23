@@ -179,7 +179,7 @@ pub enum Command {
     #[command(subcommand)]
     command: Option<ClientCommand>,
   },
-  /// Create a project, its first environment, and import secrets.
+  /// Link this folder to an environment, creating the project if needed.
   #[command(after_help = init::HELP)]
   Init(InitArgs),
   /// Manage projects (create, list, show, rename, delete).

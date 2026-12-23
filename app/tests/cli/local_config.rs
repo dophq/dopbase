@@ -320,6 +320,7 @@ fn no_environment_anywhere_says_how_to_set_one() {
     .unwrap_err()
     .to_string();
   assert!(message.contains("dopbase.json"), "{message}");
+  assert!(message.contains("dopbase init"), "{message}");
   assert!(
     message.contains("dopbase env default <ENVIRONMENT_REF>"),
     "{message}"

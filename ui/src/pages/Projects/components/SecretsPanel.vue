@@ -6,6 +6,7 @@ import { COPY_BLOCKED } from "./SecretKeySelection.controller";
 import { useImportSecretsDialogController } from "./ImportSecretsDialog.controller";
 import EnvFileEditor from "./EnvFileEditor.vue";
 import EnvFileEditorSkeleton from "./EnvFileEditorSkeleton.vue";
+import GeneratorSheet from "./GeneratorSheet.vue";
 import FirstRunChecklist from "./FirstRunChecklist.vue";
 import EmptyEnvironmentStart from "./EmptyEnvironmentStart.vue";
 import CopySecretsDialog from "./CopySecretsDialog.vue";
@@ -207,6 +208,7 @@ const discardTarget = ref<PanelView | null>(null);
 watch(environmentIdRef, () => {
   view.value = "table";
   discardTarget.value = null;
+  showGenerator.value = false;
 });
 
 function switchView(next: PanelView): void {
@@ -229,6 +231,21 @@ function confirmDiscardSwitch(): void {
   const next = discardTarget.value;
   discardTarget.value = null;
   if (next !== null) commitSwitch(next);
+}
+
+const editor = ref<InstanceType<typeof EnvFileEditor> | null>(null);
+const showGenerator = ref(false);
+/** The editor line the generated value goes on, read when the sheet opens. */
+const generatorLine = ref<number | null>(null);
+
+function openGenerator(): void {
+  generatorLine.value = editor.value?.insertionLine() ?? null;
+  showGenerator.value = true;
+}
+
+function insertGenerated(value: string): void {
+  showGenerator.value = false;
+  void editor.value?.insertText(value);
 }
 
 const diffGroups = computed(() => {
@@ -378,6 +395,14 @@ async function confirmDelete(): Promise<void> {
           </template>
         </div>
         <div v-else class="flex w-full justify-end gap-2 @md:w-auto">
+          <DbButton
+            class="@max-md:flex-1"
+            :disabled="editorSaving || editorContent === null"
+            data-testid="env-editor-generate"
+            @click="openGenerator">
+            <KeyIcon class="h-4 w-4" />
+            Generate
+          </DbButton>
           <DbButton
             variant="ghost"
             class="@max-md:flex-1"
@@ -567,6 +592,7 @@ async function confirmDelete(): Promise<void> {
           </button>
         </DbAlert>
         <EnvFileEditor
+          ref="editor"
           v-model="editorContent"
           :issues="editorIssues"
           :disabled="editorSaving"
@@ -625,6 +651,12 @@ async function confirmDelete(): Promise<void> {
         </div>
       </template>
     </template>
+
+    <GeneratorSheet
+      :open="showGenerator"
+      :line="generatorLine"
+      @insert="insertGenerated"
+      @close="showGenerator = false" />
 
     <!-- Create / edit secret -->
     <SecretFormDialog

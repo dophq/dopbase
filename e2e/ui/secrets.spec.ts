@@ -940,3 +940,73 @@ test(
     });
   },
 );
+
+test(
+  "generate a password in the .env editor and save it",
+  {
+    tag: "@secrets",
+    annotation: about(
+      "Generate in the Editor view makes a password in the browser. Before a line is picked it can only be copied. Insert puts it at the caret and undo takes it out, a length under 16 is refused, and after Save and Apply changes, Reveal shows the same value.",
+    ),
+  },
+  async ({ page }) => {
+    const env = await app.make.environment();
+    await app.make.secret(env, "EXISTING_KEY");
+    await app.signIn(page);
+    await confirmPasswordWhenAsked(page);
+    const editor = page.getByRole("textbox", { name: "Edit .env content" });
+    const sheet = dialog(page, "Generate a value");
+    const value = sheet.getByTestId("generator-value");
+    let draft = "";
+    let password = "";
+
+    await step("Open the Editor view and click Generate", async () => {
+      await page.goto(secretsUrl(env));
+      await page.getByRole("radio", { name: "Editor" }).click();
+      await expect(editor).toHaveValue(/EXISTING_KEY=/);
+      await page.getByRole("button", { name: "Generate" }).click();
+    });
+    await step("No line is picked yet: Insert is off, Copy works", async () => {
+      await expect(value).toHaveText(/^\S{32}$/);
+      await expect(sheet.getByTestId("generator-insert")).toBeDisabled();
+      await expect(sheet.getByTestId("generator-copy")).toBeEnabled();
+      await sheet.getByRole("button", { name: "Close" }).click();
+    });
+    await step("Add SMTP_PASSWORD= on line 2 and click Generate", async () => {
+      draft = `${(await editor.inputValue()).trimEnd()}\nSMTP_PASSWORD=`;
+      await editor.fill(draft);
+      await page.getByRole("button", { name: "Generate" }).click();
+    });
+    await step("A length of 8 is refused, 40 makes a password", async () => {
+      await sheet.getByLabel("Length").fill("8");
+      await expect(value).toHaveText("");
+      await expect(sheet.getByTestId("generator-insert")).toBeDisabled();
+      await sheet.getByLabel("Length").fill("40");
+      await expect(value).toHaveText(/^\S{40}$/);
+      password = (await value.textContent()) ?? "";
+      app.secrets.add(password);
+    });
+    await step("Insert at line 2", async () => {
+      await sheet.getByRole("button", { name: "Insert at line 2" }).click();
+      await expect(sheet).toBeHidden();
+      await expect(editor).toHaveValue(`${draft}${password}`);
+      await expect(editor).toBeFocused();
+    });
+    await step("Undo takes the password out, redo puts it back", async () => {
+      await editor.press("ControlOrMeta+z");
+      await expect(editor).toHaveValue(draft);
+      await editor.press("ControlOrMeta+Shift+z");
+      await expect(editor).toHaveValue(`${draft}${password}`);
+    });
+    await step("Save and apply the changes", async () => {
+      await page.getByRole("button", { name: "Save", exact: true }).click();
+      await page.getByRole("button", { name: "Apply changes" }).click();
+      await expect(page.getByTestId("env-editor-diff")).toBeHidden();
+    });
+    await step("Back in the table, Reveal shows the same value", async () => {
+      await page.getByRole("radio", { name: "Table" }).click();
+      await page.getByRole("button", { name: "Reveal SMTP_PASSWORD" }).click();
+      await expectRevealed(page, password);
+    });
+  },
+);

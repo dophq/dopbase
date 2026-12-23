@@ -29,6 +29,8 @@ All notable changes to Dopbase are documented in this file.
 - The error for a missing default environment now points to `dopbase init`.
 - The `.env` editor fills the window. Drag the bar under it to change the
   height; your browser remembers it.
+- The Admin UI downloads less than half as much on a first visit. Its pages,
+  scripts and styles are now compressed. API answers never are.
 
 ### Fixed
 

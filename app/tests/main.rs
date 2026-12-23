@@ -962,6 +962,47 @@ async fn main_script(router: &Router) -> String {
   format!("{}.js", &page[start..end])
 }
 
+/// The `content-encoding` of an answer to a client that takes `accepts`.
+async fn encoding(
+  router: &Router,
+  path: &str,
+  accepts: &str,
+) -> Option<String> {
+  let request = Request::builder()
+    .uri(path)
+    .header(header::ACCEPT_ENCODING, accepts)
+    .body(Body::empty())
+    .unwrap();
+  let response = router.clone().oneshot(request).await.unwrap();
+  let encoding = response.headers().get(header::CONTENT_ENCODING)?;
+  Some(encoding.to_str().unwrap().to_owned())
+}
+
+#[tokio::test]
+async fn admin_text_files_are_compressed_for_browsers_that_take_gzip() {
+  let (_directory, state, router) = test_app().await;
+  let script = main_script(&router).await;
+  for path in ["/", script.as_str(), "/favicon.svg"] {
+    assert_eq!(
+      encoding(&router, path, "gzip, br").await.as_deref(),
+      Some("gzip"),
+      "{path}"
+    );
+  }
+  assert_eq!(encoding(&router, &script, "identity").await, None);
+  state.db.close().await;
+}
+
+/// The unknown route is answered by the handler that serves the files.
+#[tokio::test]
+async fn api_answers_and_photos_are_never_compressed() {
+  let (_directory, state, router) = test_app().await;
+  for path in ["/api/v1/health", "/api/v1/no-such-route", "/og-image.jpg"] {
+    assert_eq!(encoding(&router, path, "gzip, br").await, None, "{path}");
+  }
+  state.db.close().await;
+}
+
 #[tokio::test]
 async fn validation_uses_required_error_map() {
   let (_directory, state, router) = test_app().await;

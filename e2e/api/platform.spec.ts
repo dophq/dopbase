@@ -76,6 +76,62 @@ test(
 );
 
 test(
+  "the Admin UI's files are compressed and cached, API answers are neither",
+  {
+    tag: "@smoke",
+    annotation: about(
+      "A browser that takes compression gets the page, its scripts and styles compressed, and reads the same content as without. Files under /assets/, fonts included, have a hash of their content in their name, so the browser keeps them for a year. The icon keeps its name when it changes, so it is kept for an hour. An API answer is never compressed or cached.",
+    ),
+  },
+  async ({ request }) => {
+    const get = async (path: string, accepts = "gzip, br") => {
+      const res = await request.get(path, {
+        headers: { "accept-encoding": accepts },
+      });
+      expect(res.status(), path).toBe(200);
+      return {
+        body: await res.text(),
+        encoding: res.headers()["content-encoding"],
+        cache: res.headers()["cache-control"],
+      };
+    };
+    const year = "public, max-age=31536000, immutable";
+    const page = await step("The page is asked for every time", async () => {
+      const res = await get("/");
+      expect(res).toMatchObject({ encoding: "gzip", cache: "no-cache" });
+      return res.body;
+    });
+    const script = page.match(/\/assets\/[^"]+\.js/)![0];
+    const style = page.match(/\/assets\/index-[^"]+\.css/)![0];
+    await step("A script reads the same compressed or not", async () => {
+      const plain = await get(script, "identity");
+      expect(plain.encoding).toBeUndefined();
+      expect(plain.cache).toBe(year);
+      expect(await get(script)).toEqual({ ...plain, encoding: "gzip" });
+    });
+    await step("A font is kept for a year and not compressed", async () => {
+      const css = await get(style);
+      expect(css).toMatchObject({ encoding: "gzip", cache: year });
+      const font = await get(css.body.match(/\/assets\/[^")]+\.woff2/)![0]);
+      expect(font.encoding).toBeUndefined();
+      expect(font.cache).toBe(year);
+    });
+    await step("The icon is kept for an hour", async () => {
+      const icon = await get("/favicon.svg");
+      expect(icon).toMatchObject({
+        encoding: "gzip",
+        cache: "public, max-age=3600",
+      });
+    });
+    await step("An API answer is neither compressed nor cached", async () => {
+      const health = await get("/api/v1/health");
+      expect(health.encoding).toBeUndefined();
+      expect(health.cache).toBe("no-store");
+    });
+  },
+);
+
+test(
   "status page and on-demand checks",
   {
     tag: "@smoke",

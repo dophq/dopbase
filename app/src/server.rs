@@ -14,14 +14,17 @@ use anstyle::{AnsiColor, Color, Effects, Style};
 use anyhow::{Context, Result};
 use axum::{
   Router,
+  body::HttpBody,
   extract::DefaultBodyLimit,
-  http::{HeaderName, Request, StatusCode, Uri},
+  handler::Handler,
+  http::{self, HeaderName, Request, StatusCode, Uri, header},
   middleware,
   middleware::Next,
   response::{IntoResponse, Response},
 };
 use sentry::integrations::tower::NewSentryLayer;
 use tower_http::{
+  compression::{CompressionLayer, Predicate},
   request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer},
   trace::TraceLayer,
 };
@@ -151,7 +154,9 @@ pub fn router(state: AppState) -> Router {
     router = router.merge(SwaggerUi::new(api::docs::UI).url(api::docs::OPENAPI, openapi));
   }
   let router = router
-    .fallback(static_fallback)
+    // Only here, so nothing the API answers is ever compressed: with a
+    // secret in the body, the compressed size can give the secret away.
+    .fallback(static_fallback.layer(CompressionLayer::new().compress_when(CompressibleFile)))
     .layer(DefaultBodyLimit::max(3 * 1024 * 1024))
     .layer(middleware::from_fn(request_timeout))
     .layer(middleware::from_fn(middlewares::cli_version::check))
@@ -792,7 +797,7 @@ fn looks_like_asset(path: &str) -> bool {
 }
 
 fn embedded_asset(path: &str) -> Option<Response> {
-  use axum::http::{HeaderValue, header};
+  use axum::http::HeaderValue;
   let key = path.trim_start_matches('/');
   let key = if key.is_empty() { "index.html" } else { key };
   let asset = AdminAssets::get(key)?;
@@ -821,4 +826,23 @@ fn embedded_asset(path: &str) -> Option<Response> {
     .headers_mut()
     .insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));
   Some(response)
+}
+
+/// Picks the files of the UI that compression makes smaller. Fonts and photos
+/// are compressed already, and the JSON error for an unknown API route comes
+/// from the same handler and must stay as it is.
+#[derive(Clone, Copy)]
+struct CompressibleFile;
+
+impl Predicate for CompressibleFile {
+  fn should_compress<B: HttpBody>(
+    &self,
+    response: &http::Response<B>,
+  ) -> bool {
+    response
+      .headers()
+      .get(header::CONTENT_TYPE)
+      .and_then(|value| value.to_str().ok())
+      .is_some_and(|value| value.starts_with("text/") || value == "image/svg+xml")
+  }
 }

@@ -12,6 +12,17 @@ All notable changes to Dopbase are documented in this file.
   [quick start](docs/guide/quick-start.md).
 - `dopbase update` tells a binary installed with npm to upgrade with
   `npm install --global dopbase@latest` instead of the install script.
+- `dopbase init` links a folder to a project that already exists. It writes
+  `dopbase.json` and changes nothing on the server. If the project or
+  environment is missing, it asks before creating it. In scripts, pass
+  `PROJECT_NAME/ENVIRONMENT_NAME`. See
+  [Set up a folder](docs/cli/commands.md#set-up-a-folder).
+
+### Improvement
+
+- `dopbase init` no longer needs a `.env`. It asks for the project and
+  environment first, and offers the import only for a new project.
+- The error for a missing default environment now points to `dopbase init`.
 
 ## 0.2.5 - 2026-12-18
 

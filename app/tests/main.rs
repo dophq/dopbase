@@ -931,16 +931,35 @@ async fn embedded_admin_assets_keep_spa_and_cache_behavior() {
   assert_eq!(spa_route.headers()[header::CONTENT_TYPE], "text/html");
   assert_eq!(spa_route.headers()[header::CACHE_CONTROL], "no-cache");
 
-  let asset = get(&router, "/favicon.svg").await;
-  assert_eq!(asset.status(), 200);
-  assert_eq!(asset.headers()[header::CONTENT_TYPE], "image/svg+xml");
+  // The icon keeps its name when it changes. A script has a hash of its
+  // content in its name, so it never does.
+  let icon = get(&router, "/favicon.svg").await;
+  assert_eq!(icon.status(), 200);
+  assert_eq!(icon.headers()[header::CONTENT_TYPE], "image/svg+xml");
   assert_eq!(
-    asset.headers()[header::CACHE_CONTROL],
+    icon.headers()[header::CACHE_CONTROL],
+    "public, max-age=3600"
+  );
+  let script = get(&router, &main_script(&router).await).await;
+  assert_eq!(script.status(), 200);
+  assert_eq!(
+    script.headers()[header::CACHE_CONTROL],
     "public, max-age=31536000, immutable"
   );
 
   assert_eq!(get(&router, "/missing.js").await.status(), 404);
   state.db.close().await;
+}
+
+/// The path of the script that index.html loads.
+async fn main_script(router: &Router) -> String {
+  let page = to_bytes(get(router, "/").await.into_body(), usize::MAX)
+    .await
+    .unwrap();
+  let page = std::str::from_utf8(&page).unwrap();
+  let start = page.find("/assets/").unwrap();
+  let end = start + page[start..].find(".js").unwrap();
+  format!("{}.js", &page[start..end])
 }
 
 #[tokio::test]

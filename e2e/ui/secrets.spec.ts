@@ -629,7 +629,7 @@ test(
   {
     tag: "@secrets",
     annotation: about(
-      "The Editor view starts short and grows with its text until it reaches the end of the window, then scrolls inside. The bar under it changes its height, a double-click fits it to the text again, and Wrap lines turns wrapping off. The browser remembers both.",
+      "The Editor view starts short and grows with its text until it reaches the end of the window, then scrolls inside. Save slides the summary in above it. The bar under it changes its height, a double-click fits it to the text again, and Wrap lines turns wrapping off. The browser remembers both.",
     ),
   },
   async ({ page }) => {
@@ -667,6 +667,38 @@ test(
       }));
       expect(grown.height).toBeGreaterThan(192);
       expect(grown.height).toBe(grown.text);
+    });
+    await step("Save: the summary slides in above the editor", async () => {
+      const top = async () =>
+        (await page.getByTestId("env-editor").boundingBox())!.y;
+      const before = await top();
+      // Where the editor is on every frame, for half a second.
+      const frames = page.evaluate(async () => {
+        const frame = document.querySelector('[data-testid="env-editor"]')!;
+        const tops: number[] = [];
+        document
+          .querySelector<HTMLElement>('[data-testid="env-editor-save"]')!
+          .click();
+        while (!document.querySelector('[data-testid="env-editor-diff"]'))
+          await new Promise(requestAnimationFrame);
+        const end = performance.now() + 500;
+        while (performance.now() < end) {
+          tops.push(frame.getBoundingClientRect().top);
+          await new Promise(requestAnimationFrame);
+        }
+        return tops;
+      });
+      const between = (await frames).filter(
+        (at, index, all) => at > before + 1 && at < all.at(-1)! - 1,
+      );
+      expect(between.length).toBeGreaterThan(1);
+      const summary = (await page
+        .getByTestId("env-editor-diff")
+        .boundingBox())!;
+      expect(summary.y).toBeCloseTo(before, 0);
+      expect(await top()).toBeGreaterThan(summary.y + summary.height);
+      await page.getByRole("button", { name: "Back to editing" }).click();
+      await expect.poll(top).toBe(before);
     });
     await step("A long file scrolls inside the editor", async () => {
       const lines = Array.from({ length: 200 }, (_, n) => `KEY_${n}=value`);

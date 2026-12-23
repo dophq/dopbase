@@ -591,6 +591,49 @@ async function confirmDelete(): Promise<void> {
             }}
           </button>
         </DbAlert>
+        <!-- Dry-run confirmation before applying -->
+        <DbExpand gap="1rem">
+          <div
+            v-if="editorDiff"
+            data-testid="env-editor-diff"
+            class="flex flex-col gap-3 rounded-card border border-line bg-panel p-4">
+            <div class="flex flex-wrap items-center gap-2">
+              <DbBadge tone="accent">Validate changes is ok</DbBadge>
+              <span class="text-xs text-ink-muted">
+                nothing stored yet, review the effect
+              </span>
+            </div>
+            <div
+              v-for="group in diffGroups"
+              :key="group.label"
+              class="rounded-control border px-3 py-2"
+              :class="diffGroupClasses[group.label]">
+              <p
+                class="mb-1 font-mono text-xs font-semibold uppercase tracking-wide"
+                :class="diffGroupLabelClasses[group.label]">
+                {{ group.label }} ({{ group.keys.length }})
+              </p>
+              <p class="break-words font-mono text-xs text-ink">
+                {{ group.keys.join(", ") || "—" }}
+              </p>
+            </div>
+            <div class="flex flex-wrap items-center justify-end gap-2">
+              <DbButton
+                variant="ghost"
+                :disabled="editorSaving"
+                @click="backToEditing">
+                Back to editing
+              </DbButton>
+              <DbButton
+                variant="primary"
+                :loading="editorSaving"
+                data-testid="env-editor-apply"
+                @click="applyDraft">
+                Apply changes
+              </DbButton>
+            </div>
+          </div>
+        </DbExpand>
         <!-- The room left in the window. While the editor follows its text,
              `contain-size` keeps a long file from stretching the page: the
              editor shrinks to this box and scrolls instead. -->
@@ -612,48 +655,6 @@ async function confirmDelete(): Promise<void> {
               {{ editorError }}
             </DbAlert>
           </DbExpand>
-        </div>
-
-        <!-- Dry-run confirmation before applying -->
-        <div
-          v-if="editorDiff"
-          data-testid="env-editor-diff"
-          class="flex flex-col gap-3 rounded-card border border-line bg-panel p-4">
-          <div class="flex flex-wrap items-center gap-2">
-            <DbBadge tone="accent">Validate changes is ok</DbBadge>
-            <span class="text-xs text-ink-muted">
-              nothing stored yet, review the effect
-            </span>
-          </div>
-          <div
-            v-for="group in diffGroups"
-            :key="group.label"
-            class="rounded-control border px-3 py-2"
-            :class="diffGroupClasses[group.label]">
-            <p
-              class="mb-1 font-mono text-xs font-semibold uppercase tracking-wide"
-              :class="diffGroupLabelClasses[group.label]">
-              {{ group.label }} ({{ group.keys.length }})
-            </p>
-            <p class="break-words font-mono text-xs text-ink">
-              {{ group.keys.join(", ") || "—" }}
-            </p>
-          </div>
-          <div class="flex flex-wrap items-center justify-end gap-2">
-            <DbButton
-              variant="ghost"
-              :disabled="editorSaving"
-              @click="backToEditing">
-              Back to editing
-            </DbButton>
-            <DbButton
-              variant="primary"
-              :loading="editorSaving"
-              data-testid="env-editor-apply"
-              @click="applyDraft">
-              Apply changes
-            </DbButton>
-          </div>
         </div>
       </template>
     </template>

@@ -9,6 +9,8 @@ afterEach(() => {
   app?.unmount();
   app = null;
   document.body.replaceChildren();
+  localStorage.clear();
+  vi.restoreAllMocks();
 });
 
 function mount(
@@ -351,5 +353,98 @@ describe("EnvFileEditor keys, issues and chrome", () => {
     editor!.focus();
 
     expect(document.activeElement).toBe(input());
+  });
+});
+
+describe("EnvFileEditor wrap and height", () => {
+  const find = (id: string) =>
+    document.querySelector<HTMLElement>(`[data-testid="${id}"]`)!;
+
+  /** The white-space class of the coloured copy and of the text box. */
+  function layouts(): Array<string | undefined> {
+    const copy =
+      find("env-editor-area").querySelector(
+        ".select-none",
+      )!.nextElementSibling!;
+    return [copy, input()].map((layer) =>
+      Array.from(layer.classList).find((name) => name.startsWith("whitespace")),
+    );
+  }
+
+  const wrapButton = () => find("env-editor-wrap");
+  const bar = () => find("env-editor-resize");
+  const areaHeight = () => find("env-editor-area").style.height;
+
+  /** happy-dom lays nothing out, so the area is given a drawn height. */
+  async function mountDrawn(height: number): Promise<void> {
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(
+      height,
+    );
+    await mount("A=1");
+  }
+
+  async function press(key: string): Promise<void> {
+    bar().dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+    await nextTick();
+  }
+
+  it("wraps long lines in both layers until Wrap lines is turned off", async () => {
+    await mount("A=1");
+    expect(wrapButton().getAttribute("aria-pressed")).toBe("true");
+    expect(layouts()).toEqual(["whitespace-pre-wrap", "whitespace-pre-wrap"]);
+
+    wrapButton().click();
+    await nextTick();
+
+    expect(wrapButton().getAttribute("aria-pressed")).toBe("false");
+    expect(layouts()).toEqual(["whitespace-pre", "whitespace-pre"]);
+  });
+
+  it("changes the height from where it is with the arrow keys", async () => {
+    await mountDrawn(500);
+
+    await press("ArrowDown");
+    expect(areaHeight()).toBe("524px");
+
+    await press("ArrowUp");
+    // The mocked area still measures 500.
+    expect(areaHeight()).toBe("476px");
+  });
+
+  it("stops shrinking at the minimum height", async () => {
+    await mountDrawn(200);
+
+    await press("ArrowUp");
+
+    expect(areaHeight()).toBe("192px");
+  });
+
+  it("follows the pointer while the bar is held, and only then", async () => {
+    await mountDrawn(500);
+    bar().setPointerCapture = vi.fn();
+    const pointer = (type: string, clientY: number) =>
+      bar().dispatchEvent(new PointerEvent(type, { clientY, button: 0 }));
+
+    pointer("pointermove", 900);
+    pointer("pointerdown", 600);
+    pointer("pointermove", 450);
+    pointer("lostpointercapture", 450);
+    pointer("pointermove", 300);
+    await nextTick();
+
+    expect(areaHeight()).toBe("350px");
+  });
+
+  it.each([
+    ["a double-click", () => bar().dispatchEvent(new MouseEvent("dblclick"))],
+    ["Enter", () => press("Enter")],
+  ])("fills the window again on %s", async (_, reset) => {
+    await mountDrawn(500);
+    await press("ArrowDown");
+
+    await reset();
+    await nextTick();
+
+    expect(areaHeight()).toBe("");
   });
 });

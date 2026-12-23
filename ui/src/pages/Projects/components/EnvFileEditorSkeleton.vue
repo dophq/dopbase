@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import { useEditorView } from "./editor-view";
+
 /**
  * EnvFileEditorSkeleton — the editor's frame with placeholder `.env` lines,
- * shown while the secrets load. The tab bar, code area and status bar copy
+ * shown while the secrets load. The tab bar, code area, drag bar and status bar copy
  * EnvFileEditor's classes so nothing moves when the content arrives: change
  * them together.
  */
@@ -13,9 +15,11 @@ withDefaults(
   { subtitle: "" },
 );
 
+const { height } = useEditorView();
+
 /**
  * Bar widths in `ch`, one entry per line. Seven lines are as many as fit
- * the editor's 12rem minimum height; an eighth makes the frame grow.
+ * the editor's 12rem minimum height; an eighth would be cut off there.
  */
 const LINES: Array<{ comment?: number; key?: number; value?: number }> = [
   { comment: 11 },
@@ -35,7 +39,8 @@ const STAGGER_MS = 120;
   <div
     data-testid="env-editor-skeleton"
     aria-busy="true"
-    class="flex flex-col overflow-hidden rounded-card border border-line bg-panel">
+    data-fill-page
+    class="flex flex-1 flex-col overflow-hidden rounded-card border border-line bg-panel">
     <div
       aria-hidden="true"
       class="flex items-center gap-2 border-b border-line-soft bg-panel px-3 py-2">
@@ -46,7 +51,12 @@ const STAGGER_MS = 120;
       <span class="ml-auto font-mono text-xs text-ink-faint">dotenv</span>
     </div>
 
-    <div aria-hidden="true" class="min-h-[12rem] bg-canvas">
+    <div
+      aria-hidden="true"
+      class="min-h-[12rem] flex-1 overflow-hidden bg-canvas"
+      :style="
+        height === null ? undefined : { flex: 'none', height: `${height}px` }
+      ">
       <div class="py-3 font-mono text-xs leading-relaxed">
         <!-- Line 1 is highlighted because the editor opens with the caret
              there, so the first frame of content matches this one. -->
@@ -75,6 +85,12 @@ const STAGGER_MS = 120;
           </span>
         </div>
       </div>
+    </div>
+
+    <div
+      aria-hidden="true"
+      class="flex h-2.5 shrink-0 items-center justify-center border-t border-line-soft bg-panel">
+      <span class="h-0.5 w-8 rounded-full bg-line-strong" />
     </div>
 
     <div

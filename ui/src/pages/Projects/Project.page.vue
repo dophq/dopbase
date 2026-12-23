@@ -96,7 +96,11 @@ useSingleKeyShortcut("e", () => contextBar.value?.openEnvironmentMenu());
         @retry-projects="controller.reloadProjects" />
       <ProjectTabs v-if="tabs.length > 0" :tabs="tabs" :active="activeTab" />
 
-      <div class="page-width flex-1 py-6">
+      <!-- The .env editor fills the page, so it needs a flex column. Other
+           content sits in a plain block: in a column, the centred cards
+           would shrink to their text. -->
+      <div
+        class="page-width flex-1 py-6 has-[[data-fill-page]]:flex has-[[data-fill-page]]:flex-col">
         <div v-if="loadError" class="flex flex-col items-start gap-3">
           <DbAlert>{{ loadError }}</DbAlert>
           <DbButton size="sm" @click="controller.reload">Try again</DbButton>
@@ -179,7 +183,9 @@ useSingleKeyShortcut("e", () => contextBar.value?.openEnvironmentMenu());
           </template>
         </DbEmptyState>
 
-        <div v-else-if="environment && activeTab === 'secrets'">
+        <div
+          v-else-if="environment && activeTab === 'secrets'"
+          class="flex flex-1 flex-col">
           <SecretsPanel
             :environment-id="environment.id"
             :environment-name="environment.name"

@@ -27,8 +27,8 @@ All notable changes to Dopbase are documented in this file.
 - `dopbase init` no longer needs a `.env`. It asks for the project and
   environment first, and offers the import only for a new project.
 - The error for a missing default environment now points to `dopbase init`.
-- The `.env` editor fills the window. Drag the bar under it to change the
-  height; your browser remembers it.
+- The `.env` editor grows with its text until it fills the window. Drag the bar
+  under it to set the height yourself; your browser remembers it.
 - The Admin UI downloads less than half as much on a first visit. Its pages,
   scripts and styles are now compressed. API answers never are.
 

@@ -183,9 +183,10 @@ The editor provides:
 - Comments and blank lines are yours to keep. Dopbase remembers the layout
   (ordering and comments) separately from the values, so they survive reloads
   and deploys.
-- As much room as the window has. Drag the bar under the text to change the
-  height, or focus the bar and use the up and down arrow keys. Double-click it
-  or press Enter to fill the window again.
+- A height that follows your text. The editor starts short, grows with each line
+  until it reaches the end of the window, then scrolls. Drag the bar under the
+  text to set the height yourself, or focus the bar and use the up and down arrow
+  keys. Double-click it or press Enter to go back.
 - **Wrap lines**, on by default. Turn it off to keep each line whole and scroll
   sideways. Your browser remembers this and the height.
 - **Generate**, which makes a password or a key and puts it where your cursor

@@ -8,7 +8,7 @@ export const MIN_EDITOR_HEIGHT = 192;
 /** How the `.env` editor looks. Kept in this browser, for every environment. */
 export interface EditorView {
   wrap: Ref<boolean>;
-  /** The code area's height in px, or null to fill the window. */
+  /** The code area's height in px, or null to follow the text. */
   height: Ref<number | null>;
 }
 

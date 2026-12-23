@@ -591,22 +591,28 @@ async function confirmDelete(): Promise<void> {
             }}
           </button>
         </DbAlert>
-        <EnvFileEditor
-          ref="editor"
-          v-model="editorContent"
-          :issues="editorIssues"
-          :disabled="editorSaving"
-          :dirty="editorDirty"
-          :subtitle="environmentName"
-          :references="auth.secretReferences"
-          :environment-name="environmentName"
-          @save="saveDraft" />
+        <!-- The room left in the window. While the editor follows its text,
+             `contain-size` keeps a long file from stretching the page: the
+             editor shrinks to this box and scrolls instead. -->
+        <div
+          class="flex flex-1 flex-col gap-4 has-[[data-fit-content]]:min-h-72 has-[[data-fit-content]]:contain-size">
+          <EnvFileEditor
+            ref="editor"
+            v-model="editorContent"
+            :issues="editorIssues"
+            :disabled="editorSaving"
+            :dirty="editorDirty"
+            :subtitle="environmentName"
+            :references="auth.secretReferences"
+            :environment-name="environmentName"
+            @save="saveDraft" />
 
-        <DbExpand gap="1rem">
-          <DbAlert v-if="editorError">
-            {{ editorError }}
-          </DbAlert>
-        </DbExpand>
+          <DbExpand gap="1rem">
+            <DbAlert v-if="editorError">
+              {{ editorError }}
+            </DbAlert>
+          </DbExpand>
+        </div>
 
         <!-- Dry-run confirmation before applying -->
         <div

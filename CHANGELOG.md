@@ -29,7 +29,8 @@ All notable changes to Dopbase are documented in this file.
   has a line it can't read, you can create the project without the file.
 - The error for a missing default environment now points to `dopbase init`.
 - The `.env` editor grows with its text until it fills the window. Drag the bar
-  under it to set the height yourself; your browser remembers it.
+  under it to set the height yourself; your browser remembers it. While the
+  secrets load, the placeholder is already about as tall.
 - After **Save** in the `.env` editor, the summary of changes slides in above the
   text, next to the button. It used to appear under the editor. The page scrolls
   to it, and the keyboard focus moves there.
@@ -48,7 +49,8 @@ All notable changes to Dopbase are documented in this file.
 - The cursor in both stays on its text when a long value with references wraps.
 - Undo works in both after you pick a key from the list or click **Use KEY**, and
   in the `.env` editor after Tab. It used to do nothing there, and earlier edits
-  could no longer be undone.
+  could no longer be undone. A change of more than 30,000 characters at once still
+  can't be undone.
 - A side sheet, such as an audit event, closes when your session expires, as
   dialogs do.
 - After an update, browsers could keep showing an old Admin UI icon, logo or font

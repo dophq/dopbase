@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, toRef, watch } from "vue";
+import { computed, nextTick, ref, toRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useSecretsPanelController } from "./SecretsPanel.controller";
 import { COPY_BLOCKED } from "./SecretKeySelection.controller";
@@ -246,6 +246,26 @@ function openGenerator(): void {
 function insertGenerated(value: string): void {
   showGenerator.value = false;
   void editor.value?.insertText(value);
+}
+
+const summary = ref<HTMLElement | null>(null);
+
+// The summary opens above the editor, which can be scrolled out of view.
+watch(
+  editorDiff,
+  (diff, before) => {
+    if (!diff || before) return;
+    summary.value?.focus({ preventScroll: true });
+    summary.value?.scrollIntoView({ block: "nearest" });
+  },
+  { flush: "post" },
+);
+
+/** Only this button gives the text its focus back. Typing closes the summary too. */
+async function returnToText(): Promise<void> {
+  backToEditing();
+  await nextTick();
+  editor.value?.focus();
 }
 
 const diffGroups = computed(() => {
@@ -595,8 +615,12 @@ async function confirmDelete(): Promise<void> {
         <DbExpand gap="1rem">
           <div
             v-if="editorDiff"
+            ref="summary"
+            role="region"
+            aria-label="Summary of changes"
+            tabindex="-1"
             data-testid="env-editor-diff"
-            class="flex flex-col gap-3 rounded-card border border-line bg-panel p-4">
+            class="flex flex-col gap-3 rounded-card border border-line bg-panel p-4 focus:outline-none">
             <div class="flex flex-wrap items-center gap-2">
               <DbBadge tone="accent">Validate changes is ok</DbBadge>
               <span class="text-xs text-ink-muted">
@@ -621,7 +645,7 @@ async function confirmDelete(): Promise<void> {
               <DbButton
                 variant="ghost"
                 :disabled="editorSaving"
-                @click="backToEditing">
+                @click="returnToText">
                 Back to editing
               </DbButton>
               <DbButton
@@ -634,28 +658,22 @@ async function confirmDelete(): Promise<void> {
             </div>
           </div>
         </DbExpand>
-        <!-- The room left in the window. While the editor follows its text,
-             `contain-size` keeps a long file from stretching the page: the
-             editor shrinks to this box and scrolls instead. -->
-        <div
-          class="flex flex-1 flex-col gap-4 has-[[data-fit-content]]:min-h-72 has-[[data-fit-content]]:contain-size">
-          <EnvFileEditor
-            ref="editor"
-            v-model="editorContent"
-            :issues="editorIssues"
-            :disabled="editorSaving"
-            :dirty="editorDirty"
-            :subtitle="environmentName"
-            :references="auth.secretReferences"
-            :environment-name="environmentName"
-            @save="saveDraft" />
-
-          <DbExpand gap="1rem">
-            <DbAlert v-if="editorError">
+        <EnvFileEditor
+          ref="editor"
+          v-model="editorContent"
+          :issues="editorIssues"
+          :disabled="editorSaving"
+          :dirty="editorDirty"
+          :subtitle="environmentName"
+          :references="auth.secretReferences"
+          :environment-name="environmentName"
+          @save="saveDraft">
+          <DbExpand>
+            <DbAlert v-if="editorError" class="mt-4">
               {{ editorError }}
             </DbAlert>
           </DbExpand>
-        </div>
+        </EnvFileEditor>
       </template>
     </template>
 

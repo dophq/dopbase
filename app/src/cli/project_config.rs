@@ -209,3 +209,26 @@ pub fn render_json(
   text.push('\n');
   Ok(text)
 }
+
+/// The keys of [`NewProjectFile`] that go in a `dopbase.toml`. Editors have
+/// no use for `$schema` there.
+#[derive(Serialize)]
+struct LinkKeys<'a> {
+  server: &'a str,
+  project: &'a str,
+  environment: &'a str,
+}
+
+/// The lines that link a folder to `project/environment` on `server`, to set
+/// in a `dopbase.toml`.
+pub fn render_toml(
+  server: &str,
+  project: &str,
+  environment: &str,
+) -> Result<String> {
+  Ok(toml::to_string(&LinkKeys {
+    server,
+    project,
+    environment,
+  })?)
+}

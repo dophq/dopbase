@@ -28,15 +28,22 @@ Fresh `server start` automatically enters web setup. Supplying `DOPBASE_ROOT_EMA
 instead creates root with a generated password; initialized startup ignores it.
 Explicit `server setup` initializes local storage and root without starting HTTP. Set
 `DOPBASE_ROOT_EMAIL` or pass `--email` to generate a password without prompts.
-With `--web`, the same email prefills the browser form. `init` creates a
-project and environment through the running server. See [server setup](./setup).
+With `--web`, the same email prefills the browser form. `init` links a folder
+to a project and environment on the running server, and offers to create them
+if they don't exist. See [server setup](./setup).
 
 ## No hidden project or environment
 
 Without configuration, the CLI connects to `http://localhost:8840`. Connecting
 to another server saves only that server in the user's machine-global config.
-Dopbase does not write repository configuration and does not save an active
-project or environment.
+
+A command picks a project or environment on its own only after you set one:
+
+- `dopbase init` writes a `dopbase.json` into the folder you run it in. It
+  holds the server, project and environment for commands in that folder, and
+  never a token or a secret. See [Project file](./configuration#project-file).
+- `DOPBASE_ENV` names an environment for the commands that see the variable.
+- `dopbase env default` saves a default for your computer.
 
 Commands accept an environment directly. An environment reference can be an
 immutable `env_...` ID or `PROJECT_REF/ENVIRONMENT_NAME`, where `PROJECT_REF`
@@ -53,7 +60,7 @@ See [environment variables](./environment-variables) for every supported
 
 1. Run `dopbase server start` and complete first-run setup, or use another Dopbase server.
 2. Use implicit localhost or select another server with `dopbase connect`.
-3. Authenticate with `dopbase login` or a scoped runner token.
+3. Authenticate with `dopbase login`. On a machine that only runs the application, use a scoped runner token and skip step 4: `init` refuses runner tokens.
 4. Run `dopbase init` in your application folder to link it to an environment, new or existing.
 5. Run secret, import, export, or run commands there, or pass an environment reference to use another one.
 

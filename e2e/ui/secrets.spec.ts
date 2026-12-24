@@ -758,6 +758,80 @@ test(
 );
 
 test(
+  "the .env editor shows its answers in a tall editor and in a low window",
+  {
+    tag: "@secrets",
+    annotation: about(
+      "Saving with the keyboard from the end of a tall editor brings the summary into view and gives it the focus, and Back to editing puts the focus back in the text. In a low window the page grows for the list of problems, so none of it is cut off inside the editor.",
+    ),
+  },
+  async ({ page }) => {
+    const env = await app.make.environment();
+    await app.make.secret(env, "EXISTING_KEY");
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await app.signIn(page);
+    await confirmPasswordWhenAsked(page);
+    const editor = page.getByRole("textbox", { name: "Edit .env content" });
+    const summary = page.getByRole("region", { name: "Summary of changes" });
+    const bar = page.getByRole("separator", { name: "Editor height" });
+    const lines = Array.from({ length: 200 }, (_, n) => `KEY_${n}=value`);
+
+    await step("Open a 1400px tall editor and go to its end", async () => {
+      await page.goto(secretsUrl(env));
+      await page.evaluate(() =>
+        localStorage.setItem("dopbase.editor", '{"wrap":true,"height":1400}'),
+      );
+      await page.reload();
+      await page.getByRole("radio", { name: "Editor" }).click();
+      await editor.fill(lines.join("\n"));
+      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+      expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(400);
+    });
+    await step(
+      "Ctrl+S: the summary is on screen and has the focus",
+      async () => {
+        await page.keyboard.press("ControlOrMeta+s");
+        await expect(summary).toBeFocused();
+        // Checked again once it has finished sliding open.
+        await expect(page.locator("[data-expanding]")).toHaveCount(0);
+        const box = (await summary.boundingBox())!;
+        expect(box.y).toBeGreaterThanOrEqual(0);
+        expect(box.y).toBeLessThan(900);
+      },
+    );
+    await step("Back to editing: the text has the focus again", async () => {
+      await summary.getByRole("button", { name: "Back to editing" }).click();
+      await expect(editor).toBeFocused();
+    });
+    await step(
+      "Eight problems in a 600px window: the page grows for them",
+      async () => {
+        await bar.dblclick();
+        await page.setViewportSize({ width: 1280, height: 600 });
+        const broken = Array.from({ length: 8 }, (_, n) => `broken ${n}`);
+        await editor.fill([...lines, ...broken].join("\n"));
+        await expect(page.getByTestId("env-editor-issues")).toContainText(
+          "Line 208",
+        );
+        await expect(page.locator("[data-expanding]")).toHaveCount(0);
+        const frame = await page
+          .getByTestId("env-editor")
+          .evaluate((element) => ({
+            shown: element.clientHeight,
+            content: element.scrollHeight,
+            bottom: element.getBoundingClientRect().bottom + window.scrollY,
+            page: document.documentElement.scrollHeight,
+          }));
+        expect(frame.shown).toBe(frame.content);
+        expect(frame.page).toBeGreaterThan(600);
+        // 24px of page padding under it.
+        expect(Math.round(frame.page - frame.bottom)).toBe(24);
+      },
+    );
+  },
+);
+
+test(
   "open a long key's name, copy it, or copy the names of the picked keys",
   {
     tag: "@secrets",

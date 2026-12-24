@@ -19,6 +19,9 @@ export function typeText(el: HTMLTextAreaElement, text: string): boolean {
   )
     same++;
   el.focus();
+  // A disabled box refuses focus, and the browser would type into whichever
+  // box had it before.
+  if (document.activeElement !== el) return false;
   el.setSelectionRange(start, old.length - same);
   const typed = text.slice(start, text.length - same);
   document.execCommand?.("insertText", false, typed);
@@ -29,4 +32,13 @@ export function typeText(el: HTMLTextAreaElement, text: string): boolean {
 export function isUndoOrRedo(event: Event): boolean {
   const { inputType } = event as InputEvent;
   return inputType === "historyUndo" || inputType === "historyRedo";
+}
+
+/**
+ * Whether a key belongs to an input method (Chinese, Japanese) that is still
+ * composing. Safari ends the composition before the Enter that confirms it, and
+ * only marks that key with code 229.
+ */
+export function isComposing(event: KeyboardEvent): boolean {
+  return event.isComposing || event.keyCode === 229;
 }

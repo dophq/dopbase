@@ -12,7 +12,11 @@ afterEach(() => {
   value.value = "";
 });
 
-function mount(initial = "", keys = ["DB_USER", "DB_PASS", "DB_URL"]) {
+function mount(
+  initial = "",
+  keys = ["DB_USER", "DB_PASS", "DB_URL"],
+  disabled = false,
+) {
   value.value = initial;
   const host = document.createElement("div");
   document.body.append(host);
@@ -22,6 +26,7 @@ function mount(initial = "", keys = ["DB_USER", "DB_PASS", "DB_URL"]) {
         modelValue: value.value,
         keys,
         environmentName: "prod",
+        disabled,
         hint: "Sent over HTTPS and stored encrypted.",
         "onUpdate:modelValue": (next: string) => {
           value.value = next;
@@ -47,11 +52,12 @@ async function type(text: string): Promise<void> {
   await nextTick();
 }
 
-function key(name: string): KeyboardEvent {
+function key(name: string, init: KeyboardEventInit = {}): KeyboardEvent {
   const event = new KeyboardEvent("keydown", {
     key: name,
     bubbles: true,
     cancelable: true,
+    ...init,
   });
   textarea().dispatchEvent(event);
   return event;
@@ -195,14 +201,41 @@ describe("SecretValueField", () => {
     expect(usualHint()).toBeUndefined();
   });
 
+  const useDbPass = () =>
+    Array.from(document.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === "Use DB_PASS",
+    )!;
+
   it("rewrites the reference to the closest key on request", async () => {
     mount();
     await type("pgsql://${DB_USER}:${DB_PASSWORD}@db");
-    Array.from(document.querySelectorAll("button"))
-      .find((button) => button.textContent?.trim() === "Use DB_PASS")!
-      .click();
+    useDbPass().click();
     await nextTick();
     expect(value.value).toBe("pgsql://${DB_USER}:${DB_PASS}@db");
+  });
+
+  it("keeps the caret on the same text when Use KEY shortens what is before it", async () => {
+    mount("pg://${DB_PASSWORD}@db.internal/app");
+    await nextTick();
+    const at = "pg://${DB_PASSWORD}@".length;
+    textarea().setSelectionRange(at, at);
+
+    useDbPass().click();
+    await nextTick();
+
+    expect(textarea().value.slice(textarea().selectionStart)).toBe(
+      "db.internal/app",
+    );
+  });
+
+  it("doesn't rewrite the value while the box is disabled", async () => {
+    mount("${DB_PASSWORD}", ["DB_PASS"], true);
+    await nextTick();
+
+    useDbPass().click();
+    await nextTick();
+
+    expect(value.value).toBe("${DB_PASSWORD}");
   });
 
   it("drops the note once the reference matches a secret", async () => {
@@ -281,6 +314,65 @@ describe("SecretValueField", () => {
     textarea().dispatchEvent(new Event("blur"));
     await nextTick();
     expect(options()).toEqual([]);
+  });
+
+  it("stays closed when the box gets the focus back", async () => {
+    mount();
+    await type("${DB_");
+    textarea().dispatchEvent(new Event("blur"));
+    textarea().dispatchEvent(new Event("focus"));
+    await nextTick();
+    expect(options()).toEqual([]);
+  });
+
+  /** Selects the way Shift and an arrow key do. */
+  async function select(from: number, to: number): Promise<void> {
+    textarea().setSelectionRange(from, to);
+    textarea().dispatchEvent(new KeyboardEvent("keyup", { bubbles: true }));
+    await nextTick();
+  }
+
+  it("closes the list when the caret moves away and back", async () => {
+    mount();
+    await type("${DB_");
+    await select(0, 0);
+    await select(5, 5);
+    expect(options()).toEqual([]);
+  });
+
+  it("closes the list when text after the caret is selected", async () => {
+    mount();
+    const el = textarea();
+    el.focus();
+    el.value = "${DB_ tail";
+    el.setSelectionRange(5, 5);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    await nextTick();
+    expect(options()).toHaveLength(3);
+
+    await select(5, 10);
+
+    expect(options()).toEqual([]);
+  });
+
+  it("keeps the list closed after undo", async () => {
+    mount();
+    const el = textarea();
+    el.focus();
+    el.value = "${DB_";
+    el.setSelectionRange(5, 5);
+    el.dispatchEvent(
+      new InputEvent("input", { bubbles: true, inputType: "historyUndo" }),
+    );
+    await nextTick();
+    expect(options()).toEqual([]);
+  });
+
+  it("leaves Enter to an input method that is composing", async () => {
+    mount();
+    await type("${DB_");
+    expect(key("Enter", { isComposing: true }).defaultPrevented).toBe(false);
+    expect(value.value).toBe("${DB_");
   });
 
   it("lets keys through while the list is shut", async () => {

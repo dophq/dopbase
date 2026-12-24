@@ -25,24 +25,32 @@ All notable changes to Dopbase are documented in this file.
 ### Improvement
 
 - `dopbase init` no longer needs a `.env`. It asks for the project and
-  environment first, and offers the import only for a new project.
+  environment first, and offers the import only for a new project. If the `.env`
+  has a line it can't read, you can create the project without the file.
 - The error for a missing default environment now points to `dopbase init`.
 - The `.env` editor grows with its text until it fills the window. Drag the bar
   under it to set the height yourself; your browser remembers it.
 - After **Save** in the `.env` editor, the summary of changes slides in above the
-  text, next to the button. It used to appear under the editor.
+  text, next to the button. It used to appear under the editor. The page scrolls
+  to it, and the keyboard focus moves there.
 - The Admin UI downloads less than half as much on a first visit. Its pages,
   scripts and styles are now compressed. API answers never are.
 
 ### Fixed
 
-- In the `.env` editor and the **Value** box, moving the cursor through a
-  finished `${KEY}` no longer opens the key list, which took over the arrow
-  keys and Enter. Picking a key there replaces the whole name.
+- Cancelling the last questions of `dopbase init` counts as No, so it still says
+  what it created. It used to end with "Operation cancelled."
+- In the `.env` editor and the **Value** box, the key list opens only while you
+  type. Moving the cursor through a finished `${KEY}` used to open it, and it took
+  over the arrow keys and Enter. Picking a key there replaces the whole name.
+- Enter in the key list no longer picks a key while an input method, such as the
+  one for Japanese, is still writing a word.
 - The cursor in both stays on its text when a long value with references wraps.
 - Undo works in both after you pick a key from the list or click **Use KEY**, and
   in the `.env` editor after Tab. It used to do nothing there, and earlier edits
   could no longer be undone.
+- A side sheet, such as an audit event, closes when your session expires, as
+  dialogs do.
 - After an update, browsers could keep showing an old Admin UI icon, logo or font
   for up to a year. They now keep icons and logos for an hour, and a changed font
   shows right away.

@@ -230,11 +230,14 @@ dopbase init payment-service/development
 Without arguments, `init` checks the server and login, then asks for a
 `project/environment`. What happens next depends on what the server has:
 
-| On the server                               | What `init` does                                                                                      |
-| ------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| The environment exists                      | Links the folder. Nothing changes on the server.                                                      |
-| The project exists, the environment doesn't | Asks before it creates the environment, then links the folder.                                        |
-| You have no project with that name          | Asks before it creates the project and environment, offers to import `./.env`, then links the folder. |
+| On the server                               | What `init` does                                                                                                            |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| The environment exists                      | Links the folder. Nothing changes on the server.                                                                            |
+| The project exists, the environment doesn't | If you're a project manager, asks before it creates the environment, then links the folder. Otherwise tells you to ask one. |
+| You have no project with that name          | Asks before it creates the project and environment, offers to import `./.env`, then links the folder.                       |
+
+An environment you can't open, such as a protected one, looks the same as one
+that doesn't exist. To create a project, your role has to allow it.
 
 You don't need a `.env`. If there is one and the project is new, `init` shows
 how many variables it found and asks whether to import them. A check of the
@@ -243,19 +246,33 @@ values. If you say yes, every variable is imported. Afterwards Dopbase asks
 whether to delete `.env`, with Yes selected by default. It keeps the file if
 it changed after Dopbase read it, and never edits `.gitignore`.
 
+If `.env` has a line Dopbase can't read, `init` shows which one and asks
+whether to create the project without the file. Enter means No, and nothing is
+created.
+
 For a project that already exists, `init` leaves `.env` alone and prints the
 `dopbase import` command that adds it.
 
 When a different project file is already in the folder, `init` asks before
 replacing it. If the file already links the same environment, it stays as it
-is.
+is. That includes a file without a `server`, as long as the server you saved
+on this computer is the active one.
+
+Once `init` has created something on the server, Esc or Ctrl-C at a later
+question counts as No, and `init` still prints the command that runs your
+application. If a `branches` entry or `DOPBASE_ENV` picks another environment
+in this folder, `init` warns you and names the environment in that command.
 
 ### In scripts
 
 Without a terminal, or with `--json`, `init PROJECT_NAME/ENVIRONMENT_NAME`
 only links the folder. It exits with 1 and creates nothing when the
 environment doesn't exist or you can't open it. It also exits with 1 when a
-different project file is in the folder, and prints what to put in it.
+different project file is in the folder, and prints what to put in it. With
+`--json` it doesn't ask about that file, even in a terminal.
+
+Linking needs a login, or a personal token in `DOPBASE_TOKEN`. A runner token
+doesn't work.
 
 To create a project from a script, pass its secrets with `--from`:
 
@@ -269,8 +286,11 @@ cat secrets.yml | dopbase init storefront/development --from - --format yaml
 exists. Dopbase checks the whole file, then creates the project, environment
 and secrets in one step, so a failed request can't leave a partial project.
 If a different project file is in the folder, it stays there and `init` prints
-what to put in it. The command still exits with 0, because the project was
-created.
+what to put in it. If `init` can't write `dopbase.json`, it warns you. The
+command still exits with 0 in both cases, because the project was created.
+
+`--from` needs a login whose role can create projects. The server refuses
+personal tokens here.
 
 `--json` output names the project file in `projectFile`. Terminal output never
 includes secret values.

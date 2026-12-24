@@ -28,7 +28,9 @@ regardless of that count.
 
 The file is validated first. Dopbase then creates the project, environment,
 and individual secret records atomically. If validation or creation fails, no
-partial project remains. After an interactive import, the command asks whether
+partial project remains. When `init` can't read a line in `.env`, it names the
+line and asks whether to create the project without the file. After an
+interactive import, the command asks whether
 to delete `.env`, with Yes selected by default. It keeps the file if its
 contents changed during the import and does not edit `.gitignore`.
 

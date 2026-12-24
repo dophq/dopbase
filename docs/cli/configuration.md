@@ -120,7 +120,8 @@ global `~/.dopbase/dopbase.toml` is never read as a project file.
 `dopbase init` writes a `dopbase.json` into the folder it runs in, for a new
 project or one that already exists, with or without a `.env`. If a different
 project file is already there, it asks before replacing it. Without a
-terminal it leaves the file alone and prints what to put in it. See
+terminal, or with `--json`, it leaves the file alone and prints what to put in
+it. See
 [Set up a folder](./commands#set-up-a-folder).
 
 ### Branches

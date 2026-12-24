@@ -3,13 +3,14 @@ use crate::{
     client::{self, ApiClient, CliCancelled},
     commands::environment::resolve_environment,
     environment_target::{self, EnvironmentTarget},
-    local_config::{self, ResolvedServer},
+    local_config::{self, EnvironmentSelection, ResolvedServer, ServerSource},
     output,
     project_config::{self, ProjectSettings},
     prompt, secret_format, trust,
   },
-  constants::api,
+  constants::{api, errors::AUTHORIZATION_DENIED},
   models::SecretInput,
+  services::authx::Level,
 };
 use anyhow::{Context, Result, bail};
 use reqwest::Method;
@@ -54,9 +55,9 @@ async fn explicit(
   let api = client::human_client(server).await?;
   let entries = secret_format::read(&from, Some(format))?;
   let mut data = initialize(&api, &project, &environment, &entries).await?;
-  let linked = link_folder(server, &project, &environment, json_output)?.or_warn();
+  let link = link_created(server, &project, &environment, json_output);
   if json_output {
-    data["projectFile"] = json!(linked);
+    data["projectFile"] = json!(link.project_file());
     output::print_json(&data)?;
   } else {
     let created_project = data.get("project").unwrap_or(&Value::Null);
@@ -74,6 +75,7 @@ async fn explicit(
       ),
     ]);
   }
+  link.warn();
   Ok(0)
 }
 
@@ -118,7 +120,7 @@ async fn link_only(
       "{project}/{environment} doesn't exist, or you can't open it. Add an environment with `dopbase env create {project}/{environment}`, or pass --from to create a new project from a file"
     );
   };
-  match link_folder(server, &project, &environment, json_output)? {
+  match link_folder(server, &project, &environment, json_output, OnCancel::Stop)? {
     Link::Linked(project_file) => {
       if json_output {
         output::print_json(&serde_json::to_value(LinkedOutput {
@@ -134,7 +136,7 @@ async fn link_only(
       Ok(0)
     }
     // Linking was the whole job, so a script has to see that it didn't happen.
-    Link::LeftAlone(message) => bail!(message),
+    Link::NotLinked(message) => bail!(message),
   }
 }
 
@@ -154,31 +156,52 @@ async fn find_environment(
   }
 }
 
-async fn project_exists(
+/// The part of a project `init` reads.
+#[derive(Deserialize)]
+struct FoundProject {
+  /// What you may do to the project itself. Servers before 0.2.0 leave it
+  /// out.
+  level: Option<Level>,
+}
+
+impl FoundProject {
+  /// Whether to offer you a new environment in it. Without a level only the
+  /// server knows, so you get the question.
+  fn may_add_environment(&self) -> bool {
+    self
+      .level
+      .is_none_or(|level| level >= Level::ProjectManager)
+  }
+}
+
+/// The project, or `None` when it's missing or hidden from you.
+async fn find_project(
   api: &ApiClient,
   project: &str,
-) -> Result<bool> {
+) -> Result<Option<FoundProject>> {
   match api
     .request(Method::GET, &api::projects::item(project), None)
     .await
   {
-    Ok(_) => Ok(true),
-    Err(error) if client::coded_message(&error, PROJECT_NOT_FOUND).is_some() => Ok(false),
+    Ok(data) => serde_json::from_value(data)
+      .map(Some)
+      .context("unexpected project response"),
+    Err(error) if client::coded_message(&error, PROJECT_NOT_FOUND).is_some() => Ok(None),
     Err(error) => Err(error),
   }
 }
 
 /// How the environment you named got ready to link.
 enum Prepared {
-  /// It exists on the server and nothing was imported.
-  Ready,
-  /// A new project holding what this `.env` had when it was read.
-  Imported(Vec<u8>),
+  /// It was on the server already.
+  Found,
+  /// `init` created it. `imported` is what `.env` had when it was read, if
+  /// you imported it.
+  Created { imported: Option<Vec<u8>> },
   /// You said no to creating it.
   Declined,
-  /// Creating the project failed because the name is in use. The lookup
-  /// didn't find it, so it belongs to a project you can't open.
-  Taken,
+  /// You can't open or create it. The message says why.
+  Unavailable(String),
 }
 
 async fn interactive(
@@ -206,20 +229,17 @@ async fn interactive(
   let api_client = client::human_client(server).await?;
   let mut argument = target.map(EnvironmentTarget::into_parts);
   let named_in_argument = argument.is_some();
-  let (project, environment, imported) = loop {
+  let (project, environment, created, imported) = loop {
     let (project, environment) = match argument.take() {
       Some(target) => target,
       None => ask_target()?,
     };
     match prepare(&api_client, &project, &environment).await? {
-      Prepared::Ready => break (project, environment, None),
-      Prepared::Imported(source) => break (project, environment, Some(source)),
+      Prepared::Found => break (project, environment, false, None),
+      Prepared::Created { imported } => break (project, environment, true, imported),
       Prepared::Declined if named_in_argument => return Err(CliCancelled::Confirmation.into()),
       Prepared::Declined => {}
-      Prepared::Taken => {
-        let message = format!(
-          "Project {project} already exists, but you can't open it. Ask a project manager for access, or use a different name."
-        );
+      Prepared::Unavailable(message) => {
         if named_in_argument {
           bail!(message);
         }
@@ -228,23 +248,83 @@ async fn interactive(
     }
   };
 
-  let linked = link_folder(server, &project, &environment, false)?.or_warn();
+  let link = if created {
+    link_created(server, &project, &environment, false)
+  } else {
+    link_folder(server, &project, &environment, false, OnCancel::Stop)?
+  };
+  link.warn();
+  let target = format!("{project}/{environment}");
+  let linked = link.project_file().is_some();
+  let dopbase = if linked {
+    "dopbase".to_owned()
+  } else {
+    unlinked_command(server)
+  };
   if let Some(source) = imported {
     offer_env_cleanup(&source)?;
   } else if matches!(read_env_file(), Ok(Some(_))) {
     // Names the environment even in a linked folder: DOPBASE_ENV or a
     // `branches` entry could send a bare import somewhere else.
     output::print_text(&format!(
-      "\n.env wasn't imported. To add it, preview it first:\n\n  dopbase import {project}/{environment} .env --dry-run"
+      "\n.env wasn't imported. To add it, preview it first:\n\n  {dopbase} import {target} .env --dry-run"
     ));
   }
-  let run = if linked.is_some() {
-    "dopbase run -- <your-command>".to_owned()
+  let run = if linked && bare_command_uses(server, &target) {
+    format!("{dopbase} run -- <your-command>")
   } else {
-    format!("dopbase run {project}/{environment} -- <your-command>")
+    format!("{dopbase} run {target} -- <your-command>")
   };
   output::print_text(&format!("\nRun your application with:\n\n  {run}"));
   Ok(0)
+}
+
+/// How a command in a folder without a link starts. With `--server`, the next
+/// one would otherwise go back to the server this folder or computer uses.
+fn unlinked_command(server: &ResolvedServer) -> String {
+  match server.source {
+    ServerSource::Argument => format!("dopbase --server {}", server.url),
+    _ => "dopbase".to_owned(),
+  }
+}
+
+/// Whether a command that names no environment uses `target` in this folder,
+/// now that it's linked. Warns when it doesn't: `DOPBASE_ENV` and a
+/// `branches` entry both win over the link.
+fn bare_command_uses(
+  server: &ResolvedServer,
+  target: &str,
+) -> bool {
+  match bare_environment(server) {
+    Ok(selection) if selection.reference == target => true,
+    Ok(selection) => {
+      output::print_warning(&format!(
+        "Commands here use {} (from {}) unless you name an environment.",
+        selection.reference, selection.origin
+      ));
+      false
+    }
+    Err(error) => {
+      output::print_warning(&format!(
+        "Commands here need you to name an environment: {error:#}."
+      ));
+      false
+    }
+  }
+}
+
+/// The environment a command in this folder uses when it names none, with
+/// the project file as it is now.
+fn bare_environment(server: &ResolvedServer) -> Result<EnvironmentSelection> {
+  let folder = std::env::current_dir().context("could not read the current folder")?;
+  ResolvedServer {
+    url: server.url.clone(),
+    source: server.source,
+    config_path: server.config_path.clone(),
+    config: server.config.clone(),
+    project_file: project_config::find(&folder, &server.config_path)?,
+  }
+  .environment(None)
 }
 
 /// Asks until the answer has the shape of a project and an environment.
@@ -268,12 +348,16 @@ async fn prepare(
   environment: &str,
 ) -> Result<Prepared> {
   if find_environment(api, project, environment).await?.is_some() {
-    return Ok(Prepared::Ready);
+    return Ok(Prepared::Found);
   }
-  if project_exists(api, project).await? {
-    return add_environment(api, project, environment).await;
+  match find_project(api, project).await? {
+    Some(found) if found.may_add_environment() => add_environment(api, project, environment).await,
+    // The server answers the same for an environment that is hidden from you.
+    Some(_) => Ok(Prepared::Unavailable(format!(
+      "{project}/{environment} doesn't exist, or you can't open it. Ask a project manager."
+    ))),
+    None => create_project(api, project, environment).await,
   }
-  create_project(api, project, environment).await
 }
 
 async fn add_environment(
@@ -296,7 +380,7 @@ async fn add_environment(
     )
     .await?;
   output::print_success(&format!("✓ Created {project}/{environment}."));
-  Ok(Prepared::Ready)
+  Ok(Prepared::Created { imported: None })
 }
 
 /// Creates the project, its first environment and what you import from
@@ -313,18 +397,35 @@ async fn create_project(
   )? {
     return Ok(Prepared::Declined);
   }
-  let import = offer_env_import()?;
+  let import = match offer_env_import()? {
+    EnvChoice::Import(import) => Some(import),
+    EnvChoice::Skip => None,
+    EnvChoice::Stop => return Ok(Prepared::Declined),
+  };
   let entries = import
     .as_ref()
     .map_or(&[][..], |import| import.entries.as_slice());
   match initialize(api, project, environment, entries).await {
     Ok(_) => {}
-    Err(error) if client::is_conflict_error(&error) => return Ok(Prepared::Taken),
+    // The lookup didn't find this name, so it belongs to a project you
+    // can't open.
+    Err(error) if client::is_conflict_error(&error) => {
+      return Ok(Prepared::Unavailable(format!(
+        "Project {project} already exists, but you can't open it. Ask a project manager for access, or use a different name."
+      )));
+    }
+    // The server checks this before the name, so the project may exist. A
+    // personal token is refused whatever your role is.
+    Err(error) if client::coded_message(&error, AUTHORIZATION_DENIED).is_some() => {
+      return Ok(Prepared::Unavailable(format!(
+        "You can't open a project named {project}, and this login or token can't create one. Ask for access, or use a project you can open."
+      )));
+    }
     Err(error) => return Err(error),
   }
   let Some(import) = import else {
     output::print_success(&format!("✓ Created {project}/{environment}."));
-    return Ok(Prepared::Ready);
+    return Ok(Prepared::Created { imported: None });
   };
   let imported = import.entries.len();
   output::print_success(&format!(
@@ -336,7 +437,9 @@ async fn create_project(
     }
   ));
   output::print_success("✓ Secrets encrypted.");
-  Ok(Prepared::Imported(import.source))
+  Ok(Prepared::Created {
+    imported: Some(import.source),
+  })
 }
 
 struct EnvImport {
@@ -344,14 +447,33 @@ struct EnvImport {
   entries: Vec<SecretInput>,
 }
 
-/// Shows what `./.env` holds and asks whether to import it. `None` when
-/// there is nothing to import or you say no.
-fn offer_env_import() -> Result<Option<EnvImport>> {
+/// What a new project does with `./.env`.
+enum EnvChoice {
+  Import(EnvImport),
+  /// There is nothing to import, or you said no.
+  Skip,
+  /// It can't be read as a list of variables, and you'd rather fix it than
+  /// create the project without it.
+  Stop,
+}
+
+/// Shows what `./.env` holds and asks whether to import it.
+fn offer_env_import() -> Result<EnvChoice> {
   let Some(source) = read_env_file()? else {
-    return Ok(None);
+    return Ok(EnvChoice::Skip);
   };
-  let text = std::str::from_utf8(&source).context(".env must contain valid UTF-8 text")?;
-  let entries = secret_format::parse(text, secret_format::SecretFormat::Dotenv)?;
+  let entries = match parse_env_file(&source) {
+    Ok(entries) => entries,
+    Err(error) => {
+      output::print_warning(&format!(".env can't be imported: {error:#}"));
+      let skip = prompt::choice("Create it without .env?", false, CliCancelled::Confirmation)?;
+      return Ok(if skip {
+        EnvChoice::Skip
+      } else {
+        EnvChoice::Stop
+      });
+    }
+  };
   let (sensitive, non_sensitive) = classify_entries(&entries);
 
   output::print_text(".env found");
@@ -363,12 +485,25 @@ fn offer_env_import() -> Result<Option<EnvImport>> {
   ));
   output::print_text("");
   let import = prompt::choice("Import into Dopbase?", false, CliCancelled::Confirmation)?;
-  Ok(import.then_some(EnvImport { source, entries }))
+  Ok(if import {
+    EnvChoice::Import(EnvImport { source, entries })
+  } else {
+    EnvChoice::Skip
+  })
 }
 
-/// `./.env`, or `None` when it's missing or holds only blank lines and
-/// comments.
+fn parse_env_file(source: &[u8]) -> Result<Vec<SecretInput>> {
+  let text = std::str::from_utf8(source).context("it isn't valid UTF-8 text")?;
+  secret_format::parse(text, secret_format::SecretFormat::Dotenv)
+}
+
+/// `./.env`, or `None` when it's missing, isn't a file or holds only blank
+/// lines and comments. A folder with that name is often a Python virtual
+/// environment.
 fn read_env_file() -> Result<Option<Vec<u8>>> {
+  if fs::metadata(ENV_FILE).is_ok_and(|found| !found.is_file()) {
+    return Ok(None);
+  }
   let source = match fs::read(ENV_FILE) {
     Ok(source) => source,
     Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
@@ -384,7 +519,7 @@ fn read_env_file() -> Result<Option<Vec<u8>>> {
 }
 
 fn offer_env_cleanup(source: &[u8]) -> Result<()> {
-  if !prompt::choice("Delete .env now?", true, CliCancelled::Confirmation)? {
+  if !OnCancel::TakeNo.ask("Delete .env now?", true)? {
     output::print_warning(".env was kept. Do not commit it.");
     return Ok(());
   }
@@ -398,37 +533,81 @@ fn offer_env_cleanup(source: &[u8]) -> Result<()> {
   Ok(())
 }
 
+/// What cancelling a question does.
+#[derive(Clone, Copy)]
+enum OnCancel {
+  /// Nothing was created, so `init` ends there.
+  Stop,
+  /// The server has changed already. The answer counts as No, so `init`
+  /// still says what it did and what to run next.
+  TakeNo,
+}
+
+impl OnCancel {
+  fn ask(
+    self,
+    question: &str,
+    default: bool,
+  ) -> Result<bool> {
+    match prompt::choice(question, default, CliCancelled::Confirmation) {
+      Err(error) if matches!(self, Self::TakeNo) && error.is::<CliCancelled>() => Ok(false),
+      answer => answer,
+    }
+  }
+}
+
 /// What [`link_folder`] did.
 enum Link {
   /// The project file at this path links the folder.
   Linked(PathBuf),
-  /// Another project file stayed. The message shows how to link by hand.
-  LeftAlone(String),
+  /// The folder isn't linked. The message says why and what to do.
+  NotLinked(String),
 }
 
 impl Link {
-  /// The project file, after a warning when the folder isn't linked.
-  fn or_warn(self) -> Option<PathBuf> {
+  fn project_file(&self) -> Option<&Path> {
     match self {
       Self::Linked(path) => Some(path),
-      Self::LeftAlone(message) => {
-        output::print_warning(&message);
-        None
-      }
+      Self::NotLinked(_) => None,
     }
   }
+
+  fn warn(&self) {
+    if let Self::NotLinked(message) = self {
+      output::print_warning(message);
+    }
+  }
+}
+
+/// [`link_folder`] for an environment `init` just created. A failure here
+/// can't undo that, so it comes back as a message and the caller can still
+/// print what was created.
+fn link_created(
+  server: &ResolvedServer,
+  project: &str,
+  environment: &str,
+  json_output: bool,
+) -> Link {
+  link_folder(server, project, environment, json_output, OnCancel::TakeNo).unwrap_or_else(|error| {
+    Link::NotLinked(format!(
+      "{project}/{environment} was created, but this folder isn't linked: {error:#}. Fix that, then run `{} init {project}/{environment}` here.",
+      unlinked_command(server)
+    ))
+  })
 }
 
 /// Writes `dopbase.json` in the current folder so later commands here pick
 /// this server, project and environment. A project file already here that
 /// says the same stays as it is, with any `branches` it has. A different one
 /// is replaced only when you say so, and never without a terminal. `--json`
-/// reports the path in its document, so nothing else goes to standard output.
+/// never asks. It reports the path in its document, so nothing else goes to
+/// standard output.
 fn link_folder(
   server: &ResolvedServer,
   project: &str,
   environment: &str,
   json_output: bool,
+  on_cancel: OnCancel,
 ) -> Result<Link> {
   // The same name later commands find the folder under, so the path this
   // reports matches theirs.
@@ -450,26 +629,41 @@ fn link_folder(
   }
   let text = project_config::render_json(&server.url, project, environment)?;
   let path = folder.join(project_config::PROJECT_FILE_JSON);
-  if let Some(existing) = project_config::file_in(&folder) {
-    let replace = io::stdin().is_terminal()
-      && prompt::choice(
-        &format!("Replace {} to link this folder?", existing.display()),
-        false,
-        CliCancelled::Confirmation,
-      )?;
-    if !replace {
-      return Ok(Link::LeftAlone(format!(
-        "Left {} as it is. To link this folder, put this in {}:\n{text}",
-        existing.display(),
-        path.display()
-      )));
+  let existing = project_config::file_in(&folder);
+  if let Some(existing) = &existing {
+    let mut replaced = existing.display().to_string();
+    if *existing != path && path.is_file() {
+      replaced = format!("{replaced} and {}", path.display());
     }
-    if existing != path {
-      fs::remove_file(&existing)
-        .with_context(|| format!("failed to remove {}", existing.display()))?;
+    let replace = !json_output
+      && io::stdin().is_terminal()
+      && on_cancel.ask(&format!("Replace {replaced} to link this folder?"), false)?;
+    if !replace {
+      // Next to a `dopbase.toml`, a `dopbase.json` is ignored, so the link
+      // has to go into the file that's there.
+      let by_hand = if *existing == path {
+        format!("put this in it:\n{text}")
+      } else {
+        let keys = project_config::render_toml(&server.url, project, environment)?;
+        format!("set these keys at the top of it:\n{keys}")
+      };
+      return Ok(Link::NotLinked(format!(
+        "Left {} as it is. To link this folder, {by_hand}",
+        existing.display()
+      )));
     }
   }
   fs::write(&path, &text).with_context(|| format!("failed to write {}", path.display()))?;
+  // Removed only now, so a failed write leaves the folder with the link it had.
+  if let Some(existing) = existing.filter(|existing| *existing != path) {
+    fs::remove_file(&existing).with_context(|| {
+      format!(
+        "could not remove {}, so commands here still use it and not the new {}",
+        existing.display(),
+        path.display()
+      )
+    })?;
+  }
   // You picked this server to run init against, so the project file naming
   // it shouldn't ask you to trust it on the next command here.
   trust::remember(server)?;
@@ -488,13 +682,15 @@ fn links_to(
   project: &str,
   environment: &str,
 ) -> bool {
-  settings.project.as_deref() == Some(project)
+  let same_server = match settings.server.as_deref() {
+    Some(url) => local_config::normalize(url).is_ok_and(|url| url == server.url),
+    // A file that names no server leaves it to the one saved on this
+    // computer, not to a `--server` that lasts for one command.
+    None => server.uses_saved_server(),
+  };
+  same_server
+    && settings.project.as_deref() == Some(project)
     && settings.environment.as_deref() == Some(environment)
-    && settings
-      .server
-      .as_deref()
-      .and_then(|url| local_config::normalize(url).ok())
-      .is_some_and(|url| url == server.url)
 }
 
 async fn initialize(

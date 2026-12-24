@@ -140,15 +140,16 @@ vi.mock("./CopySecretsDialog.vue", async () => {
 const envEditor = vi.hoisted(() => ({
   insertionLine: vi.fn<() => number | null>(() => 8),
   insertText: vi.fn<(text: string) => Promise<void>>(async () => undefined),
+  focus: vi.fn(),
 }));
 vi.mock("./EnvFileEditor.vue", async () => {
   const { defineComponent: define } = await import("vue");
   return {
     default: define({
-      setup(_props, { emit, expose }) {
+      setup(_props, { emit, expose, slots }) {
         emitters.editor = emit as Emit;
         expose(envEditor);
-        return () => null;
+        return () => slots.default?.();
       },
     }),
   };
@@ -333,6 +334,7 @@ afterEach(() => {
   controller.editorHiddenFiles.value = [];
   controller.editorSaving.value = false;
   envEditor.insertText.mockClear();
+  envEditor.focus.mockClear();
   dropImport.fileError.value = null;
   empty.view.value = "first-run";
   empty.sources.value = [];
@@ -1012,6 +1014,30 @@ describe("SecretsPanel everyday actions", () => {
       button("Back to editing")!.click();
 
       expect(controller.backToEditing).toHaveBeenCalledTimes(1);
+    });
+
+    it("moves the focus to the summary when it opens", async () => {
+      const diff = await withSummary();
+
+      expect(document.activeElement).toBe(diff);
+    });
+
+    it("gives the text its focus back on Back to editing", async () => {
+      await withSummary();
+
+      button("Back to editing")!.click();
+      await nextTick();
+
+      expect(envEditor.focus).toHaveBeenCalledOnce();
+    });
+
+    it("leaves the focus alone when typing closes the summary", async () => {
+      await withSummary();
+
+      controller.editorDiff.value = null;
+      await nextTick();
+
+      expect(envEditor.focus).not.toHaveBeenCalled();
     });
   });
 });

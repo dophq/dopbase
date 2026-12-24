@@ -550,10 +550,11 @@ fn an_invalid_server_in_a_project_file_names_the_file() {
   assert!(!output.status.success());
   // Parsed, not searched as text: JSON escapes each `\` in a Windows path.
   let error: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
-  assert_eq!(
-    error["error"]["CLI_ERROR"],
-    format!("invalid server in {}", path.display())
-  );
+  let message = error["error"]["CLI_ERROR"].as_str().unwrap();
+  let reason = message
+    .strip_prefix(&format!("invalid server in {}: ", path.display()))
+    .unwrap_or_else(|| panic!("{message}"));
+  assert!(reason.contains("\"not a url\""), "{message}");
 }
 
 #[test]

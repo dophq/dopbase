@@ -222,7 +222,9 @@ impl ResolvedServer {
     })
   }
 
-  fn uses_saved_server(&self) -> bool {
+  /// Whether the active server is the one the global file saves, or the
+  /// local default when it saves none.
+  pub(crate) fn uses_saved_server(&self) -> bool {
     self
       .config
       .saved_server()

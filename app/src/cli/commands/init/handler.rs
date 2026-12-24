@@ -508,13 +508,15 @@ fn links_to(
   project: &str,
   environment: &str,
 ) -> bool {
-  settings.project.as_deref() == Some(project)
+  let same_server = match settings.server.as_deref() {
+    Some(url) => local_config::normalize(url).is_ok_and(|url| url == server.url),
+    // A file that names no server leaves it to the one saved on this
+    // computer, not to a `--server` that lasts for one command.
+    None => server.uses_saved_server(),
+  };
+  same_server
+    && settings.project.as_deref() == Some(project)
     && settings.environment.as_deref() == Some(environment)
-    && settings
-      .server
-      .as_deref()
-      .and_then(|url| local_config::normalize(url).ok())
-      .is_some_and(|url| url == server.url)
 }
 
 async fn initialize(

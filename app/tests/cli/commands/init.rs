@@ -657,6 +657,92 @@ async fn init_keeps_a_project_file_that_already_links_the_environment() {
   );
 }
 
+/// Runs `init fixture/local` from a script, with `--server`, in a folder
+/// whose project file holds `settings`, and expects it to refuse.
+async fn refuses_to_link_over(
+  fixture: &super::support::Fixture,
+  settings: serde_json::Value,
+) {
+  let folder = fixture.checkout(settings.clone());
+  let mut command = fixture.command();
+  command.current_dir(&folder).args(["init", "fixture/local"]);
+
+  let result = super::support::output(command, None).await;
+
+  super::support::failure(&result, "as it is. To link this folder,");
+  assert_eq!(project_file(&folder), settings);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn init_refuses_a_project_file_that_names_another_environment() {
+  let fixture = super::support::Fixture::new().await;
+  fixture.environment().await;
+  refuses_to_link_over(
+    &fixture,
+    serde_json::json!({
+      "server": fixture.url,
+      "project": "fixture",
+      "environment": "staging",
+    }),
+  )
+  .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn init_refuses_a_project_file_that_names_another_server() {
+  let fixture = super::support::Fixture::new().await;
+  fixture.environment().await;
+  refuses_to_link_over(
+    &fixture,
+    serde_json::json!({
+      "server": "https://example.dopbase.dev",
+      "project": "fixture",
+      "environment": "local",
+    }),
+  )
+  .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn init_refuses_a_project_file_without_a_server_when_a_flag_picks_another_one() {
+  let fixture = super::support::Fixture::new().await;
+  fixture.environment().await;
+  refuses_to_link_over(
+    &fixture,
+    serde_json::json!({"project": "fixture", "environment": "local"}),
+  )
+  .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn init_keeps_a_project_file_without_a_server_when_the_saved_one_is_used() {
+  use super::support::Fixture;
+  use app::cli::local_config::{self, ClientConfig};
+  let fixture = Fixture::new().await;
+  fixture.environment().await;
+  local_config::write(
+    &fixture.client_dir.join("dopbase.toml"),
+    &ClientConfig {
+      server: Some(fixture.url.clone()),
+      ..ClientConfig::default()
+    },
+  )
+  .unwrap();
+  let settings = serde_json::json!({
+    "project": "fixture",
+    "environment": "local",
+    "branches": {"main": "production"},
+  });
+  let folder = fixture.checkout(settings.clone());
+  let mut command = fixture.command_in(&folder);
+  command.args(["init", "fixture/local"]);
+
+  let result = super::support::output(command, None).await;
+
+  assert!(result.status.success(), "{result:?}");
+  assert_eq!(project_file(&folder), settings);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn init_links_the_folder_it_runs_in() {
   use super::support::{Fixture, success};

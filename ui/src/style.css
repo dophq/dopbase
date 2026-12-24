@@ -117,6 +117,33 @@
   }
 }
 
+/*
+ * Right padding for a textarea and the coloured copy under it, so both wrap
+ * at the same character. The copy has one span per token and the browser
+ * rounds each span's width, so on a line that just fits, the copy can wrap
+ * one character earlier and the caret drifts off the text. Leaving half a
+ * character free after the last whole one gives the rounding room.
+ * The element sets --code-left (its text's left offset) and --code-right
+ * (the smallest right padding). Percentages count from the containing block,
+ * so both layers need one of the same width.
+ *
+ * A plain class because Sonar's CSS rules reject a nested @supports inside
+ * @utility.
+ */
+@layer utilities {
+  .code-wrap {
+    padding-right: var(--code-right);
+  }
+  @supports (width: round(down, 1px, 1px)) {
+    .code-wrap {
+      padding-right: calc(
+        100% - var(--code-left) - 0.5ch -
+          round(down, 100% - var(--code-left) - var(--code-right) - 0.5ch, 1ch)
+      );
+    }
+  }
+}
+
 @layer base {
   html {
     color-scheme: dark;

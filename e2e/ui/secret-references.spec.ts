@@ -33,6 +33,51 @@ async function caretToEnd(box: ReturnType<Page["getByRole"]>): Promise<void> {
   });
 }
 
+/**
+ * The widths, from 320px to as wide as the box can get, where a character of
+ * the coloured copy isn't where the text box has it. A caret at such a width
+ * is drawn off its text. The box must hold one line, in view.
+ */
+async function misalignedWidths(
+  box: ReturnType<Page["getByRole"]>,
+): Promise<number[]> {
+  return box.evaluate(async (element) => {
+    const area = element as HTMLTextAreaElement;
+    const layers = area.parentElement!;
+    const copy = layers.firstElementChild!;
+    const misaligned = () => {
+      const nodes = document.createTreeWalker(copy, NodeFilter.SHOW_TEXT);
+      const range = document.createRange();
+      let offset = 0;
+      for (let node = nodes.nextNode(); node; node = nodes.nextNode()) {
+        // The line number in the editor's gutter isn't part of the text.
+        if (node.parentElement!.closest(".select-none")) continue;
+        for (let at = 0; at < node.textContent!.length; at++) {
+          if (offset === area.value.length) return false;
+          range.setStart(node, at);
+          range.setEnd(node, at + 1);
+          const { left, top, width, height } = range.getBoundingClientRect();
+          const hit = document.caretPositionFromPoint(
+            left + width / 4,
+            top + height / 2,
+          );
+          if (hit?.offsetNode !== area || hit.offset !== offset) return true;
+          offset++;
+        }
+      }
+      return offset !== area.value.length;
+    };
+    const widths: number[] = [];
+    const widest = layers.parentElement!.clientWidth;
+    for (let width = 320; width <= widest; width++) {
+      layers.style.width = `${width}px`;
+      if (misaligned()) widths.push(width);
+    }
+    layers.style.width = "";
+    return widths;
+  });
+}
+
 async function openSecrets(page: Page, env: Environment): Promise<void> {
   await app.signIn(page);
   await confirmPasswordWhenAsked(page);
@@ -229,6 +274,21 @@ test(
       await expect(list).toBeHidden();
       await expect(editor).toHaveValue(/READONLY_USER=\$\{DB_USER\}$/);
     });
+    await step(
+      "Move through the finished ${DB_USER} with the keys",
+      async () => {
+        const list = page.getByRole("listbox", { name: "Secrets in dev" });
+        const line = () => page.getByTestId("env-editor").getByText(/^Ln \d+/);
+        const before = await editor.inputValue();
+        for (let presses = 0; presses < 4; presses++)
+          await editor.press("ArrowLeft");
+        await expect(list).toBeHidden();
+        const at = Number((await line().innerText()).match(/\d+/)![0]);
+        await editor.press("ArrowUp");
+        await expect(line()).toHaveText(new RegExp(`^Ln ${at - 1},`));
+        expect(await editor.inputValue()).toBe(before);
+      },
+    );
     await step("References to keys in the draft are coloured", async () => {
       await expect(
         page.getByTestId("env-editor").locator(".text-accent-strong", {
@@ -246,6 +306,40 @@ test(
         `pgsql://${user}:${pass}@replica`,
       );
       expect(await runValue(env, "READONLY_USER")).toBe(user);
+    });
+  },
+);
+
+test(
+  "a long value with many references wraps the same in the box and its colours",
+  {
+    tag: "@secrets",
+    annotation: about(
+      "The .env editor and the Value box draw a coloured copy of the text under a transparent text box. Both must break lines at the same character at any width, or the caret shows up in the wrong place.",
+    ),
+  },
+  async ({ page }) => {
+    const env = await app.make.environment();
+    await app.make.secret(env, "DB_USER");
+    await page.setViewportSize({ width: 1600, height: 1000 });
+    await openSecrets(page, env);
+    // Only references to a key that exists are coloured, each in its own span.
+    const references = (key: string) => `\${${key}}:\${${key}}@`.repeat(10);
+
+    await step("In the .env editor", async () => {
+      await page.getByRole("radio", { name: "Editor" }).click();
+      const editor = page.getByRole("textbox", { name: "Edit .env content" });
+      await expect(editor).toHaveValue(/DB_USER=/);
+      await editor.fill(`LONG=${references("LONG")}`);
+      expect(await misalignedWidths(editor)).toEqual([]);
+    });
+    await step("In the Value box of Add secret", async () => {
+      await page.getByRole("radio", { name: "Table" }).click();
+      await page.getByRole("button", { name: "Discard" }).click();
+      await page.getByRole("button", { name: "Add secret" }).click();
+      const box = page.getByRole("textbox", { name: "Value" });
+      await box.fill(references("DB_USER"));
+      expect(await misalignedWidths(box)).toEqual([]);
     });
   },
 );

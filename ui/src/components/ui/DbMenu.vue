@@ -18,13 +18,13 @@ import { menuCloseKey } from "./menu";
  * positioning, so a table's overflow never clips it, and flips above the
  * trigger near the bottom of the screen.
  *
- * Arrow keys move between items, Escape closes and returns focus, and an
- * outside click, scroll or resize closes it. `DbMenuItem` closes it when
- * chosen. With a search field (`type="search"`, such as DbSearchField) at
- * the top of the list, it opens on the field and the arrow keys move from
- * it into the items. `matchWidth` sizes
- * the list to its trigger, for a picker. Presentation-only: items report
- * what was picked.
+ * Arrow keys move between items, Escape closes and returns focus, Tab
+ * closes and goes on from the trigger, and an outside click, scroll or
+ * resize closes it. `DbMenuItem` closes it when chosen. With a search
+ * field (`type="search"`, such as DbSearchField) at the top of the list,
+ * it opens on the field and the arrow keys move from it into the items.
+ * `matchWidth` sizes the list to its trigger, for a picker.
+ * Presentation-only: items report what was picked.
  */
 const props = withDefaults(
   defineProps<{
@@ -75,17 +75,16 @@ function place(): void {
   };
 }
 
+function trigger(): HTMLElement | null {
+  return anchor.value?.querySelector("button, a, [tabindex]") ?? null;
+}
+
 function close(returnFocus = false): void {
   if (!open.value) return;
   open.value = false;
   // Wait for the list to leave the page, so removing the focused item
   // can't drop focus after it has moved back to the trigger.
-  if (returnFocus)
-    void nextTick(() =>
-      anchor.value
-        ?.querySelector<HTMLElement>("button, a, [tabindex]")
-        ?.focus(),
-    );
+  if (returnFocus) void nextTick(() => trigger()?.focus());
 }
 
 function toggle(): void {
@@ -105,6 +104,9 @@ function onKeydown(event: KeyboardEvent): void {
     return;
   }
   if (event.key === "Tab") {
+    // The list sits at the end of the page. From the trigger, Tab goes on to
+    // the control beside it.
+    trigger()?.focus();
     close();
     return;
   }

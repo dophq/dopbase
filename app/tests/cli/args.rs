@@ -737,6 +737,17 @@ fn missing_subcommands_show_contextual_help() {
 }
 
 #[test]
+fn token_create_refuses_a_role_other_than_runner() {
+  let error = Cli::try_parse_from(["dopbase", "token", "create", "a/b", "--role", "admin"])
+    .expect_err("only runner is a role here");
+  assert_eq!(error.kind(), ErrorKind::InvalidValue);
+  assert!(
+    error.to_string().contains("[possible values: runner]"),
+    "{error}"
+  );
+}
+
+#[test]
 fn token_create_expiry_flag_accepts_hours_and_days_up_to_a_year() {
   for value in ["1h", "1d", "365d"] {
     assert!(

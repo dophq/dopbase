@@ -433,6 +433,7 @@ async fn env_clone_copies_secrets_and_returns_the_complete_environment_list_as_j
   let (output, state, working_directory) = run_clone(CloneScenario::Success, true, true).await;
 
   assert!(output.status.success(), "{output:?}");
+  assert_eq!(String::from_utf8_lossy(&output.stderr), "");
   let environments: Value = serde_json::from_slice(&output.stdout).unwrap();
   assert_eq!(environments.as_array().unwrap().len(), 3);
   assert_eq!(environments[2]["name"], "production");

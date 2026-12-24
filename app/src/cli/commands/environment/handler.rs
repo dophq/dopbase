@@ -308,7 +308,13 @@ async fn clone_environment(
     )
     .await?;
   let secret_count = array_len(&secrets);
-  print_clone_summary(json_output, &resolved_source, &destination, secret_count);
+  if !json_output {
+    output::print_fields(&[
+      ("Source:", resolved_source.clone()),
+      ("Destination:", destination.clone()),
+      ("Secrets:", secret_count.to_string()),
+    ]);
+  }
   prompt::confirm(
     &format!(
       "Clone {} from {resolved_source} to {destination}?",
@@ -433,24 +439,6 @@ fn print_environments(
     &empty,
     &format!("{} environment(s)", rows.len()),
   );
-}
-
-fn print_clone_summary(
-  json_output: bool,
-  source: &str,
-  destination: &str,
-  secret_count: usize,
-) {
-  let fields = [
-    ("Source:", source.to_owned()),
-    ("Destination:", destination.to_owned()),
-    ("Secrets:", secret_count.to_string()),
-  ];
-  if json_output {
-    eprintln!("{}", crate::cli::commands::render_fields(&fields));
-  } else {
-    output::print_fields(&fields);
-  }
 }
 
 async fn rollback_clone(

@@ -53,6 +53,8 @@ All notable changes to Dopbase are documented in this file.
   can't be undone.
 - A side sheet, such as an audit event, closes when your session expires, as
   dialogs do.
+- Tab stays inside an open dialog or side sheet, and closing it returns you to the
+  button that opened it. Tab used to move on to the page behind.
 - After an update, browsers could keep showing an old Admin UI icon, logo or font
   for up to a year. They now keep icons and logos for an hour, and a changed font
   shows right away.

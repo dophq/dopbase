@@ -672,26 +672,28 @@ test(
       const top = async () =>
         (await page.getByTestId("env-editor").boundingBox())!.y;
       const before = await top();
-      // Where the editor is on every frame, for half a second.
-      const frames = page.evaluate(async () => {
-        const frame = document.querySelector('[data-testid="env-editor"]')!;
-        const tops: number[] = [];
-        document
-          .querySelector<HTMLElement>('[data-testid="env-editor-save"]')!
-          .click();
-        while (!document.querySelector('[data-testid="env-editor-diff"]'))
-          await new Promise(requestAnimationFrame);
-        const end = performance.now() + 500;
-        while (performance.now() < end) {
-          tops.push(frame.getBoundingClientRect().top);
-          await new Promise(requestAnimationFrame);
-        }
-        return tops;
+      // Leaves a mark when the summary's wrapper starts to slide.
+      await page.evaluate(() => {
+        new MutationObserver((changes) => {
+          for (const { target } of changes)
+            if (
+              target instanceof HTMLElement &&
+              target.dataset.expanding !== undefined &&
+              target.querySelector('[data-testid="env-editor-diff"]')
+            )
+              document.body.dataset.summarySlid = "";
+        }).observe(document.body, {
+          subtree: true,
+          attributeFilter: ["data-expanding"],
+        });
       });
-      const between = (await frames).filter(
-        (at, index, all) => at > before + 1 && at < all.at(-1)! - 1,
-      );
-      expect(between.length).toBeGreaterThan(1);
+      await page.getByRole("button", { name: "Save" }).click();
+      await expect(page.getByTestId("env-editor-diff")).toBeVisible();
+      await expect(
+        page.locator("body"),
+        "the summary should slide open",
+      ).toHaveAttribute("data-summary-slid");
+      await expect(page.locator("[data-expanding]")).toHaveCount(0);
       const summary = (await page
         .getByTestId("env-editor-diff")
         .boundingBox())!;
@@ -709,11 +711,14 @@ test(
       expect(Math.round(editorBox.y + editorBox.height)).toBe(900 - 24);
     });
     await step(
-      "In a low window it keeps at least 192px and the page scrolls",
+      "In a low window it shrinks to 192px, keeps its bar and the page scrolls",
       async () => {
         await page.setViewportSize({ width: 1280, height: 360 });
-        expect(await areaHeight()).toBeGreaterThanOrEqual(192);
+        await expect.poll(areaHeight).toBe(192);
         expect(await pageOverflow()).toBeGreaterThan(0);
+        const frame = (await page.getByTestId("env-editor").boundingBox())!;
+        const barBox = (await bar.boundingBox())!;
+        expect(barBox.y + barBox.height).toBeLessThan(frame.y + frame.height);
         await page.setViewportSize({ width: 1280, height: 900 });
       },
     );
@@ -803,6 +808,30 @@ test(
       await summary.getByRole("button", { name: "Back to editing" }).click();
       await expect(editor).toBeFocused();
     });
+    /** Drags the bar up by 200px, from `below` px under its visible part. */
+    const dragUp = async (below: number) => {
+      const box = (await bar.boundingBox())!;
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height + below;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x, y - 200, { steps: 5 });
+      const moved = (await bar.boundingBox())!.y - box.y;
+      await page.mouse.up();
+      return moved;
+    };
+    await step(
+      "Drag the bar at the end of the page: it stays with the pointer",
+      async () => {
+        await page.evaluate(() =>
+          window.scrollTo(0, document.body.scrollHeight),
+        );
+        expect(Math.abs((await dragUp(-5)) + 200)).toBeLessThan(3);
+      },
+    );
+    await step("A press 6px under the bar drags it too", async () => {
+      expect(Math.abs((await dragUp(6)) + 200)).toBeLessThan(3);
+    });
     await step(
       "Eight problems in a 600px window: the page grows for them",
       async () => {
@@ -828,6 +857,48 @@ test(
         expect(Math.round(frame.page - frame.bottom)).toBe(24);
       },
     );
+  },
+);
+
+test(
+  "the .env editor's placeholder is about as tall as the text it waits for",
+  {
+    tag: "@secrets",
+    annotation: about(
+      "While the secrets of a big environment load, the placeholder already has about the height the editor takes, so the page doesn't jump.",
+    ),
+  },
+  async ({ page }) => {
+    const env = await app.make.environment();
+    await Promise.all(
+      Array.from({ length: 24 }, (_, n) => app.make.secret(env, `KEY_${n}`)),
+    );
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await app.signIn(page);
+    await confirmPasswordWhenAsked(page);
+    const editor = page.getByTestId("env-editor");
+    let load = () => {};
+    const held = new Promise<void>((resolve) => (load = resolve));
+    await page.route(/\/secrets\/export/, async (route) => {
+      await held;
+      await route.continue();
+    });
+
+    let waiting = 0;
+    await step("Open the Editor view while the values load", async () => {
+      await page.goto(secretsUrl(env));
+      await expect(page.getByTestId("secret-row")).toHaveCount(24);
+      await page.getByRole("radio", { name: "Editor" }).click();
+      const placeholder = page.getByTestId("env-editor-skeleton");
+      waiting = (await placeholder.boundingBox())!.height;
+      expect(waiting).toBeGreaterThan(400);
+    });
+    await step("The editor takes the same height, within a line", async () => {
+      load();
+      await expect(editor).toBeVisible();
+      const loaded = (await editor.boundingBox())!.height;
+      expect(Math.abs(loaded - waiting)).toBeLessThan(20);
+    });
   },
 );
 

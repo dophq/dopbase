@@ -277,6 +277,7 @@ function onKeydown(event: KeyboardEvent): void {
   );
 }
 
+const room = ref<HTMLElement | null>(null);
 const frame = ref<HTMLElement | null>(null);
 const area = ref<HTMLElement | null>(null);
 const below = ref<HTMLElement | null>(null);
@@ -297,7 +298,7 @@ function measure(): void {
     .filter((element) => element !== area.value)
     .reduce((sum, element) => sum + element.getBoundingClientRect().height, 0);
   const borders = frame.value.offsetHeight - frame.value.clientHeight;
-  roomNeeded.value = Math.ceil(MIN_EDITOR_HEIGHT + around + borders);
+  roomNeeded.value = MIN_EDITOR_HEIGHT + around + borders;
 }
 
 onMounted(() => {
@@ -318,11 +319,18 @@ const DRAG_THRESHOLD = 4;
 
 /** Where the pointer grabbed the drag bar, while it is held. */
 let grabbed: { y: number; height: number; moved: boolean } | null = null;
+/**
+ * The room's height at that moment, kept until the bar is let go. Without it a
+ * page scrolled to its end gets shorter with the editor and scrolls back, so
+ * the bar stays behind while the pointer moves up.
+ */
+const heldRoom = ref(0);
 
 function startDrag(event: PointerEvent): void {
   if (event.button !== 0) return;
   measure();
   grabbed = { y: event.clientY, height: areaHeight.value, moved: false };
+  heldRoom.value = room.value?.offsetHeight ?? 0;
   // The drag goes on when the pointer leaves the thin bar.
   (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
 }
@@ -332,6 +340,11 @@ function drag(event: PointerEvent): void {
   const distance = event.clientY - grabbed.y;
   grabbed.moved ||= Math.abs(distance) >= DRAG_THRESHOLD;
   if (grabbed.moved) setHeight(grabbed.height + distance);
+}
+
+function endDrag(): void {
+  grabbed = null;
+  heldRoom.value = 0;
 }
 
 const HEIGHT_STEP = 24;
@@ -374,10 +387,13 @@ defineExpose({ focus, insertionLine, insertText });
 
 <template>
   <div
+    ref="room"
     data-fill-page
     class="flex flex-1 flex-col"
     :class="height === null ? 'contain-size' : ''"
-    :style="height === null ? { minHeight: `${roomNeeded}px` } : undefined">
+    :style="{
+      minHeight: `${height === null ? roomNeeded : heldRoom}px`,
+    }">
     <div
       ref="frame"
       data-testid="env-editor"
@@ -521,6 +537,8 @@ defineExpose({ focus, insertionLine, insertText });
         </div>
       </div>
 
+      <!-- The invisible `before` makes it 24px tall for a finger. It reaches
+           down, so the last line of text keeps its taps. -->
       <div
         role="separator"
         aria-orientation="horizontal"
@@ -531,11 +549,11 @@ defineExpose({ focus, insertionLine, insertText });
         :aria-valuetext="height === null ? 'Fits the text' : `${height} pixels`"
         tabindex="0"
         title="Drag to change the height. Double-click to fit the text."
-        class="group flex h-2.5 shrink-0 cursor-row-resize touch-none items-center justify-center border-t border-line-soft bg-panel outline-none focus-visible:bg-raised"
+        class="group relative flex h-2.5 shrink-0 cursor-row-resize before:absolute before:inset-x-0 before:top-0 before:h-6 touch-none items-center justify-center border-t border-line-soft bg-panel outline-none focus-visible:bg-raised"
         data-testid="env-editor-resize"
         @pointerdown="startDrag"
         @pointermove="drag"
-        @lostpointercapture="grabbed = null"
+        @lostpointercapture="endDrag"
         @dblclick="height = null"
         @keydown="onBarKey">
         <span

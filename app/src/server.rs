@@ -817,13 +817,18 @@ fn accepts_gzip(headers: &HeaderMap) -> bool {
 #[folder = "../ui/dist/"]
 struct AdminAssets;
 
+/// Whether a path names a file, so a missing one gets a 404. Nothing under
+/// `/assets/` is a page of the UI, whatever its name looks like.
 fn looks_like_asset(path: &str) -> bool {
   const ASSET_EXTENSIONS: [&str; 12] = [
     "js", "mjs", "css", "map", "woff", "woff2", "ttf", "otf", "svg", "png", "jpg", "ico",
   ];
+  if path.starts_with("/assets/") {
+    return true;
+  }
   let name = path.rsplit('/').next().unwrap_or(path);
   name
-    .split_once('.')
+    .rsplit_once('.')
     .is_some_and(|(_, ext)| ASSET_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str()))
 }
 

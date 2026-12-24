@@ -947,7 +947,16 @@ async fn embedded_admin_assets_keep_spa_and_cache_behavior() {
     "public, max-age=31536000, immutable"
   );
 
-  assert_eq!(get(&router, "/missing.js").await.status(), 404);
+  // A tab from before an update asks for scripts that are gone. index.html
+  // in their place would fail as a script.
+  for path in [
+    "/missing.js",
+    "/old/Billing.page-1.js",
+    "/assets/Billing.page-1.js",
+    "/assets/missing",
+  ] {
+    assert_eq!(get(&router, path).await.status(), 404, "{path}");
+  }
   state.db.close().await;
 }
 

@@ -34,6 +34,22 @@ async function caretToEnd(box: ReturnType<Page["getByRole"]>): Promise<void> {
 }
 
 /**
+ * Gives the reference that ends at the caret a fallback, then picks its key
+ * again. The caret ends up after the key, inside the reference.
+ */
+async function pickBeforeFallback(
+  box: ReturnType<Page["getByRole"]>,
+  list: ReturnType<Page["getByRole"]>,
+): Promise<void> {
+  await box.press("ArrowLeft");
+  await box.pressSequentially(":-x");
+  for (let presses = 0; presses < 3; presses++) await box.press("ArrowLeft");
+  await box.press("Backspace");
+  await expect(list).toBeVisible();
+  await box.press("Enter");
+}
+
+/**
  * The widths, from 320px to as wide as the box can get, where a character of
  * the coloured copy isn't where the text box has it. A caret at such a width
  * is drawn off its text. The box must hold one line, in view.
@@ -90,7 +106,7 @@ test(
   {
     tag: "@secrets",
     annotation: about(
-      "In Add secret, typing ${ lists this environment's keys and Enter inserts one. A name that matches no secret gets a note with the closest key, which fixes it in one click, and never blocks Save. The hint shows how to write a fallback. Hovering the dots says what a click does. Reveal shows the value as written with its references coloured, turning Show references on shows it filled in, and `dopbase run` gets it filled in.",
+      "In Add secret, typing ${ lists this environment's keys and Enter inserts one. A name that matches no secret gets a note with the closest key, which fixes it in one click, and never blocks Save. Undo takes an inserted key out again. The hint shows how to write a fallback. Hovering the dots says what a click does. Reveal shows the value as written with its references coloured, turning Show references on shows it filled in, and `dopbase run` gets it filled in.",
     ),
   },
   async ({ page }) => {
@@ -135,6 +151,19 @@ test(
       await expect(value).toHaveValue("pgsql://${DB_USER}");
       await expect(suggestions).toBeHidden();
     });
+    await step("Undo takes the key out, redo puts it back", async () => {
+      await value.press("ControlOrMeta+z");
+      await expect(value).toHaveValue("pgsql://${DB_");
+      await value.press("ControlOrMeta+Shift+z");
+      await expect(value).toHaveValue("pgsql://${DB_USER}");
+      await expect(suggestions).toBeHidden();
+    });
+    await step("Pick a key before a fallback: the list closes", async () => {
+      await pickBeforeFallback(value, suggestions);
+      await expect(value).toHaveValue("pgsql://${DB_USER:-x}");
+      await expect(suggestions).toBeHidden();
+      await value.fill("pgsql://${DB_USER}");
+    });
     await step(
       "Escape closes the list and leaves the dialog open",
       async () => {
@@ -166,6 +195,16 @@ test(
         "pgsql://${DB_USER}:${DB_PASS}@db:5432/app",
       );
       await expect(add.getByTestId("reference-hint")).toBeHidden();
+    });
+    await step("Undo brings DB_PASSWORD back, redo fixes it", async () => {
+      await value.press("ControlOrMeta+z");
+      await expect(value).toHaveValue(
+        "pgsql://${DB_USER}:${DB_PASSWORD}@db:5432/app",
+      );
+      await value.press("ControlOrMeta+Shift+z");
+      await expect(value).toHaveValue(
+        "pgsql://${DB_USER}:${DB_PASS}@db:5432/app",
+      );
     });
     await step("Both references are coloured in the box", async () => {
       await expect(
@@ -233,7 +272,7 @@ test(
   {
     tag: "@secrets",
     annotation: about(
-      "In the Editor view, a reference to a key in the draft is coloured, ${ offers the draft's keys, and a name that matches none gets a note with a one-click fix. Saving keeps the text as written, and `dopbase run` fills it in.",
+      "In the Editor view, a reference to a key in the draft is coloured, ${ offers the draft's keys, and a name that matches none gets a note with a one-click fix. Undo takes a picked key out again. Saving keeps the text as written, and `dopbase run` fills it in.",
     ),
   },
   async ({ page }) => {
@@ -273,6 +312,44 @@ test(
       await editor.press("Enter");
       await expect(list).toBeHidden();
       await expect(editor).toHaveValue(/READONLY_USER=\$\{DB_USER\}$/);
+    });
+    await step("Swap the key inside ${DB_USER}, undo and redo it", async () => {
+      const list = page.getByRole("listbox", { name: "Secrets in dev" });
+      for (let presses = 0; presses < 5; presses++)
+        await editor.press("ArrowLeft");
+      await editor.press("Backspace");
+      await editor.pressSequentially("_");
+      await expect(list).toBeVisible();
+      await editor.press("Enter");
+      await expect(list).toBeHidden();
+      await expect(editor).toHaveValue(/READONLY_USER=\$\{DB_PASS\}$/);
+      await editor.press("ControlOrMeta+z");
+      await expect(editor).toHaveValue(/READONLY_USER=\$\{DB_USER\}$/);
+      await editor.press("ControlOrMeta+Shift+z");
+      await expect(editor).toHaveValue(/READONLY_USER=\$\{DB_PASS\}$/);
+      // An open list would take over the arrow keys and Enter.
+      await expect(list).toBeHidden();
+      await editor.press("ControlOrMeta+z");
+      await expect(editor).toHaveValue(/READONLY_USER=\$\{DB_USER\}$/);
+      await expect(list).toBeHidden();
+      await editor.press("End");
+    });
+    await step("Pick a key before a fallback: the list closes", async () => {
+      await pickBeforeFallback(
+        editor,
+        page.getByRole("listbox", { name: "Secrets in dev" }),
+      );
+      await expect(editor).toHaveValue(/READONLY_USER=\$\{DB_USER:-x\}$/);
+      await expect(
+        page.getByRole("listbox", { name: "Secrets in dev" }),
+      ).toBeHidden();
+      await editor.press("End");
+    });
+    await step("Tab adds two spaces, undo takes them out", async () => {
+      await editor.press("Tab");
+      await expect(editor).toHaveValue(/READONLY_USER=\$\{DB_USER:-x\} {2}$/);
+      await editor.press("ControlOrMeta+z");
+      await expect(editor).toHaveValue(/READONLY_USER=\$\{DB_USER:-x\}$/);
     });
     await step(
       "Move through the finished ${DB_USER} with the keys",

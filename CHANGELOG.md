@@ -38,6 +38,9 @@ All notable changes to Dopbase are documented in this file.
   finished `${KEY}` no longer opens the key list, which took over the arrow
   keys and Enter. Picking a key there replaces the whole name.
 - The cursor in both stays on its text when a long value with references wraps.
+- Undo works in both after you pick a key from the list or click **Use KEY**, and
+  in the `.env` editor after Tab. It used to do nothing there, and earlier edits
+  could no longer be undone.
 - After an update, browsers could keep showing an old Admin UI icon, logo or font
   for up to a year. They now keep icons and logos for an hour, and a changed font
   shows right away.

@@ -23,6 +23,7 @@ import {
   suggestKeys,
   unknownReferences,
 } from "~/utils/secret-references";
+import { isUndoOrRedo, typeText } from "~/utils/type-text";
 
 /**
  * EnvFileEditor — a lightweight, dependency-free `.env` editor.
@@ -246,13 +247,16 @@ const caretLineParts = computed(() => {
 });
 
 async function replaceText(text: string, caret: number): Promise<void> {
-  emit("update:modelValue", text);
-  await nextTick();
   const el = textarea.value;
   if (!el) return;
+  if (!typeText(el, text)) {
+    emit("update:modelValue", text);
+    await nextTick();
+  }
   el.focus();
   el.setSelectionRange(caret, caret);
   syncCaret(el);
+  typing.value = false;
 }
 
 function pickSuggestion(key: string): void {
@@ -310,7 +314,7 @@ const textarea = ref<HTMLTextAreaElement | null>(null);
 
 function onInput(event: Event): void {
   const el = event.target as HTMLTextAreaElement;
-  typing.value = true;
+  typing.value = !isUndoOrRedo(event);
   active.value = 0;
   emit("update:modelValue", el.value);
   syncCaret(el);
@@ -328,14 +332,12 @@ function onKeydown(event: KeyboardEvent): void {
   event.preventDefault();
   const el = event.target as HTMLTextAreaElement;
   const { selectionStart, selectionEnd } = el;
-  const next =
+  void replaceText(
     props.modelValue.slice(0, selectionStart) +
-    "  " +
-    props.modelValue.slice(selectionEnd);
-  emit("update:modelValue", next);
-  requestAnimationFrame(() => {
-    el.selectionStart = el.selectionEnd = selectionStart + 2;
-  });
+      "  " +
+      props.modelValue.slice(selectionEnd),
+    selectionStart + 2,
+  );
 }
 
 const area = ref<HTMLElement | null>(null);
@@ -401,12 +403,6 @@ async function insertText(text: string): Promise<void> {
   const el = textarea.value;
   if (!el || props.disabled) return;
   const { selectionStart, selectionEnd } = el;
-  el.focus();
-  // Setting the text from code leaves the browser's undo history pointing at
-  // the old text, and the next undo then garbles the draft. This types it.
-  const typed = document.execCommand?.("insertText", false, text);
-  typing.value = false;
-  if (typed) return;
   await replaceText(
     props.modelValue.slice(0, selectionStart) +
       text +

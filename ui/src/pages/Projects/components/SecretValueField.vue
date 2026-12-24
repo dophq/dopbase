@@ -12,6 +12,7 @@ import {
   suggestKeys,
   unknownReferences,
 } from "~/utils/secret-references";
+import { isUndoOrRedo, typeText } from "~/utils/type-text";
 import { DbExpand } from "~/components/ui";
 
 /**
@@ -100,20 +101,23 @@ function track(): void {
 
 function onInput(event: Event): void {
   const el = event.target as HTMLTextAreaElement;
-  typing.value = true;
+  typing.value = !isUndoOrRedo(event);
   active.value = 0;
   emit("update:modelValue", el.value);
   caret.value = el.selectionStart;
 }
 
 async function setText(text: string, at: number): Promise<void> {
-  emit("update:modelValue", text);
-  await nextTick();
   const el = textarea.value;
   if (!el) return;
+  if (!typeText(el, text)) {
+    emit("update:modelValue", text);
+    await nextTick();
+  }
   el.focus();
   el.setSelectionRange(at, at);
   caret.value = at;
+  typing.value = false;
 }
 
 function pick(key: string): void {

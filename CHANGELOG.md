@@ -29,6 +29,8 @@ All notable changes to Dopbase are documented in this file.
 - The error for a missing default environment now points to `dopbase init`.
 - The `.env` editor fills the window. Drag the bar under it to change the
   height; your browser remembers it.
+- The Admin UI downloads less than half as much on a first visit. Its pages,
+  scripts and styles are now compressed. API answers never are.
 
 ### Fixed
 
@@ -36,6 +38,9 @@ All notable changes to Dopbase are documented in this file.
   finished `${KEY}` no longer opens the key list, which took over the arrow
   keys and Enter. Picking a key there replaces the whole name.
 - The cursor in both stays on its text when a long value with references wraps.
+- After an update, browsers could keep showing an old Admin UI icon, logo or font
+  for up to a year. They now keep icons and logos for an hour, and a changed font
+  shows right away.
 
 ## 0.2.5 - 2026-12-18
 

@@ -52,7 +52,6 @@ COPY docs/package.json ./docs/
 COPY e2e/package.json ./e2e/
 RUN --mount=type=cache,target=/root/.bun/install/cache \
     bun install --frozen-lockfile --filter ./ui
-COPY config ./config
 COPY ui ./ui
 RUN bun run build:ui
 

@@ -931,15 +931,75 @@ async fn embedded_admin_assets_keep_spa_and_cache_behavior() {
   assert_eq!(spa_route.headers()[header::CONTENT_TYPE], "text/html");
   assert_eq!(spa_route.headers()[header::CACHE_CONTROL], "no-cache");
 
-  let asset = get(&router, "/favicon.svg").await;
-  assert_eq!(asset.status(), 200);
-  assert_eq!(asset.headers()[header::CONTENT_TYPE], "image/svg+xml");
+  // The icon keeps its name when it changes. A script has a hash of its
+  // content in its name, so it never does.
+  let icon = get(&router, "/favicon.svg").await;
+  assert_eq!(icon.status(), 200);
+  assert_eq!(icon.headers()[header::CONTENT_TYPE], "image/svg+xml");
   assert_eq!(
-    asset.headers()[header::CACHE_CONTROL],
+    icon.headers()[header::CACHE_CONTROL],
+    "public, max-age=3600"
+  );
+  let script = get(&router, &main_script(&router).await).await;
+  assert_eq!(script.status(), 200);
+  assert_eq!(
+    script.headers()[header::CACHE_CONTROL],
     "public, max-age=31536000, immutable"
   );
 
   assert_eq!(get(&router, "/missing.js").await.status(), 404);
+  state.db.close().await;
+}
+
+/// The path of the script that index.html loads.
+async fn main_script(router: &Router) -> String {
+  let page = to_bytes(get(router, "/").await.into_body(), usize::MAX)
+    .await
+    .unwrap();
+  let page = std::str::from_utf8(&page).unwrap();
+  let start = page.find("/assets/").unwrap();
+  let end = start + page[start..].find(".js").unwrap();
+  format!("{}.js", &page[start..end])
+}
+
+/// The `content-encoding` of an answer to a client that takes `accepts`.
+async fn encoding(
+  router: &Router,
+  path: &str,
+  accepts: &str,
+) -> Option<String> {
+  let request = Request::builder()
+    .uri(path)
+    .header(header::ACCEPT_ENCODING, accepts)
+    .body(Body::empty())
+    .unwrap();
+  let response = router.clone().oneshot(request).await.unwrap();
+  let encoding = response.headers().get(header::CONTENT_ENCODING)?;
+  Some(encoding.to_str().unwrap().to_owned())
+}
+
+#[tokio::test]
+async fn admin_text_files_are_compressed_for_browsers_that_take_gzip() {
+  let (_directory, state, router) = test_app().await;
+  let script = main_script(&router).await;
+  for path in ["/", script.as_str(), "/favicon.svg"] {
+    assert_eq!(
+      encoding(&router, path, "gzip, br").await.as_deref(),
+      Some("gzip"),
+      "{path}"
+    );
+  }
+  assert_eq!(encoding(&router, &script, "identity").await, None);
+  state.db.close().await;
+}
+
+/// The unknown route is answered by the handler that serves the files.
+#[tokio::test]
+async fn api_answers_and_photos_are_never_compressed() {
+  let (_directory, state, router) = test_app().await;
+  for path in ["/api/v1/health", "/api/v1/no-such-route", "/og-image.jpg"] {
+    assert_eq!(encoding(&router, path, "gzip, br").await, None, "{path}");
+  }
   state.db.close().await;
 }
 

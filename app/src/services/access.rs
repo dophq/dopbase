@@ -17,7 +17,11 @@
 use sqlx::SqliteConnection;
 
 use super::authx::{self, Catalog, DataAccess, EnvironmentTarget, Level};
-use crate::{constants::errors::AUTHORIZATION_DENIED, http::HttpError, models::AuthIdentity};
+use crate::{
+  constants::errors::{AUTHORIZATION_DENIED, ENVIRONMENT_NOT_FOUND, PROJECT_NOT_FOUND},
+  http::HttpError,
+  models::AuthIdentity,
+};
 
 /// Why a caller can't have what they asked for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,10 +46,10 @@ impl Refusal {
   ) -> HttpError {
     match (self, resource) {
       (Self::Hidden, Resource::Project) => {
-        HttpError::not_found("PROJECT_NOT_FOUND", "The requested project was not found.")
+        HttpError::not_found(PROJECT_NOT_FOUND, "The requested project was not found.")
       }
       (Self::Hidden, Resource::Environment) => HttpError::not_found(
-        "ENVIRONMENT_NOT_FOUND",
+        ENVIRONMENT_NOT_FOUND,
         "The requested environment was not found.",
       ),
       (Self::Denied, Resource::Project) => HttpError::forbidden(

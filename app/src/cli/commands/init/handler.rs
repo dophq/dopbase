@@ -1,14 +1,17 @@
 use crate::{
   cli::{
     client::{self, ApiClient, CliCancelled},
-    commands::environment::resolve_environment,
+    commands::environment::{create_environment, resolve_environment},
     environment_target::{self, EnvironmentTarget},
     local_config::{self, EnvironmentSelection, ResolvedServer, ServerSource},
     output,
     project_config::{self, ProjectSettings},
     prompt, secret_format, trust,
   },
-  constants::{api, errors::AUTHORIZATION_DENIED},
+  constants::{
+    api,
+    errors::{AUTHORIZATION_DENIED, ENVIRONMENT_NOT_FOUND, PROJECT_NOT_FOUND},
+  },
   models::SecretInput,
   services::authx::Level,
 };
@@ -23,8 +26,6 @@ use std::{
 };
 
 const ENV_FILE: &str = ".env";
-const PROJECT_NOT_FOUND: &str = "PROJECT_NOT_FOUND";
-const ENVIRONMENT_NOT_FOUND: &str = "ENVIRONMENT_NOT_FOUND";
 
 pub(crate) async fn execute(
   server: &ResolvedServer,
@@ -364,13 +365,7 @@ async fn add_environment(
   )? {
     return Ok(Prepared::Declined);
   }
-  api
-    .request(
-      Method::POST,
-      &api::projects::environments(project),
-      Some(json!({ "name": environment })),
-    )
-    .await?;
+  create_environment(api, project, environment).await?;
   output::print_success(&format!("✓ Created {project}/{environment}."));
   Ok(Prepared::Created { imported: None })
 }

@@ -130,10 +130,12 @@
 @utility code-wrap {
   padding-right: var(--code-right);
   @supports (width: round(down, 1px, 1px)) {
-    padding-right: calc(
-      100% - var(--code-left) - 0.5ch -
-        round(down, 100% - var(--code-left) - var(--code-right) - 0.5ch, 1ch)
-    );
+    & {
+      padding-right: calc(
+        100% - var(--code-left) - 0.5ch -
+          round(down, 100% - var(--code-left) - var(--code-right) - 0.5ch, 1ch)
+      );
+    }
   }
 }
 

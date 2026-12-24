@@ -1,6 +1,6 @@
 # dopbase
 
-Dopbase is an open-source, self-hosted secrets manager for teams that are
+[Dopbase](https://dopbase.com) is an open-source, self-hosted secrets manager for teams that are
 done passing `.env` files around. This package installs the `dopbase` CLI.
 
 ```bash
@@ -38,6 +38,7 @@ npm install --global dopbase@latest
 
 ## More
 
+- Web: https://dopbase.com
 - Docs: https://docs.dopbase.com
 - Source and releases: https://github.com/dophq/dopbase
 - Other ways to install, such as the shell installer and the Docker image:

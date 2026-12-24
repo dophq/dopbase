@@ -175,7 +175,7 @@ valid until it expires. A saved runner token is only removed from this machine;
 revoke it with `dopbase token revoke` or in the Admin UI. With `--json`,
 `server_session` is `revoked`, `already_ended`, `not_reached` (the server
 didn't answer), `unreadable` (the saved login was damaged) or
-`not_applicable`. When `--server` or
+`not_applicable`, and `removed` is `null` when nothing was saved. When `--server` or
 `DOPBASE_SERVER` points somewhere other than the server that issued the saved
 login, logout ends it on the issuing server and never sends its token to the
 other one. The JSON then also has `session_server`.
@@ -870,13 +870,13 @@ dopbase --json audit verify
 
 `dopbase audit list` prints a table of the newest events: time, chain
 sequence, actor, action, resource, project ID, and environment ID. It takes
-the same `--action`, `--project`, `--environment`, and `--actor` filters as
+the same `--action`, `--project`, `--env`, and `--actor` filters as
 export, and project and environment names are resolved to IDs before the
 request. `--limit` sets the page size from 1 to 200 (default 50):
 
 ```bash
 dopbase audit list
-dopbase audit list --project storefront --environment storefront/production
+dopbase audit list --project storefront --env storefront/production
 dopbase audit list --action secret.updated --actor admin@dopbase.com --limit 100
 dopbase --json audit list --cursor <CURSOR>
 ```
@@ -932,18 +932,18 @@ exported record can later serve as an `--anchor`:
 ```bash
 dopbase audit export > audit.jsonl
 dopbase audit export --action secret.updated --limit 500
-dopbase audit export --project production --environment production/main
+dopbase audit export --project production --env production/main
 ```
 
-| Option                            | Purpose                                                     |
-| --------------------------------- | ----------------------------------------------------------- |
-| `--action <ACTION>`               | Only records with this action, for example `secret.updated` |
-| `--project <PROJECT_REF>`         | Only records for this project (name or ID)                  |
-| `--environment <ENVIRONMENT_REF>` | Only records for this environment (`PROJECT/NAME` or ID)    |
-| `--actor <ACTOR>`                 | Only records for this actor (email or actor ID)             |
-| `--limit <N>`                     | Stop after `N` records                                      |
-| `-o, --output <FILE>`             | Write to a file instead of standard output                  |
-| `--force`                         | Replace an existing output file                             |
+| Option                    | Purpose                                                     |
+| ------------------------- | ----------------------------------------------------------- |
+| `--action <ACTION>`       | Only records with this action, for example `secret.updated` |
+| `--project <PROJECT_REF>` | Only records for this project (name or ID)                  |
+| `--env <ENVIRONMENT_REF>` | Only records for this environment (`PROJECT/NAME` or ID)    |
+| `--actor <ACTOR>`         | Only records for this actor (email or actor ID)             |
+| `--limit <N>`             | Stop after `N` records                                      |
+| `-o, --output <FILE>`     | Write to a file instead of standard output                  |
+| `--force`                 | Replace an existing file at `--output`                      |
 
 Without filters the whole log is exported by following pagination to the end.
 Export requires an administrator account, reads no secret values, and leaves

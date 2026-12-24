@@ -138,6 +138,39 @@ describe("focus around a dialog's edges", () => {
     expect(focused()).toBe("first");
   });
 
+  it("skips a last control that is hidden", async () => {
+    mountOpen(() => [
+      button("first"),
+      button("last"),
+      button("off", { style: "display: none" }),
+    ]);
+    await focusMovesIn("Kind");
+    byId("last").focus();
+
+    tab();
+
+    expect(focused()).toBe("first");
+  });
+
+  it("works in a browser without checkVisibility", async () => {
+    const check = Object.getOwnPropertyDescriptor(
+      Element.prototype,
+      "checkVisibility",
+    )!;
+    Reflect.deleteProperty(Element.prototype, "checkVisibility");
+    try {
+      mountOpen(() => [button("first"), button("last")]);
+      await focusMovesIn("Kind");
+      byId("last").focus();
+
+      tab();
+
+      expect(focused()).toBe("first");
+    } finally {
+      Object.defineProperty(Element.prototype, "checkVisibility", check);
+    }
+  });
+
   it("counts a group of radio buttons once, at the picked one", async () => {
     const radio = (id: string, checked: boolean) =>
       h("input", { type: "radio", name: "kind", id, checked });

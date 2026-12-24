@@ -6,13 +6,19 @@ const open: Array<Ref<HTMLElement | null>> = [];
 const STOPS =
   "a[href], button, input, select, textarea, [contenteditable], [tabindex]";
 
+/** Safari has `checkVisibility` since 17.4. Before that all count as shown. */
+function isShown(element: HTMLElement): boolean {
+  if (!("checkVisibility" in element)) return true;
+  return element.checkVisibility({ visibilityProperty: true });
+}
+
 /** What Tab stops at inside a panel, in order. */
 function tabStops(panel: HTMLElement): HTMLElement[] {
   const stops = Array.from(panel.querySelectorAll<HTMLElement>(STOPS)).filter(
     (element) =>
       element.tabIndex >= 0 &&
       !element.matches(":disabled") &&
-      element.checkVisibility({ visibilityProperty: true }),
+      isShown(element),
   );
   // Tab stops once per group of radio buttons, at the picked one.
   return stops.filter(

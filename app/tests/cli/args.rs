@@ -1305,6 +1305,57 @@ fn binary_prints_contextual_help_and_keeps_the_usage_error_exit_code() {
 }
 
 #[test]
+fn json_usage_errors_are_one_json_line_on_stderr() {
+  for (args, message) in [
+    // Without --json this prints help to stdout.
+    (&["--json", "secret", "get"][..], "<KEY>"),
+    (&["--json", "project"], "a subcommand is required"),
+    (&["project", "list", "--nope", "--json"], "'--nope'"),
+  ] {
+    let output = ProcessCommand::new(env!("CARGO_BIN_EXE_dopbase"))
+      .args(args)
+      .output()
+      .unwrap();
+
+    assert_eq!(output.status.code(), Some(2), "{args:?}");
+    assert!(output.stdout.is_empty(), "{args:?}: {output:?}");
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(stderr.lines().count(), 1, "{args:?}: {stderr}");
+    let body: serde_json::Value = serde_json::from_str(&stderr).unwrap();
+    assert_eq!(body["success"], false, "{args:?}");
+    let text = body["error"]["CLI_USAGE"].as_str().unwrap();
+    assert!(text.contains(message), "{args:?}: {text}");
+  }
+}
+
+#[test]
+fn a_child_commands_json_flag_leaves_usage_errors_as_text() {
+  let output = ProcessCommand::new(env!("CARGO_BIN_EXE_dopbase"))
+    .args(["run", "--nope", "--", "tool", "--json"])
+    .output()
+    .unwrap();
+
+  assert_eq!(output.status.code(), Some(2));
+  let stderr = String::from_utf8(output.stderr).unwrap();
+  assert!(
+    stderr.starts_with("error: unexpected argument '--nope'"),
+    "{stderr}"
+  );
+}
+
+#[test]
+fn json_help_the_user_asked_for_stays_text() {
+  let output = ProcessCommand::new(env!("CARGO_BIN_EXE_dopbase"))
+    .args(["--json", "project", "--help"])
+    .output()
+    .unwrap();
+
+  assert_eq!(output.status.code(), Some(0));
+  let help = String::from_utf8(output.stdout).unwrap();
+  assert!(help.contains("Usage: dopbase project"), "{help}");
+}
+
+#[test]
 fn parses_each_public_command_and_detects_missing_cases() {
   assert!(Cli::try_parse_from(["dopbase", "secret", "edit", "billing/local"]).is_err());
   fn leaves(

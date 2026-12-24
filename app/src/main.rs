@@ -1,3 +1,7 @@
+use app::{
+  cli::failure,
+  constants::errors::{CLI_CANCELLED, CLI_ERROR},
+};
 use sentry::integrations::tracing::{ErrorLayer, LogLayer, SpanLayer};
 use tracing_subscriber::{EnvFilter, filter::LevelFilter, prelude::*};
 
@@ -38,10 +42,7 @@ fn main() {
     Err(error) => {
       if let Some(cancelled) = error.downcast_ref::<app::cli::CliCancelled>() {
         if json {
-          eprintln!(
-            "{}",
-            serde_json::json!({"success":false,"error":{"CLI_CANCELLED":cancelled.to_string()}})
-          );
+          failure::print_json(failure::single(CLI_CANCELLED, cancelled.to_string()));
         } else {
           eprintln!("{cancelled}");
         }
@@ -70,14 +71,11 @@ fn main() {
         {
           eprintln!(
             "{}",
-            serde_json::json!({"success":false,"initialized":true,"email":initialized.email,"data_dir":initialized.data_dir,"error":{"CLI_ERROR":initialized.to_string()}})
+            serde_json::json!({"success":false,"initialized":true,"email":initialized.email,"data_dir":initialized.data_dir,"error":{CLI_ERROR:initialized.to_string()}})
           );
           std::process::exit(1);
         }
-        eprintln!(
-          "{}",
-          serde_json::json!({"success":false,"error":{"CLI_ERROR":error.to_string()}})
-        );
+        failure::print_json(failure::errors(&error));
         std::process::exit(1)
       } else {
         let style = anstyle::Style::new()

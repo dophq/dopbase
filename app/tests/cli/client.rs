@@ -3,10 +3,14 @@ use app::cli::{
     ApiClient, Credential, CredentialSource, authenticated_client, is_authentication_error,
     is_conflict_error, normalize_login_email,
   },
+  failure,
   local_config::{ClientConfig, ResolvedServer, ServerSource},
 };
 use reqwest::{Method, StatusCode};
-use std::process::{Command as ProcessCommand, Stdio};
+use std::{
+  collections::BTreeMap,
+  process::{Command as ProcessCommand, Stdio},
+};
 use tempfile::TempDir;
 use tokio::{
   io::{AsyncReadExt, AsyncWriteExt},
@@ -303,6 +307,33 @@ async fn api_client_classifies_response_statuses() {
   .await;
   assert!(is_conflict_error(&error));
   assert!(error.to_string().contains("PROJECT_ALREADY_EXISTS"));
+}
+
+#[tokio::test]
+async fn json_errors_keep_the_codes_the_server_sent() {
+  let body = r#"{"error":{"A_FIRST":"First problem.","B_SECOND":"Second problem."}}"#;
+  let (url, server) = one_response("409 Conflict", body, "application/json").await;
+  let (_directory, client) = client_for(&url);
+  let download = client
+    .download_bytes("/api/v1/backups/nightly.dop")
+    .await
+    .unwrap_err();
+  server.await.unwrap();
+
+  for (source, error) in [
+    ("request", response_error("409 Conflict", body).await),
+    ("download", download),
+    ("upload", upload("409 Conflict", body).await.0.unwrap_err()),
+  ] {
+    assert_eq!(
+      failure::errors(&error),
+      BTreeMap::from([
+        ("A_FIRST".to_owned(), "First problem.".to_owned()),
+        ("B_SECOND".to_owned(), "Second problem.".to_owned()),
+      ]),
+      "{source}"
+    );
+  }
 }
 
 #[test]

@@ -7,9 +7,10 @@ use super::{
 use crate::constants::{api, client::USER_AGENT, config::ENV_TOKEN, limits};
 use anyhow::{Context, Result, bail};
 use reqwest::Method;
-use serde::Serialize;
+use serde::{Deserialize, Serialize, de::IgnoredAny};
 use serde_json::{Value, json};
 use std::{
+  collections::BTreeMap,
   env, fmt,
   io::{self, IsTerminal},
   path::PathBuf,
@@ -103,6 +104,55 @@ pub(crate) fn is_unreachable_error(error: &anyhow::Error) -> bool {
 struct ResponseError {
   status: reqwest::StatusCode,
   message: String,
+  /// The server's messages by code. Empty when its answer named none.
+  codes: BTreeMap<String, String>,
+}
+
+/// The part of the API's error envelope the CLI reads.
+#[derive(Deserialize)]
+struct ErrorEnvelope {
+  error: BTreeMap<String, ErrorMessage>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum ErrorMessage {
+  Text(String),
+  Other(IgnoredAny),
+}
+
+impl ResponseError {
+  /// The refusal in `body`. `fallback` stands in for a message that isn't
+  /// text.
+  fn from_body(
+    status: reqwest::StatusCode,
+    body: &Value,
+    fallback: &str,
+  ) -> Self {
+    let codes: BTreeMap<String, String> = ErrorEnvelope::deserialize(body)
+      .map(|envelope| envelope.error)
+      .unwrap_or_default()
+      .into_iter()
+      .map(|(code, message)| match message {
+        ErrorMessage::Text(text) => (code, text),
+        ErrorMessage::Other(_) => (code, fallback.to_owned()),
+      })
+      .collect();
+    let message = if codes.is_empty() {
+      format!("server returned {status}")
+    } else {
+      codes
+        .iter()
+        .map(|(code, message)| format!("{code}: {message}"))
+        .collect::<Vec<_>>()
+        .join("\n")
+    };
+    Self {
+      status,
+      message,
+      codes,
+    }
+  }
 }
 
 impl fmt::Display for ResponseError {
@@ -129,8 +179,8 @@ pub(crate) fn is_missing_route(error: &anyhow::Error) -> bool {
   error.downcast_ref::<ResponseError>().is_some_and(|error| {
     error.status == reqwest::StatusCode::NOT_FOUND
       && error
-        .message
-        .starts_with(crate::constants::errors::REQUEST_INVALID)
+        .codes
+        .contains_key(crate::constants::errors::REQUEST_INVALID)
   })
 }
 
@@ -139,11 +189,13 @@ pub(crate) fn coded_message<'a>(
   error: &'a anyhow::Error,
   code: &str,
 ) -> Option<&'a str> {
-  error
-    .downcast_ref::<ResponseError>()?
-    .message
-    .lines()
-    .find_map(|line| line.strip_prefix(code)?.strip_prefix(": "))
+  response_codes(error)?.get(code).map(String::as_str)
+}
+
+/// The server's messages by code, when `error` is an answer that named any.
+pub(crate) fn response_codes(error: &anyhow::Error) -> Option<&BTreeMap<String, String>> {
+  let codes = &error.downcast_ref::<ResponseError>()?.codes;
+  (!codes.is_empty()).then_some(codes)
 }
 
 /// The HTTP status the server answered with, when `error` is its answer.
@@ -553,6 +605,7 @@ impl ApiClient {
           ResponseError {
             status,
             message: format!("server returned {status} (non-JSON response)"),
+            codes: BTreeMap::new(),
           }
           .into(),
         );
@@ -560,26 +613,7 @@ impl ApiClient {
       Err(error) => return Err(error).context("server returned an invalid JSON response"),
     };
     if !status.is_success() {
-      let errors = value
-        .get("error")
-        .and_then(Value::as_object)
-        .map(|errors| {
-          errors
-            .iter()
-            .map(|(code, message)| {
-              format!("{code}: {}", message.as_str().unwrap_or("Request failed."))
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
-        })
-        .unwrap_or_else(|| format!("server returned {status}"));
-      return Err(
-        ResponseError {
-          status,
-          message: errors,
-        }
-        .into(),
-      );
+      return Err(ResponseError::from_body(status, &value, "Request failed.").into());
     }
     Ok(
       value
@@ -602,20 +636,7 @@ impl ApiClient {
     let status = response.status();
     if !status.is_success() {
       let value: Value = response.json().await.unwrap_or(Value::Null);
-      let errors = value
-        .get("error")
-        .and_then(Value::as_object)
-        .map(|errors| {
-          errors
-            .iter()
-            .map(|(code, message)| {
-              format!("{code}: {}", message.as_str().unwrap_or("Download failed."))
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
-        })
-        .unwrap_or_else(|| format!("server returned {status}"));
-      bail!(errors);
+      return Err(ResponseError::from_body(status, &value, "Download failed.").into());
     }
     // No copy of a download that can be hundreds of megabytes.
     let bytes = response.bytes().await.map_err(|error| {
@@ -711,20 +732,7 @@ impl ApiClient {
       .await
       .context("server returned an invalid JSON response")?;
     if !status.is_success() {
-      let errors = value
-        .get("error")
-        .and_then(Value::as_object)
-        .map(|errors| {
-          errors
-            .iter()
-            .map(|(code, message)| {
-              format!("{code}: {}", message.as_str().unwrap_or("Upload failed."))
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
-        })
-        .unwrap_or_else(|| format!("server returned {status}"));
-      bail!(errors);
+      return Err(ResponseError::from_body(status, &value, "Upload failed.").into());
     }
     Ok(value.get("data").cloned().unwrap_or(Value::Null))
   }

@@ -6,11 +6,14 @@ use std::{
 };
 
 use crate::{
-  cli::commands::{
-    access, admin, audit, auth, backup, cache, client, environment, export, import, init, project,
-    restore, run, secret, server, token, update,
+  cli::{
+    commands::{
+      access, admin, audit, auth, backup, cache, client, environment, export, import, init,
+      project, restore, run, secret, server, token, update,
+    },
+    failure,
   },
-  constants::help::*,
+  constants::{errors::CLI_USAGE, help::*},
 };
 
 pub use access::AccessArgs;
@@ -110,6 +113,11 @@ impl Cli {
     match Self::try_parse_from(arguments.clone()) {
       Ok(cli) => cli,
       Err(error) if error.kind() == ErrorKind::DisplayVersion => Self::exit_with_version(),
+      // Help the user asked for exits with 0 and stays text.
+      Err(error) if error.exit_code() != 0 && asks_for_json(&arguments) => {
+        failure::print_json(failure::single(CLI_USAGE, usage_message(&error)));
+        std::process::exit(error.exit_code())
+      }
       Err(error)
         if matches!(
           error.kind(),
@@ -135,6 +143,30 @@ impl Cli {
     drop(stdout);
     std::process::exit(0)
   }
+}
+
+/// Whether `--json` is among the arguments, for errors that stop clap before
+/// it can say so. After `--`, it belongs to the command `run` starts.
+fn asks_for_json(arguments: &[OsString]) -> bool {
+  arguments
+    .iter()
+    .take_while(|argument| *argument != "--")
+    .any(|argument| argument == "--json")
+}
+
+/// Clap's message without the `error:` label and the closing `--help` line.
+fn usage_message(error: &clap::Error) -> String {
+  // Clap's whole message is the help page here.
+  if error.kind() == ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand {
+    return "a subcommand is required. Add --help to list them".into();
+  }
+  let text = error.to_string();
+  let text = text.strip_prefix("error: ").unwrap_or(&text);
+  text
+    .trim_end()
+    .trim_end_matches("For more information, try '--help'.")
+    .trim_end()
+    .to_owned()
 }
 
 #[derive(Subcommand, Debug)]

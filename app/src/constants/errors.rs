@@ -1,5 +1,11 @@
 pub const AUTHENTICATION_INVALID: &str = "AUTHENTICATION_INVALID";
 pub const AUTHORIZATION_DENIED: &str = "AUTHORIZATION_DENIED";
+/// A failure the CLI found itself. A server's own codes are printed as sent.
+pub const CLI_ERROR: &str = "CLI_ERROR";
+/// The person stopped a prompt.
+pub const CLI_CANCELLED: &str = "CLI_CANCELLED";
+/// The arguments could not be read. Exits with 2, unlike [`CLI_ERROR`].
+pub const CLI_USAGE: &str = "CLI_USAGE";
 pub const CLI_UPGRADE_REQUIRED: &str = "CLI_UPGRADE_REQUIRED";
 pub const DEVICE_ACCESS_DENIED: &str = "DEVICE_ACCESS_DENIED";
 pub const DEVICE_CODE_EXPIRED: &str = "DEVICE_CODE_EXPIRED";

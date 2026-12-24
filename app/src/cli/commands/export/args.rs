@@ -25,7 +25,9 @@ pub struct ExportArgs {
   #[arg(long, value_enum)]
   pub format: Option<ExportFormat>,
   /// Overwrite the output file if it already exists.
-  #[arg(long)]
+  // `requires = "output"` does nothing here: clap skips it when `--stdout`,
+  // which conflicts with `--output`, is given.
+  #[arg(long, conflicts_with = "stdout")]
   pub force: bool,
   /// Write values as stored, with `${KEY}` references left in place.
   #[arg(long)]

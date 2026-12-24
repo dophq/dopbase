@@ -42,7 +42,7 @@ pub enum AuditCommand {
     output: Option<PathBuf>,
 
     /// Overwrite the output file if it already exists.
-    #[arg(long)]
+    #[arg(long, requires = "output")]
     force: bool,
 
     #[command(flatten)]

@@ -749,6 +749,25 @@ fn audit_filters_still_accept_the_old_environment_flag() {
 }
 
 #[test]
+fn exports_refuse_force_without_an_output_file() {
+  for (arguments, kind) in [
+    (
+      vec!["dopbase", "export", "a/b", "--stdout", "--force"],
+      ErrorKind::ArgumentConflict,
+    ),
+    (
+      vec!["dopbase", "audit", "export", "--force"],
+      ErrorKind::MissingRequiredArgument,
+    ),
+  ] {
+    let error = Cli::try_parse_from(&arguments)
+      .err()
+      .unwrap_or_else(|| panic!("{arguments:?} should be refused"));
+    assert_eq!(error.kind(), kind, "{error}");
+  }
+}
+
+#[test]
 fn token_create_refuses_a_role_other_than_runner() {
   let error = Cli::try_parse_from(["dopbase", "token", "create", "a/b", "--role", "admin"])
     .expect_err("only runner is a role here");

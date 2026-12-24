@@ -401,9 +401,13 @@ fn offer_env_import() -> Result<Option<EnvImport>> {
   Ok(import.then_some(EnvImport { source, entries }))
 }
 
-/// `./.env`, or `None` when it's missing or holds only blank lines and
-/// comments.
+/// `./.env`, or `None` when it's missing, isn't a file or holds only blank
+/// lines and comments. A folder with that name is often a Python virtual
+/// environment.
 fn read_env_file() -> Result<Option<Vec<u8>>> {
+  if fs::metadata(ENV_FILE).is_ok_and(|found| !found.is_file()) {
+    return Ok(None);
+  }
   let source = match fs::read(ENV_FILE) {
     Ok(source) => source,
     Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),

@@ -429,6 +429,20 @@ async fn guided_init_treats_an_env_file_of_comments_as_none() {
 
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
+async fn guided_init_treats_a_folder_named_env_as_none() {
+  use super::support::Fixture;
+  let fixture = Fixture::new().await;
+  let working = TempDir::new().unwrap();
+  std::fs::create_dir(working.path().join(".env")).unwrap();
+  let mut terminal = guided(&fixture, working.path(), &["bare/local"]);
+  terminal.reply("Create bare/local?", "y\r");
+  assert!(terminal.finish().success(), "{}", terminal.transcript);
+  assert_eq!(environments(&fixture, "bare").await, ["local"]);
+  assert_eq!(project_file(working.path())["project"], "bare");
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
 async fn guided_init_creates_nothing_when_the_env_file_is_invalid() {
   use super::support::Fixture;
   let fixture = Fixture::new().await;

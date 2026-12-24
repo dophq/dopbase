@@ -173,6 +173,8 @@ const caretLine = ref(1);
 const caretCol = ref(1);
 
 const caretIndex = ref(0);
+/** Whether the caret was ever put in the text, so an insert has a place. */
+const caretPlaced = ref(false);
 
 function syncCaret(el: HTMLTextAreaElement): void {
   const lines = el.value.slice(0, el.selectionStart).split("\n");
@@ -299,6 +301,7 @@ function onCaretMove(event: Event): void {
   const el = event.target as HTMLTextAreaElement;
   // The keyup and select events that follow typing report the same caret.
   if (el.selectionStart !== caretIndex.value) typing.value = false;
+  caretPlaced.value = true;
   syncCaret(el);
   if (active.value >= suggestions.value.length) active.value = 0;
 }
@@ -385,7 +388,34 @@ function focus(): void {
   textarea.value?.focus();
 }
 
-defineExpose({ focus });
+/** The line `insertText` writes to, or null before the caret was placed. */
+function insertionLine(): number | null {
+  const el = textarea.value;
+  if (!el || !caretPlaced.value) return null;
+  syncCaret(el);
+  return caretLine.value;
+}
+
+/** Puts text at the caret, over any selection, like a paste. */
+async function insertText(text: string): Promise<void> {
+  const el = textarea.value;
+  if (!el || props.disabled) return;
+  const { selectionStart, selectionEnd } = el;
+  el.focus();
+  // Setting the text from code leaves the browser's undo history pointing at
+  // the old text, and the next undo then garbles the draft. This types it.
+  const typed = document.execCommand?.("insertText", false, text);
+  typing.value = false;
+  if (typed) return;
+  await replaceText(
+    props.modelValue.slice(0, selectionStart) +
+      text +
+      props.modelValue.slice(selectionEnd),
+    selectionStart + text.length,
+  );
+}
+
+defineExpose({ focus, insertionLine, insertText });
 </script>
 
 <template>

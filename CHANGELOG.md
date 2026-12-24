@@ -18,6 +18,9 @@ All notable changes to Dopbase are documented in this file.
   `PROJECT_NAME/ENVIRONMENT_NAME`. See
   [Set up a folder](docs/cli/commands.md#set-up-a-folder).
 - **Wrap lines** in the `.env` editor turns line wrapping off and on.
+- **Generate** in the `.env` editor makes a password, token or key and inserts it
+  at your cursor. See
+  [Generate a value in the editor](docs/ui/managing-secrets.md#generate-a-value-in-the-editor).
 
 ### Improvement
 

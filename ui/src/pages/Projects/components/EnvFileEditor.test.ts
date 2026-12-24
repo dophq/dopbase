@@ -356,6 +356,67 @@ describe("EnvFileEditor keys, issues and chrome", () => {
   });
 });
 
+describe("EnvFileEditor inserting text", () => {
+  type Editor = {
+    insertionLine: () => number | null;
+    insertText: (text: string) => Promise<void>;
+  };
+
+  async function mountEditor(
+    initial: string,
+    extra: Record<string, unknown> = {},
+  ): Promise<Editor> {
+    let editor: Editor | null = null;
+    await mount(initial, true, {
+      ref: (el: unknown) => (editor = el as Editor | null),
+      ...extra,
+    });
+    return editor!;
+  }
+
+  function select(from: number, to = from): void {
+    input().focus();
+    input().setSelectionRange(from, to);
+  }
+
+  it("has no line to insert on until the caret is placed", async () => {
+    const editor = await mountEditor("A=1\nB=");
+    expect(editor.insertionLine()).toBeNull();
+
+    select(6);
+
+    expect(editor.insertionLine()).toBe(2);
+  });
+
+  it("inserts at the caret and leaves the caret after the text", async () => {
+    const editor = await mountEditor("A=\nB=2");
+    select(2);
+
+    await editor.insertText("secret");
+
+    expect(content.value).toBe("A=secret\nB=2");
+    expect(document.activeElement).toBe(input());
+    expect(input().selectionStart).toBe(8);
+  });
+
+  it("replaces the selected text", async () => {
+    const editor = await mountEditor("A=old\nB=2");
+    select(2, 5);
+
+    await editor.insertText("new-value");
+
+    expect(content.value).toBe("A=new-value\nB=2");
+  });
+
+  it("leaves a disabled editor as it is", async () => {
+    const editor = await mountEditor("A=", { disabled: true });
+
+    await editor.insertText("secret");
+
+    expect(content.value).toBe("A=");
+  });
+});
+
 describe("EnvFileEditor wrap and height", () => {
   const find = (id: string) =>
     document.querySelector<HTMLElement>(`[data-testid="${id}"]`)!;

@@ -100,6 +100,11 @@ session or JWT secret, an API token, a database password, a webhook signing
 secret or an encryption key. The value is made on the server and never shown
 when you save it. Reveal the secret to copy it.
 
+The `.env` editor in the Admin UI works differently. Its **Generate** button
+makes the value in your browser and shows it, because it goes into text you are
+still editing. It can also make a password of the length you choose. See
+[Generate a value in the editor](/ui/managing-secrets#generate-a-value-in-the-editor).
+
 In the Admin UI, choose **Text**, then **Generate** in **Add secret** or
 **Edit value**, and pick a kind:
 

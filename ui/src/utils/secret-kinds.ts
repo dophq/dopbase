@@ -1,6 +1,6 @@
 import type { GenerateSpec } from "~/services/secrets.api";
 
-/** A kind of value the server can generate, as the secret dialog offers it. */
+/** A kind of value to generate, as the secret dialog and the editor offer it. */
 export interface SecretKind {
   id: string;
   /** One line in the Kind select. */
@@ -26,7 +26,8 @@ const TOKEN: SecretKind = {
  * (DEFAULT_SECRET_KIND). The same five appear in the CLI help for
  * `secret set --generate` (app/src/cli/commands/secret/args.rs) and in the
  * generated values table in docs/guide/projects-environments-secrets.md;
- * keep all three in step.
+ * keep all three in step. ui/src/utils/generate-value.ts makes them in the
+ * browser for the `.env` editor.
  */
 export const SECRET_KINDS: readonly SecretKind[] = [
   TOKEN,

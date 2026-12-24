@@ -532,21 +532,34 @@ async fn init_from_a_script_creates_nothing_for_an_unknown_environment() {
   assert!(!fixture.directory.path().join("dopbase.json").exists());
 }
 
+/// What the message about a project file in the way says to put in it.
+fn link_by_hand(stderr: &[u8]) -> String {
+  let message = String::from_utf8_lossy(stderr);
+  let (_, content) = message.split_once(":\n").unwrap();
+  content.to_owned()
+}
+
 #[tokio::test(flavor = "multi_thread")]
-async fn init_from_a_script_fails_when_another_project_file_is_in_the_way() {
+async fn init_from_a_script_links_the_folder_once_you_follow_its_message() {
   use super::support::{Fixture, failure};
   let fixture = Fixture::new().await;
   fixture.environment().await;
-  let existing = fixture.directory.path().join("dopbase.toml");
-  std::fs::write(&existing, "project = 'other'\n").unwrap();
+  for (name, other) in [
+    ("dopbase.toml", "project = 'other'\n"),
+    ("dopbase.json", r#"{"project": "other"}"#),
+  ] {
+    let existing = fixture.directory.path().join(name);
+    std::fs::write(&existing, other).unwrap();
 
-  let result = fixture.run(&["init", "fixture/local"]).await;
+    let refused = fixture.run(&["init", "fixture/local"]).await;
+    failure(&refused, "as it is. To link this folder,");
+    assert_eq!(std::fs::read_to_string(&existing).unwrap(), other);
 
-  failure(&result, r#""project": "fixture""#);
-  assert_eq!(
-    std::fs::read_to_string(&existing).unwrap(),
-    "project = 'other'\n"
-  );
+    std::fs::write(&existing, link_by_hand(&refused.stderr)).unwrap();
+    let linked = fixture.run(&["init", "fixture/local"]).await;
+    assert!(linked.status.success(), "{name}: {linked:?}");
+    std::fs::remove_file(&existing).unwrap();
+  }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -664,5 +677,5 @@ async fn init_leaves_a_project_file_already_there_without_a_terminal() {
     stderr.contains(&format!("Left {} as it is.", existing.display())),
     "{stderr}"
   );
-  assert!(stderr.contains(r#""project": "storefront""#), "{stderr}");
+  assert!(stderr.contains(r#"project = "storefront""#), "{stderr}");
 }

@@ -458,10 +458,17 @@ fn link_folder(
         CliCancelled::Confirmation,
       )?;
     if !replace {
+      // Next to a `dopbase.toml`, a `dopbase.json` is ignored, so the link
+      // has to go into the file that's there.
+      let by_hand = if existing == path {
+        format!("put this in it:\n{text}")
+      } else {
+        let keys = project_config::render_toml(&server.url, project, environment)?;
+        format!("set these keys at the top of it:\n{keys}")
+      };
       return Ok(Link::LeftAlone(format!(
-        "Left {} as it is. To link this folder, put this in {}:\n{text}",
-        existing.display(),
-        path.display()
+        "Left {} as it is. To link this folder, {by_hand}",
+        existing.display()
       )));
     }
     if existing != path {

@@ -328,7 +328,7 @@ test(
   {
     tag: "@init",
     annotation: about(
-      "With nobody to ask, `init` keeps the project file that's there and prints the JSON to put in dopbase.json instead.",
+      "With nobody to ask, `init` keeps the dopbase.toml that's there and prints the keys to set in it.",
     ),
   },
   async () => {
@@ -341,12 +341,12 @@ test(
         app.cli(["init", `${project}/dev`, "--from", file], { cwd: dir }).ok(),
     );
     await step(
-      "dopbase.toml is unchanged and the warning shows the JSON",
+      "dopbase.toml is unchanged and the warning shows the keys to set",
       async () => {
         expect(await readFile(toml, "utf8")).toBe('project = "elsewhere"\n');
         expect(existsSync(join(dir, "dopbase.json"))).toBe(false);
         expect(result.stderr).toContain(`Left ${toml} as it is.`);
-        expect(result.stderr).toContain(`"project": "${project}"`);
+        expect(result.stderr).toContain(`project = "${project}"`);
       },
     );
   },

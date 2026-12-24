@@ -423,7 +423,8 @@ impl Link {
 /// this server, project and environment. A project file already here that
 /// says the same stays as it is, with any `branches` it has. A different one
 /// is replaced only when you say so, and never without a terminal. `--json`
-/// reports the path in its document, so nothing else goes to standard output.
+/// never asks. It reports the path in its document, so nothing else goes to
+/// standard output.
 fn link_folder(
   server: &ResolvedServer,
   project: &str,
@@ -451,7 +452,8 @@ fn link_folder(
   let text = project_config::render_json(&server.url, project, environment)?;
   let path = folder.join(project_config::PROJECT_FILE_JSON);
   if let Some(existing) = project_config::file_in(&folder) {
-    let replace = io::stdin().is_terminal()
+    let replace = !json_output
+      && io::stdin().is_terminal()
       && prompt::choice(
         &format!("Replace {} to link this folder?", existing.display()),
         false,

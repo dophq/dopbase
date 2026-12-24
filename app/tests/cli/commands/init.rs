@@ -562,6 +562,29 @@ async fn init_from_a_script_links_the_folder_once_you_follow_its_message() {
   }
 }
 
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn init_with_json_fails_in_a_terminal_instead_of_asking_to_replace_a_file() {
+  use super::support::Fixture;
+  let fixture = Fixture::new().await;
+  fixture.environment().await;
+  let existing = fixture.directory.path().join("dopbase.toml");
+  std::fs::write(&existing, "project = 'other'\n").unwrap();
+
+  let mut terminal = guided(
+    &fixture,
+    fixture.directory.path(),
+    &["fixture/local", "--json"],
+  );
+
+  // A question would wait for an answer that never comes.
+  assert_eq!(terminal.finish().code(), Some(1), "{}", terminal.transcript);
+  assert_eq!(
+    std::fs::read_to_string(&existing).unwrap(),
+    "project = 'other'\n"
+  );
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn init_keeps_a_project_file_that_already_links_the_environment() {
   use super::support::Fixture;

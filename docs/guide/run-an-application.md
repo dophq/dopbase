@@ -210,10 +210,10 @@ The client retrieves the allowed values and injects them into the child process.
 It does not create a `.env` file.
 
 Each successful runtime fetch refreshes the latest encrypted cache entry for
-that environment. If the server cannot be reached, times out, or returns a 5xx
-response, `run` uses the matching cache after waiting up to five seconds for the
-complete live fetch. Authentication, authorization, not-found, and invalid
-response errors never fall back to cache.
+that environment. `run` waits up to 15 seconds for a busy server. After a refused
+or dropped connection or a 5xx response, it tries once more. If it still has no
+answer, it uses the matching cache. Authentication, authorization, not-found, and
+invalid response errors never fall back to cache.
 
 The cache is bound to the normalized server URL and exact session or runner
 token that populated it. A logout or token rotation therefore makes the old

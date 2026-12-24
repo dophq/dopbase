@@ -14,10 +14,11 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::sync::{
   Arc,
-  atomic::{AtomicU8, Ordering},
+  atomic::{AtomicU8, AtomicUsize, Ordering},
 };
-use std::{fs, path::PathBuf};
+use std::{fs, path::PathBuf, time::Duration};
 use tempfile::TempDir;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 const TOKEN: &str = "dbt_cache_credential_marker";
 const SECRET: &str = "cached-secret-marker";
@@ -2291,7 +2292,17 @@ fn offline_with(
   directory: &TempDir,
   runtime: &app::cli::commands::cache::store::CachedRuntime,
 ) -> (ResolvedServer, ApiClient) {
-  let server = make_server(directory, "http://127.0.0.1:1");
+  client_with_cache(directory, "http://127.0.0.1:1", runtime)
+}
+
+/// A client for `url`, with `runtime` cached for
+/// `payment-service/development`.
+fn client_with_cache(
+  directory: &TempDir,
+  url: &str,
+  runtime: &app::cli::commands::cache::store::CachedRuntime,
+) -> (ResolvedServer, ApiClient) {
+  let server = make_server(directory, url);
   app::cli::commands::cache::store::save(
     &server,
     TOKEN,
@@ -2499,47 +2510,219 @@ async fn a_runner_run_still_gets_live_secrets_when_the_cache_cannot_be_written()
   }
 }
 
-/// A server that takes longer than the CLI's five seconds to answer any
-/// runtime route.
-async fn stalled() -> (String, tokio::task::JoinHandle<()>) {
-  async fn stall() -> Json<serde_json::Value> {
-    tokio::time::sleep(std::time::Duration::from_secs(30)).await;
-    Json(json!({}))
-  }
-  let router = Router::new()
-    .route("/api/v1/environments/resolve", get(stall))
-    .route("/api/v1/runtime/secrets", get(stall));
-  super::support::serve(router).await
+/// A raw HTTP answer with `status`, such as `200 OK`, and a JSON body.
+fn answer(
+  status: &str,
+  body: &serde_json::Value,
+) -> String {
+  let body = body.to_string();
+  format!(
+    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+    body.len()
+  )
+}
+
+fn unavailable() -> String {
+  answer(
+    "503 Service Unavailable",
+    &json!({"error": {"SERVER_UNAVAILABLE": "try later"}}),
+  )
+}
+
+/// `answer` without its last 10 bytes, so the connection closes before the
+/// promised length arrives.
+fn cut_off(answer: &str) -> String {
+  answer[..answer.len() - 10].to_owned()
+}
+
+/// What the runner route answers for the cached environment.
+fn runner_answer() -> String {
+  answer(
+    "200 OK",
+    &json!({"data": {
+      "projectId": "prj_01CACHE",
+      "project": "payment-service",
+      "environment": "development",
+      "environmentId": "env_01CACHE",
+      "entries": [{"key":"API_TOKEN","value":"live-value"}]
+    }}),
+  )
+}
+
+/// A server that gives the first request the first of `answers`, the second
+/// the second, and so on, repeating the last. Without answers it accepts
+/// requests and never answers. Counts the requests it got.
+async fn scripted(answers: Vec<String>) -> (String, Arc<AtomicUsize>, tokio::task::JoinHandle<()>) {
+  let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+  let url = format!("http://{}", listener.local_addr().unwrap());
+  let requests = Arc::new(AtomicUsize::new(0));
+  let seen = requests.clone();
+  let task = tokio::spawn(async move {
+    // Kept open, so an unanswered request waits.
+    let mut unanswered = Vec::new();
+    while let Ok((mut stream, _)) = listener.accept().await {
+      let mut request = Vec::new();
+      while !request.ends_with(b"\r\n\r\n") {
+        request.push(stream.read_u8().await.unwrap());
+      }
+      let index = seen.fetch_add(1, Ordering::SeqCst);
+      match answers.get(index).or(answers.last()) {
+        Some(answer) => {
+          stream.write_all(answer.as_bytes()).await.unwrap();
+          stream.shutdown().await.unwrap();
+        }
+        None => unanswered.push(stream),
+      }
+    }
+  });
+  (url, requests, task)
 }
 
 #[tokio::test]
-async fn a_server_that_stalls_past_five_seconds_counts_as_unavailable() {
-  let (url, task) = stalled().await;
+async fn a_download_that_keeps_getting_cut_off_falls_back_to_the_cache() {
+  let (url, _, task) = scripted(vec![cut_off(&runner_answer())]).await;
   let directory = TempDir::new().unwrap();
-  let server = make_server(&directory, &url);
+  let runtime = cached_entry(
+    vec![secret("API_TOKEN", SECRET)],
+    chrono::Duration::minutes(1),
+  );
+  let (server, api) = client_with_cache(&directory, &url, &runtime);
+  let loaded = runtime_cache::load_runner(&server, &api, Some("payment-service/development"))
+    .await
+    .unwrap();
+  task.abort();
+  assert_eq!(loaded.entries[0].value, SECRET);
+  match loaded.source {
+    RuntimeSource::Cache { reason, .. } => assert_eq!(
+      reason,
+      format!("The connection to Dopbase at {url} dropped before the full response arrived")
+    ),
+    other => panic!("expected the cache, got {other:?}"),
+  }
+}
+
+/// A new client for `url` without a cache.
+fn client_without_cache(
+  directory: &TempDir,
+  url: &str,
+) -> (ResolvedServer, ApiClient) {
+  let server = make_server(directory, url);
   let api = ApiClient::new(&server, Some(TOKEN.into())).unwrap();
+  (server, api)
+}
+
+#[tokio::test]
+async fn a_server_that_stalls_past_the_limit_is_unavailable_and_not_asked_again() {
+  let (url, requests, task) = scripted(Vec::new()).await;
+  let directory = TempDir::new().unwrap();
+  let (server, api) = client_without_cache(&directory, &url);
+  let api = api.with_runtime_timeout(Duration::from_secs(1));
   let error = runtime_cache::load(&server, &api, "payment-service/development")
     .await
     .unwrap_err()
     .to_string();
   task.abort();
-  assert!(error.contains("within 5 seconds"), "{error}");
+  assert!(error.contains("within 1 second."), "{error}");
   assert!(error.contains("child was not started"), "{error}");
+  assert_eq!(requests.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test]
-async fn a_server_that_stalls_past_five_seconds_counts_as_unavailable_for_a_runner() {
-  let (url, task) = stalled().await;
+async fn a_server_that_stalls_past_the_limit_is_unavailable_and_not_asked_again_for_a_runner() {
+  let (url, requests, task) = scripted(Vec::new()).await;
   let directory = TempDir::new().unwrap();
-  let server = make_server(&directory, &url);
-  let api = ApiClient::new(&server, Some(TOKEN.into())).unwrap();
+  let (server, api) = client_without_cache(&directory, &url);
+  let api = api.with_runtime_timeout(Duration::from_secs(1));
   let error = runtime_cache::load_runner(&server, &api, None)
     .await
-    .unwrap_err();
+    .unwrap_err()
+    .to_string();
   task.abort();
-  let message = format!("{error:#}");
-  assert!(message.contains("within 5 seconds"), "{message}");
-  assert!(message.contains("child was not started"), "{message}");
+  assert!(error.contains("within 1 second."), "{error}");
+  assert!(error.contains("child was not started"), "{error}");
+  assert_eq!(requests.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn a_request_that_runs_out_of_time_is_not_sent_again() {
+  // The request's own limit ends it first, well inside the fetch's.
+  let (url, requests, task) = scripted(Vec::new()).await;
+  let directory = TempDir::new().unwrap();
+  let (server, api) = client_without_cache(&directory, &url);
+  let api = api.with_timeouts(Duration::from_secs(1), Duration::from_secs(1));
+  let error = runtime_cache::load_runner(&server, &api, None)
+    .await
+    .unwrap_err()
+    .to_string();
+  task.abort();
+  assert!(error.contains("did not respond within 1 second"), "{error}");
+  assert_eq!(requests.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn a_brief_server_error_still_gets_live_secrets() {
+  let (url, _, task) = scripted(vec![
+    unavailable(),
+    answer("200 OK", &json!({"data": {"id": "env_01CACHE"}})),
+    runner_answer(),
+  ])
+  .await;
+  let directory = TempDir::new().unwrap();
+  let (server, api) = client_without_cache(&directory, &url);
+  let loaded = runtime_cache::load(&server, &api, "payment-service/development")
+    .await
+    .unwrap();
+  task.abort();
+  assert_eq!(loaded.source.as_str(), "live");
+  assert_eq!(loaded.entries[0].value, "live-value");
+}
+
+#[tokio::test]
+async fn a_brief_server_error_still_gets_a_runner_its_live_secrets() {
+  let (url, _, task) = scripted(vec![unavailable(), runner_answer()]).await;
+  let directory = TempDir::new().unwrap();
+  let (server, api) = client_without_cache(&directory, &url);
+  let loaded = runtime_cache::load_runner(&server, &api, None)
+    .await
+    .unwrap();
+  task.abort();
+  assert_eq!(loaded.source.as_str(), "live");
+  assert_eq!(loaded.entries[0].value, "live-value");
+}
+
+#[tokio::test]
+async fn a_server_that_keeps_failing_is_asked_twice_before_the_cache_is_used() {
+  let (url, requests, task) = scripted(vec![unavailable()]).await;
+  let directory = TempDir::new().unwrap();
+  let runtime = cached_entry(
+    vec![secret("API_TOKEN", SECRET)],
+    chrono::Duration::minutes(1),
+  );
+  let (server, api) = client_with_cache(&directory, &url, &runtime);
+  let loaded = runtime_cache::load_runner(&server, &api, Some("payment-service/development"))
+    .await
+    .unwrap();
+  task.abort();
+  assert_eq!(loaded.source.as_str(), "cache");
+  assert_eq!(requests.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn a_refused_token_is_not_sent_again() {
+  let (url, requests, task) = scripted(vec![answer(
+    "401 Unauthorized",
+    &json!({"error": {"AUTHENTICATION_REQUIRED": "sign in"}}),
+  )])
+  .await;
+  let directory = TempDir::new().unwrap();
+  let (server, api) = client_without_cache(&directory, &url);
+  let error = runtime_cache::load_runner(&server, &api, None)
+    .await
+    .unwrap_err()
+    .to_string();
+  task.abort();
+  assert!(error.contains("AUTHENTICATION_REQUIRED"), "{error}");
+  assert_eq!(requests.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]

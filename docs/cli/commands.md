@@ -1052,8 +1052,9 @@ contact Dopbase. See [choose which secrets reach the application](/guide/run-an-
 for the full lists.
 
 Every successful live retrieval refreshes the credential-bound encrypted cache.
-Connection failures, timeouts, and 5xx responses fall back to the latest
-matching cache after a five-second live-fetch deadline.
+The whole fetch has 15 seconds. After a refused or dropped connection or a 5xx
+response, `run` waits half a second and tries once more. If that fails too, or
+the time runs out, it uses the latest matching cache.
 
 Cached entries do not expire, so the warning includes their fetch time and age. Authentication,
 authorization, not-found, malformed-response, missing-cache, or cache-integrity

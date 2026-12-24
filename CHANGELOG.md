@@ -45,6 +45,9 @@ All notable changes to Dopbase are documented in this file.
   `removed` is then `null`.
 - `dopbase token create` refuses a role other than `runner` before it contacts
   the server.
+- `dopbase run` waits up to 15 seconds for a busy server instead of 5, and tries
+  once more after a 5xx response or a refused or dropped connection.
+- Every command now gives up connecting after 5 seconds instead of 10.
 
 ### Fixed
 
@@ -69,6 +72,8 @@ All notable changes to Dopbase are documented in this file.
 - After an update, browsers could keep showing an old Admin UI icon, logo or font
   for up to a year. They now keep icons and logos for an hour, and a changed font
   shows right away.
+- `dopbase run` uses its encrypted cache when the connection drops while the
+  secrets are downloading. It used to stop with an error.
 
 ### Note
 

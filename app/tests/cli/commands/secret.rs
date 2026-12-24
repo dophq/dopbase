@@ -47,9 +47,12 @@ async fn secret_commands_preserve_stdin_and_keep_metadata_private() {
     &fixture.run(&["secret", "delete", &id, "API_KEY"]).await,
     "Pass --yes",
   );
-  fixture
-    .json(&["secret", "delete", &id, "API_KEY", "--yes"])
-    .await;
+  assert_eq!(
+    fixture
+      .json(&["secret", "delete", &id, "API_KEY", "--yes"])
+      .await,
+    serde_json::json!({"key": "API_KEY", "deleted": true})
+  );
   assert!(
     fixture
       .json(&["secret", "list", &id])

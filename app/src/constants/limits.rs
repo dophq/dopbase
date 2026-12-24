@@ -8,7 +8,13 @@ pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 pub const TRANSFER_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 /// How long the CLI waits to connect. Short even for a transfer, so a server
 /// that isn't there fails fast.
-pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long `dopbase run` waits for its secrets, retry included. A busy
+/// server can wait 5 seconds for a database connection and 5 more for the
+/// write lock before it answers.
+pub const RUNTIME_FETCH_TIMEOUT: Duration = Duration::from_secs(15);
+/// The pause before `dopbase run` tries a failed fetch again.
+pub const RUNTIME_RETRY_PAUSE: Duration = Duration::from_millis(500);
 
 pub const BROWSER_SESSION_ABSOLUTE_HOURS: i64 = 24;
 pub const BROWSER_SESSION_IDLE_HOURS: i64 = 8;

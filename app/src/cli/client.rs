@@ -7,9 +7,10 @@ use super::{
 use crate::constants::{api, client::USER_AGENT, config::ENV_TOKEN, limits};
 use anyhow::{Context, Result, bail};
 use reqwest::Method;
-use serde::Serialize;
+use serde::{Deserialize, Serialize, de::IgnoredAny};
 use serde_json::{Value, json};
 use std::{
+  collections::BTreeMap,
   env, fmt,
   io::{self, IsTerminal},
   path::PathBuf,
@@ -51,12 +52,21 @@ impl std::error::Error for CliCancelled {}
 #[derive(Debug)]
 pub(crate) struct AvailabilityError {
   message: String,
+  timed_out: bool,
 }
 
 impl AvailabilityError {
   pub(crate) fn new(message: impl Into<String>) -> Self {
     Self {
       message: message.into(),
+      timed_out: false,
+    }
+  }
+
+  pub(crate) fn timed_out(message: impl Into<String>) -> Self {
+    Self {
+      message: message.into(),
+      timed_out: true,
     }
   }
 }
@@ -74,6 +84,15 @@ impl std::error::Error for AvailabilityError {}
 
 pub(crate) fn is_availability_error(error: &anyhow::Error) -> bool {
   error.downcast_ref::<AvailabilityError>().is_some()
+}
+
+/// Whether a second try may help: the server was unavailable, but failed
+/// quickly. After a timeout a retry only adds load to a slow server, since
+/// every runtime fetch writes an audit record.
+pub(crate) fn is_retryable(error: &anyhow::Error) -> bool {
+  error
+    .downcast_ref::<AvailabilityError>()
+    .is_some_and(|error| !error.timed_out)
 }
 
 /// Nothing accepted the connection: no server is listening at the address.
@@ -103,6 +122,55 @@ pub(crate) fn is_unreachable_error(error: &anyhow::Error) -> bool {
 struct ResponseError {
   status: reqwest::StatusCode,
   message: String,
+  /// The server's messages by code. Empty when its answer named none.
+  codes: BTreeMap<String, String>,
+}
+
+/// The part of the API's error envelope the CLI reads.
+#[derive(Deserialize)]
+struct ErrorEnvelope {
+  error: BTreeMap<String, ErrorMessage>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum ErrorMessage {
+  Text(String),
+  Other(IgnoredAny),
+}
+
+impl ResponseError {
+  /// The refusal in `body`. `fallback` stands in for a message that isn't
+  /// text.
+  fn from_body(
+    status: reqwest::StatusCode,
+    body: &Value,
+    fallback: &str,
+  ) -> Self {
+    let codes: BTreeMap<String, String> = ErrorEnvelope::deserialize(body)
+      .map(|envelope| envelope.error)
+      .unwrap_or_default()
+      .into_iter()
+      .map(|(code, message)| match message {
+        ErrorMessage::Text(text) => (code, text),
+        ErrorMessage::Other(_) => (code, fallback.to_owned()),
+      })
+      .collect();
+    let message = if codes.is_empty() {
+      format!("server returned {status}")
+    } else {
+      codes
+        .iter()
+        .map(|(code, message)| format!("{code}: {message}"))
+        .collect::<Vec<_>>()
+        .join("\n")
+    };
+    Self {
+      status,
+      message,
+      codes,
+    }
+  }
 }
 
 impl fmt::Display for ResponseError {
@@ -129,8 +197,8 @@ pub(crate) fn is_missing_route(error: &anyhow::Error) -> bool {
   error.downcast_ref::<ResponseError>().is_some_and(|error| {
     error.status == reqwest::StatusCode::NOT_FOUND
       && error
-        .message
-        .starts_with(crate::constants::errors::REQUEST_INVALID)
+        .codes
+        .contains_key(crate::constants::errors::REQUEST_INVALID)
   })
 }
 
@@ -139,11 +207,13 @@ pub(crate) fn coded_message<'a>(
   error: &'a anyhow::Error,
   code: &str,
 ) -> Option<&'a str> {
-  error
-    .downcast_ref::<ResponseError>()?
-    .message
-    .lines()
-    .find_map(|line| line.strip_prefix(code)?.strip_prefix(": "))
+  response_codes(error)?.get(code).map(String::as_str)
+}
+
+/// The server's messages by code, when `error` is an answer that named any.
+pub(crate) fn response_codes(error: &anyhow::Error) -> Option<&BTreeMap<String, String>> {
+  let codes = &error.downcast_ref::<ResponseError>()?.codes;
+  (!codes.is_empty()).then_some(codes)
 }
 
 /// The HTTP status the server answered with, when `error` is its answer.
@@ -283,6 +353,8 @@ pub struct ApiClient {
   request_timeout: Duration,
   /// For backups sent or fetched whole and for a restore.
   transfer_timeout: Duration,
+  /// For a whole runtime fetch, its retry included.
+  runtime_timeout: Duration,
 }
 
 const MAX_RUNTIME_RESPONSE_BYTES: u64 = 4 * 1024 * 1024;
@@ -303,6 +375,7 @@ impl ApiClient {
       cache_slot: LOGIN_CACHE_SLOT.into(),
       request_timeout: limits::REQUEST_TIMEOUT,
       transfer_timeout: limits::TRANSFER_TIMEOUT,
+      runtime_timeout: limits::RUNTIME_FETCH_TIMEOUT,
     })
   }
 
@@ -329,6 +402,20 @@ impl ApiClient {
     self.request_timeout = request;
     self.transfer_timeout = transfer;
     self
+  }
+
+  /// A shorter limit for a runtime fetch, for the same reason.
+  #[doc(hidden)]
+  pub fn with_runtime_timeout(
+    mut self,
+    runtime: Duration,
+  ) -> Self {
+    self.runtime_timeout = runtime;
+    self
+  }
+
+  pub(crate) fn runtime_timeout(&self) -> Duration {
+    self.runtime_timeout
   }
 
   /// A shorter connect limit, for the same reason.
@@ -534,7 +621,7 @@ impl ApiClient {
       );
     }
     let bytes = if classify_availability {
-      read_limited_response(response, MAX_RUNTIME_RESPONSE_BYTES).await?
+      read_limited_response(response, MAX_RUNTIME_RESPONSE_BYTES, &self.base_url).await?
     } else {
       // Takes the buffer over when this is its only owner, so the wipe
       // below reaches the body itself. A shared buffer is still copied.
@@ -553,6 +640,7 @@ impl ApiClient {
           ResponseError {
             status,
             message: format!("server returned {status} (non-JSON response)"),
+            codes: BTreeMap::new(),
           }
           .into(),
         );
@@ -560,26 +648,7 @@ impl ApiClient {
       Err(error) => return Err(error).context("server returned an invalid JSON response"),
     };
     if !status.is_success() {
-      let errors = value
-        .get("error")
-        .and_then(Value::as_object)
-        .map(|errors| {
-          errors
-            .iter()
-            .map(|(code, message)| {
-              format!("{code}: {}", message.as_str().unwrap_or("Request failed."))
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
-        })
-        .unwrap_or_else(|| format!("server returned {status}"));
-      return Err(
-        ResponseError {
-          status,
-          message: errors,
-        }
-        .into(),
-      );
+      return Err(ResponseError::from_body(status, &value, "Request failed.").into());
     }
     Ok(
       value
@@ -602,20 +671,7 @@ impl ApiClient {
     let status = response.status();
     if !status.is_success() {
       let value: Value = response.json().await.unwrap_or(Value::Null);
-      let errors = value
-        .get("error")
-        .and_then(Value::as_object)
-        .map(|errors| {
-          errors
-            .iter()
-            .map(|(code, message)| {
-              format!("{code}: {}", message.as_str().unwrap_or("Download failed."))
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
-        })
-        .unwrap_or_else(|| format!("server returned {status}"));
-      bail!(errors);
+      return Err(ResponseError::from_body(status, &value, "Download failed.").into());
     }
     // No copy of a download that can be hundreds of megabytes.
     let bytes = response.bytes().await.map_err(|error| {
@@ -711,20 +767,7 @@ impl ApiClient {
       .await
       .context("server returned an invalid JSON response")?;
     if !status.is_success() {
-      let errors = value
-        .get("error")
-        .and_then(Value::as_object)
-        .map(|errors| {
-          errors
-            .iter()
-            .map(|(code, message)| {
-              format!("{code}: {}", message.as_str().unwrap_or("Upload failed."))
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
-        })
-        .unwrap_or_else(|| format!("server returned {status}"));
-      bail!(errors);
+      return Err(ResponseError::from_body(status, &value, "Upload failed.").into());
     }
     Ok(value.get("data").cloned().unwrap_or(Value::Null))
   }
@@ -801,7 +844,12 @@ Check DNS, TLS, proxy, and network settings, then try again."
     )
   };
   if classify_availability {
-    return AvailabilityError::new(message).into();
+    return AvailabilityError {
+      message,
+      // True for a connect timeout too.
+      timed_out: error.is_timeout(),
+    }
+    .into();
   }
   if connection_refused(error) {
     return UnreachableError { message }.into();
@@ -810,7 +858,7 @@ Check DNS, TLS, proxy, and network settings, then try again."
 }
 
 /// `30 seconds`, `1 second` or `15 minutes`.
-fn describe_limit(limit: Duration) -> String {
+pub(crate) fn describe_limit(limit: Duration) -> String {
   let seconds = limit.as_secs();
   let (count, unit) = if seconds >= 60 && seconds.is_multiple_of(60) {
     (seconds / 60, "minute")
@@ -844,6 +892,7 @@ fn connection_refused(error: &reqwest::Error) -> bool {
 async fn read_limited_response(
   mut response: reqwest::Response,
   limit: u64,
+  base_url: &str,
 ) -> Result<Vec<u8>> {
   if response
     .content_length()
@@ -852,7 +901,12 @@ async fn read_limited_response(
     bail!("server runtime response exceeded the maximum allowed size");
   }
   let mut body = Vec::new();
-  while let Some(chunk) = response.chunk().await? {
+  while let Some(chunk) = response.chunk().await.map_err(|error| AvailabilityError {
+    message: format!(
+      "The connection to Dopbase at {base_url} dropped before the full response arrived"
+    ),
+    timed_out: error.is_timeout(),
+  })? {
     if body.len() as u64 + chunk.len() as u64 > limit {
       bail!("server runtime response exceeded the maximum allowed size");
     }

@@ -12,6 +12,15 @@ All notable changes to Dopbase are documented in this file.
   [quick start](docs/guide/quick-start.md).
 - `dopbase update` tells a binary installed with npm to upgrade with
   `npm install --global dopbase@latest` instead of the install script.
+- `dopbase init` links a folder to a project that already exists. It writes
+  `dopbase.json` and changes nothing on the server. If the project or
+  environment is missing, it asks before creating it. In scripts, pass
+  `PROJECT_NAME/ENVIRONMENT_NAME`. See
+  [Set up a folder](docs/cli/commands.md#set-up-a-folder).
+- **Wrap lines** in the `.env` editor turns line wrapping off and on.
+- **Generate** in the `.env` editor makes a password, token or key and inserts it
+  at your cursor. See
+  [Generate a value in the editor](docs/ui/managing-secrets.md#generate-a-value-in-the-editor).
 - A [coding agent](docs/guide/coding-agents.md) page shows how to install the
   official Dopbase skill in Claude Code and other agents, what
   the agent will and won't do, and the token to give it.
@@ -19,8 +28,58 @@ All notable changes to Dopbase are documented in this file.
   runs your app: an AI agent with Read on one environment and a 30-day token
   saved for the repository.
 
+### Improvement
+
+- `dopbase init` no longer needs a `.env`. It asks for the project and
+  environment first, and offers the import only for a new project. If the `.env`
+  has a line it can't read, you can create the project without the file.
+- The error for a missing default environment now points to `dopbase init`.
+- The `.env` editor grows with its text until it fills the window. Drag the bar
+  under it to set the height yourself; your browser remembers it. While the
+  secrets load, the placeholder is already about as tall.
+- After **Save** in the `.env` editor, the summary of changes slides in above the
+  text, next to the button. It used to appear under the editor. The page scrolls
+  to it, and the keyboard focus moves there.
+- The Admin UI downloads less than half as much on a first visit. Its pages,
+  scripts and styles are now compressed. API answers never are.
+- With `--json`, a wrong or missing argument prints a `CLI_USAGE` error in JSON,
+  and `CLI_ERROR` messages include the cause. See
+  [Errors in JSON](docs/cli/commands.md#errors-in-json).
+- `dopbase audit list` and `dopbase audit export` take `--env`, like personal
+  tokens. `--environment` still works.
+- `dopbase logout` says when there was no saved login to remove. With `--json`,
+  `removed` is then `null`.
+- `dopbase token create` refuses a role other than `runner` before it contacts
+  the server.
+- `dopbase run` waits up to 15 seconds for a busy server instead of 5, and tries
+  once more after a 5xx response or a refused or dropped connection.
+- Every command now gives up connecting after 5 seconds instead of 10.
+
 ### Fixed
 
+- Cancelling the last questions of `dopbase init` counts as No, so it still says
+  what it created. It used to end with "Operation cancelled."
+- In the `.env` editor and the **Value** box, the key list opens only while you
+  type. Moving the cursor through a finished `${KEY}` used to open it, and it took
+  over the arrow keys and Enter. Picking a key there replaces the whole name.
+- Enter in the key list no longer picks a key while an input method, such as the
+  one for Japanese, is still writing a word.
+- The cursor in both stays on its text when a long value with references wraps.
+- Undo works in both after you pick a key from the list or click **Use KEY**, and
+  in the `.env` editor after Tab. It used to do nothing there, and earlier edits
+  could no longer be undone. A change of more than 30,000 characters at once still
+  can't be undone.
+- A side sheet, such as an audit event, closes when your session expires, as
+  dialogs do.
+- Tab stays inside an open dialog or side sheet, and closing it returns you to the
+  button that opened it. Tab used to move on to the page behind.
+- The server answers 404 for a missing Admin UI script. A tab still open from
+  before an update used to get the home page instead.
+- After an update, browsers could keep showing an old Admin UI icon, logo or font
+  for up to a year. They now keep icons and logos for an hour, and a changed font
+  shows right away.
+- `dopbase run` uses its encrypted cache when the connection drops while the
+  secrets are downloading. It used to stop with an error.
 - The docs said a read a folder token isn't allowed to make stays refused.
   `secret get --reveal` and `export` fall back to your login like a change
   does, without a password prompt. The docs now say so, and recommend
@@ -28,6 +87,17 @@ All notable changes to Dopbase are documented in this file.
   [tokens for one folder](docs/cli/configuration.md#tokens-for-one-folder).
 - The README and the AI agent docs described agent tokens as names only.
   An agent token reaches what you grant it: Names only, Read or Write.
+
+### Note
+
+- **Breaking:** `--json` errors use the server's own code, such as
+  `PROJECT_NOT_FOUND`, instead of `CLI_ERROR` with the code in the message.
+- **Breaking:** `dopbase --json secret delete` prints the deleted key instead of
+  `null`, and `dopbase --json env clone` prints no summary on stderr.
+- **Breaking:** `dopbase --json backup --output FILE` returns `local_path`
+  instead of `localPath`.
+- **Breaking:** `dopbase export` and `dopbase audit export` refuse `--force`
+  without `--output`. They used to ignore it.
 
 ## 0.2.5 - 2026-12-18
 

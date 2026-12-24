@@ -4,7 +4,6 @@ import { defineConfig } from "vitest/config";
 import vue from "@vitejs/plugin-vue";
 import tailwindcss from "@tailwindcss/vite";
 import { sentryVitePlugin } from "@sentry/vite-plugin";
-import { assetFileNames } from "../config/asset-file-names.ts";
 
 // The release version lives in the root package.json, next to app/Cargo.toml.
 const pkg = JSON.parse(
@@ -62,9 +61,6 @@ export default defineConfig({
     rolldownOptions: {
       checks: {
         pluginTimings: false, // turn off the PLUGIN_TIMINGS message
-      },
-      output: {
-        assetFileNames,
       },
     },
   },

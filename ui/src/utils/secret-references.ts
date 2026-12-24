@@ -174,7 +174,9 @@ export function suggestKeys(
 
 /**
  * Text with `${typed` before `caret` replaced by `${key}`, and the caret
- * just after it.
+ * just after it. In a finished reference the rest of the name goes too, and
+ * its `}` or `:-fallback}` stays. Without a `}` or `:-` the letters after the
+ * caret belong to the value, so they are kept.
  */
 export function insertReference(
   text: string,
@@ -182,13 +184,13 @@ export function insertReference(
   from: number,
   key: string,
 ): { text: string; caret: number } {
-  // Swallow a `}` already right after the caret, so `${DB_|}` stays valid.
   const after = text.slice(caret);
-  const rest = after.startsWith("}") ? after.slice(1) : after;
-  const inserted = `\${${key}}`;
+  const restOfName = /^[A-Za-z0-9_]*(?=\}|:-)/.exec(after);
+  const tail = restOfName ? after.slice(restOfName[0].length) : `}${after}`;
+  const head = `${text.slice(0, from)}\${${key}`;
   return {
-    text: text.slice(0, from) + inserted + rest,
-    caret: from + inserted.length,
+    text: head + tail,
+    caret: head.length + (tail.startsWith("}") ? 1 : 0),
   };
 }
 
@@ -230,16 +232,28 @@ export function closestKey(
   return best?.key ?? null;
 }
 
-/** `text` with every `${from}` written as `${to}`. */
-export function renameReference(text: string, from: string, to: string) {
+/**
+ * `text` with every `${from}` written as `${to}`, and where the caret goes so
+ * it stays on the same text. A caret inside a renamed reference goes after it.
+ */
+export function renameReference(
+  text: string,
+  from: string,
+  to: string,
+  caret: number,
+): { text: string; caret: number } {
+  const written = `\${${to}}`;
   let out = "";
   let at = 0;
+  let moved = caret;
   for (const reference of scanReferences(text)) {
     if (reference.key !== from || reference.fallback !== null) continue;
-    out += text.slice(at, reference.start) + `\${${to}}`;
+    out += text.slice(at, reference.start) + written;
     at = reference.end;
+    if (caret >= reference.end) moved = out.length + caret - reference.end;
+    else if (caret > reference.start) moved = out.length;
   }
-  return out + text.slice(at);
+  return { text: out + text.slice(at), caret: moved };
 }
 
 /** `A`, `A and B`, `A, B and C`. */

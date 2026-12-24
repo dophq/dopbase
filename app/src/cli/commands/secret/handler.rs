@@ -50,6 +50,13 @@ fn file_of(secret: &Value) -> Option<SecretFile> {
     .and_then(|file| SecretFile::deserialize(file).ok())
 }
 
+/// What `secret delete --json` prints. The server's answer has no data.
+#[derive(Serialize)]
+struct DeletedOutput<'a> {
+  key: &'a str,
+  deleted: bool,
+}
+
 /// Prints a revealed value, or writes it to `file`: the original file for
 /// a file secret, the value as text for any other.
 fn show_revealed(
@@ -537,7 +544,7 @@ pub(crate) async fn execute(
     } => {
       prompt::confirm(&format!("Delete secret {key} from {environment}?"), yes)?;
       let env = environment::resolve_environment(&api, &environment).await?;
-      let data = api
+      api
         .request(
           Method::DELETE,
           &api_paths::secrets::item(environment::env_id(&env)?, &key),
@@ -545,7 +552,10 @@ pub(crate) async fn execute(
         )
         .await?;
       if json_output {
-        output::print_json(&data)?;
+        output::print_json(&serde_json::to_value(DeletedOutput {
+          key: &key,
+          deleted: true,
+        })?)?;
       } else {
         output::print_success(&format!("Deleted {key} from {environment}."));
       }

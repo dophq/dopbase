@@ -195,7 +195,7 @@ test(
         const list = JSON.parse(result.stdout) as any[];
         const preview = list.find((e) => e.name === "preview");
         expect(preview.secretCount).toBe(3);
-        expect(result.stderr).toMatch(/Secrets:\s+3/);
+        expect(result.stderr).toBe("");
       },
     );
     const ref = `${source.projectName}/preview`;

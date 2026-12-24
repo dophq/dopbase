@@ -222,7 +222,9 @@ impl ResolvedServer {
     })
   }
 
-  fn uses_saved_server(&self) -> bool {
+  /// Whether the active server is the one the global file saves, or the
+  /// local default when it saves none.
+  pub(crate) fn uses_saved_server(&self) -> bool {
     self
       .config
       .saved_server()
@@ -254,7 +256,7 @@ pub fn select_environment(
     Err(env::VarError::NotPresent) => {}
   }
   default.context(
-    "No default environment is set. Pass ENVIRONMENT_REF, add \"environment\" to a dopbase.json project file, or set one with: dopbase env default <ENVIRONMENT_REF>",
+    "No default environment is set. Pass ENVIRONMENT_REF, run `dopbase init` to link this folder with a dopbase.json, or save a default with: dopbase env default <ENVIRONMENT_REF>",
   )
 }
 

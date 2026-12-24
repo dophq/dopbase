@@ -36,7 +36,13 @@ axum = { version = "0.8", default-features = false, features = [
   "tracing",
 ] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
-tower-http = { version = "0.7", features = ["request-id", "timeout", "trace"] }
+# Compresses the embedded UI files. The backend is the one zip builds.
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+tower-http = { version = "0.7", features = [
+  "request-id",
+  "timeout",
+  "trace",
+] }
 # API Documentation
 utoipa = { version = "6", features = ["axum_extras"] }
 utoipa-swagger-ui = { version = "10", features = ["axum"] }

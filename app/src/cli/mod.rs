@@ -8,6 +8,8 @@ pub mod dotenv;
 #[doc(hidden)]
 pub mod environment_target;
 #[doc(hidden)]
+pub mod failure;
+#[doc(hidden)]
 pub mod local_config;
 #[doc(hidden)]
 pub use commands::run::cache as runtime_cache;

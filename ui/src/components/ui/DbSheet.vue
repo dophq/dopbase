@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { XIcon } from "~/assets/icons";
+import { useDialogFocus } from "~/composable/dialog-focus";
+import { modalsSuspended } from "~/composable/modal-suspension";
 import { acquireScrollLock, releaseScrollLock } from "~/composable/scroll-lock";
 
 /**
@@ -10,7 +12,8 @@ import { acquireScrollLock, releaseScrollLock } from "~/composable/scroll-lock";
  * one audit event. From the bottom it is a phone picker, used where
  * a desktop dropdown would be too small to tap. Renders via Teleport,
  * closes on Escape and backdrop click, and shares the body scroll lock
- * with DbModal.
+ * with DbModal. Like a page dialog, it hides and asks its owner to close
+ * once the session is gone. Tab stays inside while it is open.
  */
 const props = withDefaults(
   defineProps<{
@@ -24,6 +27,8 @@ const props = withDefaults(
 const emit = defineEmits<{ close: [] }>();
 
 const panel = ref<HTMLElement | null>(null);
+
+const visible = computed(() => props.open && !modalsSuspended.value);
 
 const bottom = computed(() => props.side === "bottom");
 /** Where the panel slides from, for the enter and leave transitions. */
@@ -49,7 +54,6 @@ function onKeydown(event: KeyboardEvent): void {
 function activate(): void {
   document.addEventListener("keydown", onKeydown);
   acquireScrollLock();
-  requestAnimationFrame(() => panel.value?.focus());
 }
 
 function deactivate(): void {
@@ -57,18 +61,20 @@ function deactivate(): void {
   releaseScrollLock();
 }
 
-watch(
-  () => props.open,
-  (open) => (open ? activate() : deactivate()),
-);
+watch(visible, (open) => (open ? activate() : deactivate()));
+useDialogFocus(panel, visible);
+
+watch(modalsSuspended, (suspended) => {
+  if (suspended && props.open) emit("close");
+});
 
 onMounted(() => {
-  if (props.open) activate();
+  if (visible.value) activate();
 });
 
 onBeforeUnmount(() => {
   document.removeEventListener("keydown", onKeydown);
-  if (props.open) releaseScrollLock();
+  if (visible.value) releaseScrollLock();
 });
 </script>
 
@@ -80,7 +86,7 @@ onBeforeUnmount(() => {
       :enter-from-class="offscreen"
       :leave-to-class="offscreen">
       <div
-        v-if="open"
+        v-if="visible"
         class="fixed inset-0 z-50 flex bg-black/60"
         :class="bottom && 'items-end'"
         @mousedown.self="emit('close')">

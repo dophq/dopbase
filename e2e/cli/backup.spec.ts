@@ -47,7 +47,7 @@ test(
       async () => {
         expect(result.key).toMatch(/\.dop$/);
         expect(result.size).toBeGreaterThan(0);
-        expect(result.localPath).toBe(path);
+        expect(result.local_path).toBe(path);
         expect(existsSync(path)).toBe(true);
       },
     );

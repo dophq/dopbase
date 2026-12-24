@@ -34,7 +34,7 @@ there.
 | `ui/`      | Vue application, frontend tests, and shared setup |
 | `docs/`    | Public VitePress documentation                    |
 | `e2e/`     | End-to-end tests that drive the release binary    |
-| `config/`  | Build settings shared by `ui/` and `docs/`        |
+| `config/`  | Build settings for every version of the docs site |
 | `scripts/` | Development, release, and GitHub template scripts |
 
 `ui/`, `docs/`, and `e2e/` are Bun workspaces. Each declares its own packages

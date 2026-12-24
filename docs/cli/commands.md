@@ -175,7 +175,7 @@ valid until it expires. A saved runner token is only removed from this machine;
 revoke it with `dopbase token revoke` or in the Admin UI. With `--json`,
 `server_session` is `revoked`, `already_ended`, `not_reached` (the server
 didn't answer), `unreadable` (the saved login was damaged) or
-`not_applicable`. When `--server` or
+`not_applicable`, and `removed` is `null` when nothing was saved. When `--server` or
 `DOPBASE_SERVER` points somewhere other than the server that issued the saved
 login, logout ends it on the issuing server and never sends its token to the
 other one. The JSON then also has `session_server`.
@@ -215,39 +215,85 @@ reference out. They then use `DOPBASE_ENV`, the
 project is set, in the project file or with the saved default, a bare name
 such as `staging` means an environment of that project.
 
-## Bootstrap a project
+## Set up a folder
 
-`init` creates a project, its first environment, and its secrets in one
-operation:
+`init` links the folder it runs in to an environment by writing a
+`dopbase.json` with the server, project and environment. Commands you run
+there can then leave the environment out. See
+[Project file](./configuration#project-file).
 
 ```bash
 dopbase init
+dopbase init payment-service/development
+```
+
+Without arguments, `init` checks the server and login, then asks for a
+`project/environment`. What happens next depends on what the server has:
+
+| On the server                               | What `init` does                                                                                                            |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| The environment exists                      | Links the folder. Nothing changes on the server.                                                                            |
+| The project exists, the environment doesn't | If you're a project manager, asks before it creates the environment, then links the folder. Otherwise tells you to ask one. |
+| You have no project with that name          | Asks before it creates the project and environment, offers to import `./.env`, then links the folder.                       |
+
+An environment you can't open, such as a protected one, looks the same as one
+that doesn't exist. To create a project, your role has to allow it.
+
+You don't need a `.env`. If there is one and the project is new, `init` shows
+how many variables it found and asks whether to import them. A check of the
+key names estimates how many may be sensitive, without using or printing their
+values. If you say yes, every variable is imported. Afterwards Dopbase asks
+whether to delete `.env`, with Yes selected by default. It keeps the file if
+it changed after Dopbase read it, and never edits `.gitignore`.
+
+If `.env` has a line Dopbase can't read, `init` shows which one and asks
+whether to create the project without the file. Enter means No, and nothing is
+created.
+
+For a project that already exists, `init` leaves `.env` alone and prints the
+`dopbase import` command that adds it.
+
+When a different project file is already in the folder, `init` asks before
+replacing it. If the file already links the same environment, it stays as it
+is. That includes a file without a `server`, as long as the server you saved
+on this computer is the active one.
+
+Once `init` has created something on the server, Esc or Ctrl-C at a later
+question counts as No, and `init` still prints the command that runs your
+application. If a `branches` entry or `DOPBASE_ENV` picks another environment
+in this folder, `init` warns you and names the environment in that command.
+
+### In scripts
+
+Without a terminal, or with `--json`, `init PROJECT_NAME/ENVIRONMENT_NAME`
+only links the folder. It exits with 1 and creates nothing when the
+environment doesn't exist or you can't open it. It also exits with 1 when a
+different project file is in the folder, and prints what to put in it. With
+`--json` it doesn't ask about that file, even in a terminal.
+
+Linking needs a login, or a personal token in `DOPBASE_TOKEN`. A runner token
+doesn't work.
+
+To create a project from a script, pass its secrets with `--from`:
+
+```bash
 dopbase init payment-service/development --from .env
 dopbase init worker/development --from secrets.json
 cat secrets.yml | dopbase init storefront/development --from - --format yaml
 ```
 
-Run `dopbase init` without arguments from a directory that contains `.env`.
-The CLI checks the server and login, shows the number of variables it found,
-and asks for a new `project/environment` target. A key-name check estimates how
-many variables may be sensitive without using or printing their values. All
-variables are imported.
+`--from` reads dotenv, JSON, YAML or TOML, and fails if the project already
+exists. Dopbase checks the whole file, then creates the project, environment
+and secrets in one step, so a failed request can't leave a partial project.
+If a different project file is in the folder, it stays there and `init` prints
+what to put in it. If `init` can't write `dopbase.json`, it warns you. The
+command still exits with 0 in both cases, because the project was created.
 
-After a successful interactive import, Dopbase asks whether to delete `.env`.
-Yes is selected by default. The file is kept if it changed after Dopbase read
-it, and the command never edits `.gitignore`.
+`--from` needs a login whose role can create projects. The server refuses
+personal tokens here.
 
-Use the explicit form for scripts, stdin, JSON, YAML, TOML, or machine-readable
-output. Both modes validate the complete file before changing server state.
-The project, environment, and secrets are created atomically, so a failed
-request cannot leave a partial project. Terminal output never includes secret
-values.
-
-After the import, `init` links the folder it ran in by writing a
-`dopbase.json` with the server, project and environment, and `--json` output
-names it in `projectFile`. When a project file is already there, `init` asks
-before replacing it, or without a terminal leaves it alone and prints what to
-put in it. See [Project file](./configuration#project-file).
+`--json` output names the project file in `projectFile`. Terminal output never
+includes secret values.
 
 ## Project commands
 
@@ -830,13 +876,13 @@ dopbase --json audit verify
 
 `dopbase audit list` prints a table of the newest events: time, chain
 sequence, actor, action, resource, project ID, and environment ID. It takes
-the same `--action`, `--project`, `--environment`, and `--actor` filters as
+the same `--action`, `--project`, `--env`, and `--actor` filters as
 export, and project and environment names are resolved to IDs before the
 request. `--limit` sets the page size from 1 to 200 (default 50):
 
 ```bash
 dopbase audit list
-dopbase audit list --project storefront --environment storefront/production
+dopbase audit list --project storefront --env storefront/production
 dopbase audit list --action secret.updated --actor admin@dopbase.com --limit 100
 dopbase --json audit list --cursor <CURSOR>
 ```
@@ -892,18 +938,18 @@ exported record can later serve as an `--anchor`:
 ```bash
 dopbase audit export > audit.jsonl
 dopbase audit export --action secret.updated --limit 500
-dopbase audit export --project production --environment production/main
+dopbase audit export --project production --env production/main
 ```
 
-| Option                            | Purpose                                                     |
-| --------------------------------- | ----------------------------------------------------------- |
-| `--action <ACTION>`               | Only records with this action, for example `secret.updated` |
-| `--project <PROJECT_REF>`         | Only records for this project (name or ID)                  |
-| `--environment <ENVIRONMENT_REF>` | Only records for this environment (`PROJECT/NAME` or ID)    |
-| `--actor <ACTOR>`                 | Only records for this actor (email or actor ID)             |
-| `--limit <N>`                     | Stop after `N` records                                      |
-| `-o, --output <FILE>`             | Write to a file instead of standard output                  |
-| `--force`                         | Replace an existing output file                             |
+| Option                    | Purpose                                                     |
+| ------------------------- | ----------------------------------------------------------- |
+| `--action <ACTION>`       | Only records with this action, for example `secret.updated` |
+| `--project <PROJECT_REF>` | Only records for this project (name or ID)                  |
+| `--env <ENVIRONMENT_REF>` | Only records for this environment (`PROJECT/NAME` or ID)    |
+| `--actor <ACTOR>`         | Only records for this actor (email or actor ID)             |
+| `--limit <N>`             | Stop after `N` records                                      |
+| `-o, --output <FILE>`     | Write to a file instead of standard output                  |
+| `--force`                 | Replace an existing file at `--output`                      |
 
 Without filters the whole log is exported by following pagination to the end.
 Export requires an administrator account, reads no secret values, and leaves
@@ -1012,8 +1058,9 @@ contact Dopbase. See [choose which secrets reach the application](/guide/run-an-
 for the full lists.
 
 Every successful live retrieval refreshes the credential-bound encrypted cache.
-Connection failures, timeouts, and 5xx responses fall back to the latest
-matching cache after a five-second live-fetch deadline.
+The whole fetch has 15 seconds. After a refused or dropped connection or a 5xx
+response, `run` waits half a second and tries once more. If that fails too, or
+the time runs out, it uses the latest matching cache.
 
 Cached entries do not expire, so the warning includes their fetch time and age. Authentication,
 authorization, not-found, malformed-response, missing-cache, or cache-integrity
@@ -1270,3 +1317,37 @@ values remain excluded unless the user explicitly selected `--reveal`,
 `--stdout`, or an export destination. Errors identify the server, project,
 environment, and operation when safe without including request bodies, tokens,
 or plaintext values.
+
+### Errors in JSON
+
+With `--json`, a failed command prints one line of JSON to stderr, in the same
+shape as an [API error](../reference/api):
+
+```text
+{"success":false,"error":{"PROJECT_NOT_FOUND":"The requested project was not found."}}
+```
+
+Warnings and progress can come before it on stderr, so read the last line.
+Match on the code, since the message can change. An error can hold more than
+one code.
+
+| Code            | Meaning                                                      |
+| --------------- | ------------------------------------------------------------ |
+| `CLI_USAGE`     | An argument is missing, unknown or invalid                   |
+| `CLI_CANCELLED` | You cancelled a prompt                                       |
+| `CLI_ERROR`     | The command failed in the CLI, such as a file it can't write |
+| Any other code  | The server refused the request, and this is the code it sent |
+
+Some server refusals are reworded with a next step, such as a refused token in
+`dopbase run`. Those are `CLI_ERROR` too.
+
+### Exit codes
+
+| Exit code | Meaning                                                               |
+| --------- | --------------------------------------------------------------------- |
+| `0`       | The command worked                                                    |
+| `1`       | The command failed. `server status` also uses it for a stopped server |
+| `2`       | Wrong arguments, or `audit verify` found a broken chain               |
+| `130`     | You cancelled a prompt                                                |
+
+`dopbase run` returns the exit code of the command it started.

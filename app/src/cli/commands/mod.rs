@@ -25,7 +25,7 @@ pub mod token;
 pub mod update;
 
 #[doc(hidden)]
-pub use super::output::{render_fields, render_table};
+pub use super::output::render_table;
 #[doc(hidden)]
 pub use super::prompt::remove_one_line_ending;
 pub use admin::{

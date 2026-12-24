@@ -5,8 +5,11 @@ pub(crate) use instance::require_uninitialized;
 pub use instance::{InitializationRequired, require_initialized};
 
 use std::{
+  borrow::Cow,
+  collections::HashMap,
   fs::{File, OpenOptions},
-  sync::Arc,
+  io::Write,
+  sync::{Arc, LazyLock, OnceLock},
   time::Duration,
 };
 
@@ -14,8 +17,9 @@ use anstyle::{AnsiColor, Color, Effects, Style};
 use anyhow::{Context, Result};
 use axum::{
   Router,
+  body::Bytes,
   extract::DefaultBodyLimit,
-  http::{HeaderName, Request, StatusCode, Uri},
+  http::{HeaderMap, HeaderName, HeaderValue, Request, StatusCode, header},
   middleware,
   middleware::Next,
   response::{IntoResponse, Response},
@@ -753,11 +757,15 @@ impl Drop for InstanceLock {
   }
 }
 
+/// The files of the UI. Only these are compressed, never an answer of the
+/// API: with a secret in the body, the compressed size can give the secret
+/// away.
 async fn static_fallback(
   axum::extract::State(state): axum::extract::State<AppState>,
-  uri: Uri,
+  request: axum::extract::Request,
 ) -> Response {
-  if uri.path().starts_with(api::PREFIX) {
+  let path = request.uri().path();
+  if path.starts_with(api::PREFIX) {
     return HttpError::not_found(REQUEST_INVALID, "The requested API route was not found.")
       .into_response();
   }
@@ -765,56 +773,159 @@ async fn static_fallback(
     return HttpError::not_found(REQUEST_INVALID, "The requested route was not found.")
       .into_response();
   }
-  embedded_asset(uri.path()).unwrap_or_else(|| {
+  let gzip = accepts_gzip(request.headers());
+  embedded_asset(path, gzip).unwrap_or_else(|| {
     // Asset-looking paths must 404 instead of falling back to
     // index.html — serving HTML for a missing .js/.css masks broken
     // asset URLs as a silently blank page ("Failed to load module
     // script" with an HTML MIME type).
-    if looks_like_asset(uri.path()) {
+    if looks_like_asset(path) {
       return StatusCode::NOT_FOUND.into_response();
     }
-    embedded_asset("/index.html").unwrap_or_else(|| StatusCode::NOT_FOUND.into_response())
+    embedded_asset("/index.html", gzip).unwrap_or_else(|| StatusCode::NOT_FOUND.into_response())
   })
+}
+
+/// Whether the client takes gzip. A `q` of 0 refuses a coding, and `*`
+/// speaks for every coding the header doesn't name.
+fn accepts_gzip(headers: &HeaderMap) -> bool {
+  let codings = headers
+    .get_all(header::ACCEPT_ENCODING)
+    .iter()
+    .filter_map(|value| value.to_str().ok())
+    .flat_map(|value| value.split(','));
+  let mut any = false;
+  for coding in codings {
+    let mut parts = coding.split(';').map(str::trim);
+    let name = parts.next().unwrap_or_default();
+    // A weight that can't be read counts as a refusal: every client can
+    // read the plain copy.
+    let accepted = parts
+      .find_map(|part| part.strip_prefix("q=").or_else(|| part.strip_prefix("Q=")))
+      .is_none_or(|weight| weight.parse::<f32>().is_ok_and(|weight| weight > 0.0));
+    if name.eq_ignore_ascii_case("gzip") || name.eq_ignore_ascii_case("x-gzip") {
+      return accepted;
+    }
+    if name == "*" {
+      any = accepted;
+    }
+  }
+  any
 }
 
 #[derive(rust_embed::RustEmbed)]
 #[folder = "../ui/dist/"]
 struct AdminAssets;
 
+/// Whether a path names a file, so a missing one gets a 404. Nothing under
+/// `/assets/` is a page of the UI, whatever its name looks like.
 fn looks_like_asset(path: &str) -> bool {
   const ASSET_EXTENSIONS: [&str; 12] = [
     "js", "mjs", "css", "map", "woff", "woff2", "ttf", "otf", "svg", "png", "jpg", "ico",
   ];
+  if path.starts_with("/assets/") {
+    return true;
+  }
   let name = path.rsplit('/').next().unwrap_or(path);
   name
-    .split_once('.')
+    .rsplit_once('.')
     .is_some_and(|(_, ext)| ASSET_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str()))
 }
 
-fn embedded_asset(path: &str) -> Option<Response> {
-  use axum::http::{HeaderValue, header};
+fn embedded_asset(
+  path: &str,
+  gzip: bool,
+) -> Option<Response> {
   let key = path.trim_start_matches('/');
   let key = if key.is_empty() { "index.html" } else { key };
   let asset = AdminAssets::get(key)?;
-  let mime = mime_guess::from_path(key).first_or_octet_stream();
-  // A release build embeds the files, so this is a pointer into the binary
-  // and nothing is copied per request.
-  let body = match asset.data {
-    std::borrow::Cow::Borrowed(bytes) => axum::body::Bytes::from_static(bytes),
-    std::borrow::Cow::Owned(bytes) => axum::body::Bytes::from(bytes),
-  };
+  let compressed = if gzip { gzip_copy(key, &asset) } else { None };
+  let is_compressed = compressed.is_some();
+  let body = compressed.unwrap_or(match asset.data {
+    // A release build embeds the files, so this is a pointer into the binary
+    // and nothing is copied per request.
+    Cow::Borrowed(bytes) => Bytes::from_static(bytes),
+    Cow::Owned(bytes) => Bytes::from(bytes),
+  });
   let mut response = body.into_response();
-  response.headers_mut().insert(
+  let headers = response.headers_mut();
+  let mime = mime_guess::from_path(key).first_or_octet_stream();
+  headers.insert(
     header::CONTENT_TYPE,
     HeaderValue::from_str(mime.as_ref()).ok()?,
   );
+  if is_compressed {
+    headers.insert(header::CONTENT_ENCODING, HeaderValue::from_static("gzip"));
+  }
+  if is_text(key) {
+    // On the plain copy too, or a cache could hand it to every client.
+    headers.insert(header::VARY, HeaderValue::from_static("accept-encoding"));
+  }
+  // Vite puts a hash of the content in the name of every file directly under
+  // `assets/`, so those never change. The rest may keep their name when they
+  // do.
+  let hashed = key
+    .strip_prefix("assets/")
+    .is_some_and(|name| !name.contains('/'));
   let cache = if key == "index.html" {
     "no-cache"
-  } else {
+  } else if hashed {
     "public, max-age=31536000, immutable"
+  } else {
+    "public, max-age=3600"
   };
-  response
-    .headers_mut()
-    .insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));
+  headers.insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));
   Some(response)
+}
+
+/// Whether gzip makes the file smaller. Fonts and photos are compressed
+/// already.
+fn is_text(key: &str) -> bool {
+  let mime = mime_guess::from_path(key).first_or_octet_stream();
+  mime.type_() == mime_guess::mime::TEXT || mime == mime_guess::mime::IMAGE_SVG
+}
+
+struct GzipCopy {
+  /// The SHA-256 of the file this was made from.
+  source: [u8; 32],
+  body: Bytes,
+}
+
+/// A slot for each text file of the UI, filled the first time a client that
+/// takes gzip asks for the file. The keys are the files, so asking for other
+/// paths can't make it grow.
+static GZIP_COPIES: LazyLock<HashMap<Cow<'static, str>, OnceLock<GzipCopy>>> =
+  LazyLock::new(|| {
+    AdminAssets::iter()
+      .filter(|key| is_text(key))
+      .map(|key| (key, OnceLock::new()))
+      .collect()
+  });
+
+/// The file with gzip, or `None` when it isn't a text file.
+fn gzip_copy(
+  key: &str,
+  asset: &rust_embed::EmbeddedFile,
+) -> Option<Bytes> {
+  let source = asset.metadata.sha256_hash();
+  let copy = GZIP_COPIES.get(key)?.get_or_init(|| GzipCopy {
+    source,
+    body: gzip(&asset.data),
+  });
+  // A debug build reads the files from `ui/dist` on each request, so a new
+  // UI build can change one while the server runs.
+  Some(if copy.source == source {
+    copy.body.clone()
+  } else {
+    gzip(&asset.data)
+  })
+}
+
+fn gzip(data: &[u8]) -> Bytes {
+  let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
+  encoder
+    .write_all(data)
+    .and_then(|()| encoder.finish())
+    .expect("writing to memory cannot fail")
+    .into()
 }

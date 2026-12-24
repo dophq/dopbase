@@ -183,6 +183,14 @@ The editor provides:
 - Comments and blank lines are yours to keep. Dopbase remembers the layout
   (ordering and comments) separately from the values, so they survive reloads
   and deploys.
+- A height that follows your text. The editor starts short, grows with each line
+  until it reaches the end of the window, then scrolls. Drag the bar under the
+  text to set the height yourself, or focus the bar and use the up and down arrow
+  keys. Double-click it or press Enter to go back.
+- **Wrap lines**, on by default. Turn it off to keep each line whole and scroll
+  sideways. Your browser remembers this and the height.
+- **Generate**, which makes a password or a key and puts it where your cursor
+  is. See [Generate a value](#generate-a-value-in-the-editor).
 - A change summary before saving, grouped by added, updated, unchanged, and
   deleted keys. Dopbase stores the changes only after you accept the summary.
 
@@ -204,6 +212,25 @@ Single quotes keep the text exactly as it is, so use them for a value that has
 double quotes in it, like JSON. Inside double quotes, write `\"` for a double
 quote and `\\` for a backslash. `\n`, `\r` and `\t` stand for a line break, a
 carriage return and a tab.
+
+### Generate a value in the editor
+
+Put the cursor where the value goes, for example after `SMTP_PASSWORD=`, and
+click **Generate**. A sheet opens with a value ready. **Insert at line 8** puts
+it at the cursor and replaces any text you selected. **Copy** copies it
+instead.
+
+A password is 16 to 128 characters long, 32 unless you change it, and has at
+least one digit, one uppercase and one lowercase letter. **Include symbols**
+adds `- _ . ~ ! *`, which work unquoted in a `.env` line and in a connection
+URL. The other kinds are the ones in
+[Generated values](/guide/projects-environments-secrets#generated-values). For
+Hex and the AES keys, the sheet names the `openssl rand` command that makes the
+same kind of value.
+
+Your browser makes the value. It isn't sent to the server until you save the
+editor, and it is gone when you close the sheet without inserting or copying it.
+The sheet remembers the kind, length and symbols until you leave the page.
 
 The editor content is wiped when you close it, switch environments, or leave
 the page. Closing the browser tab counts.

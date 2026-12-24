@@ -579,8 +579,8 @@ fn secret_commands_parse_format_options() {
   );
   assert!(Cli::try_parse_from(["dopbase", "env", "create", "storefront", "development"]).is_err());
 
+  Cli::try_parse_from(["dopbase", "init", "storefront/development"]).unwrap();
   for arguments in [
-    vec!["dopbase", "init", "storefront/development"],
     vec!["dopbase", "init", "--from", ".env"],
     vec!["dopbase", "init", "--format", "dotenv"],
   ] {
@@ -737,6 +737,48 @@ fn missing_subcommands_show_contextual_help() {
 }
 
 #[test]
+fn audit_filters_still_accept_the_old_environment_flag() {
+  let cli = Cli::try_parse_from(["dopbase", "audit", "list", "--environment", "a/b"]).unwrap();
+  let Command::Audit {
+    command: AuditCommand::List { filters, .. },
+  } = cli.command
+  else {
+    panic!("expected audit list");
+  };
+  assert_eq!(filters.environment.as_deref(), Some("a/b"));
+}
+
+#[test]
+fn exports_refuse_force_without_an_output_file() {
+  for (arguments, kind) in [
+    (
+      vec!["dopbase", "export", "a/b", "--stdout", "--force"],
+      ErrorKind::ArgumentConflict,
+    ),
+    (
+      vec!["dopbase", "audit", "export", "--force"],
+      ErrorKind::MissingRequiredArgument,
+    ),
+  ] {
+    let error = Cli::try_parse_from(&arguments)
+      .err()
+      .unwrap_or_else(|| panic!("{arguments:?} should be refused"));
+    assert_eq!(error.kind(), kind, "{error}");
+  }
+}
+
+#[test]
+fn token_create_refuses_a_role_other_than_runner() {
+  let error = Cli::try_parse_from(["dopbase", "token", "create", "a/b", "--role", "admin"])
+    .expect_err("only runner is a role here");
+  assert_eq!(error.kind(), ErrorKind::InvalidValue);
+  assert!(
+    error.to_string().contains("[possible values: runner]"),
+    "{error}"
+  );
+}
+
+#[test]
 fn token_create_expiry_flag_accepts_hours_and_days_up_to_a_year() {
   for value in ["1h", "1d", "365d"] {
     assert!(
@@ -869,7 +911,7 @@ fn audit_list_parses_filters_limit_and_cursor() {
     "secret.updated",
     "--project",
     "storefront",
-    "--environment",
+    "--env",
     "storefront/production",
     "--actor",
     "admin@dopbase.com",
@@ -1026,7 +1068,7 @@ fn audit_export_parses_its_filters_and_output() {
     "secret.updated",
     "--project",
     "fixture",
-    "--environment",
+    "--env",
     "fixture/local",
     "--actor",
     "admin@dopbase.com",
@@ -1302,6 +1344,57 @@ fn binary_prints_contextual_help_and_keeps_the_usage_error_exit_code() {
     "{help}"
   );
   assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn json_usage_errors_are_one_json_line_on_stderr() {
+  for (args, message) in [
+    // Without --json this prints help to stdout.
+    (&["--json", "secret", "get"][..], "<KEY>"),
+    (&["--json", "project"], "a subcommand is required"),
+    (&["project", "list", "--nope", "--json"], "'--nope'"),
+  ] {
+    let output = ProcessCommand::new(env!("CARGO_BIN_EXE_dopbase"))
+      .args(args)
+      .output()
+      .unwrap();
+
+    assert_eq!(output.status.code(), Some(2), "{args:?}");
+    assert!(output.stdout.is_empty(), "{args:?}: {output:?}");
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(stderr.lines().count(), 1, "{args:?}: {stderr}");
+    let body: serde_json::Value = serde_json::from_str(&stderr).unwrap();
+    assert_eq!(body["success"], false, "{args:?}");
+    let text = body["error"]["CLI_USAGE"].as_str().unwrap();
+    assert!(text.contains(message), "{args:?}: {text}");
+  }
+}
+
+#[test]
+fn a_child_commands_json_flag_leaves_usage_errors_as_text() {
+  let output = ProcessCommand::new(env!("CARGO_BIN_EXE_dopbase"))
+    .args(["run", "--nope", "--", "tool", "--json"])
+    .output()
+    .unwrap();
+
+  assert_eq!(output.status.code(), Some(2));
+  let stderr = String::from_utf8(output.stderr).unwrap();
+  assert!(
+    stderr.starts_with("error: unexpected argument '--nope'"),
+    "{stderr}"
+  );
+}
+
+#[test]
+fn json_help_the_user_asked_for_stays_text() {
+  let output = ProcessCommand::new(env!("CARGO_BIN_EXE_dopbase"))
+    .args(["--json", "project", "--help"])
+    .output()
+    .unwrap();
+
+  assert_eq!(output.status.code(), Some(0));
+  let help = String::from_utf8(output.stdout).unwrap();
+  assert!(help.contains("Usage: dopbase project"), "{help}");
 }
 
 #[test]

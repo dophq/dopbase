@@ -32,7 +32,7 @@ async fn backup_download_writes_a_private_archive_without_overwriting_files() {
     .json(&["backup", "snapshot", "--output", path.to_str().unwrap()])
     .await;
   assert_eq!(created["key"], "snapshot.dop");
-  assert_eq!(created["localPath"], path.to_str().unwrap());
+  assert_eq!(created["local_path"], path.to_str().unwrap());
   let contents = std::fs::read(&path).unwrap();
   assert!(contents.starts_with(b"DOPBASE_BK1\0"));
   assert_eq!(created["size"].as_u64().unwrap(), contents.len() as u64);

@@ -148,15 +148,7 @@ test(
       "`dopbase audit list` has the CLI set, the UI change and the API rollback",
       async () => {
         const listed = await app
-          .cli([
-            "--json",
-            "audit",
-            "list",
-            "--environment",
-            env.ref,
-            "--limit",
-            "200",
-          ])
+          .cli(["--json", "audit", "list", "--env", env.ref, "--limit", "200"])
           .json();
         const events: {
           action: string;

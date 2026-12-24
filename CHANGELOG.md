@@ -55,6 +55,8 @@ All notable changes to Dopbase are documented in this file.
   dialogs do.
 - Tab stays inside an open dialog or side sheet, and closing it returns you to the
   button that opened it. Tab used to move on to the page behind.
+- The server answers 404 for a missing Admin UI script. A tab still open from
+  before an update used to get the home page instead.
 - After an update, browsers could keep showing an old Admin UI icon, logo or font
   for up to a year. They now keep icons and logos for an hour, and a changed font
   shows right away.

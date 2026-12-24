@@ -21,6 +21,12 @@ All notable changes to Dopbase are documented in this file.
 - **Generate** in the `.env` editor makes a password, token or key and inserts it
   at your cursor. See
   [Generate a value in the editor](docs/ui/managing-secrets.md#generate-a-value-in-the-editor).
+- A [coding agent](docs/guide/coding-agents.md) page shows how to install the
+  official Dopbase skill in Claude Code and other agents, what
+  the agent will and won't do, and the token to give it.
+- [AI agent access](docs/guide/ai-agent-access.md) now covers an agent that
+  runs your app: an AI agent with Read on one environment and a 30-day token
+  saved for the repository.
 
 ### Improvement
 
@@ -74,6 +80,13 @@ All notable changes to Dopbase are documented in this file.
   shows right away.
 - `dopbase run` uses its encrypted cache when the connection drops while the
   secrets are downloading. It used to stop with an error.
+- The docs said a read a folder token isn't allowed to make stays refused.
+  `secret get --reveal` and `export` fall back to your login like a change
+  does, without a password prompt. The docs now say so, and recommend
+  `DOPBASE_TOKEN`, which never falls back, where that must not happen. See
+  [tokens for one folder](docs/cli/configuration.md#tokens-for-one-folder).
+- The README and the AI agent docs described agent tokens as names only.
+  An agent token reaches what you grant it: Names only, Read or Write.
 
 ### Note
 

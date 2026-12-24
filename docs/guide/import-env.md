@@ -20,10 +20,11 @@ dopbase init worker/development --from secrets.yaml
 dopbase init worker/development --from secrets.toml
 ```
 
-With no arguments, `init` reads `./.env`, shows how many variables it found,
-and asks for a `project/environment` target. Its sensitive count is based only
-on variable names. Dopbase never prints the values, and it imports every
-variable regardless of that count.
+With no arguments, `init` asks for a `project/environment` name. If the project
+is new and the folder has a `.env`, it shows how many variables it found and
+asks whether to import them. Its sensitive count is based only on variable
+names. Dopbase never prints the values, and a yes imports every variable
+regardless of that count.
 
 The file is validated first. Dopbase then creates the project, environment,
 and individual secret records atomically. If validation or creation fails, no
@@ -31,8 +32,8 @@ partial project remains. After an interactive import, the command asks whether
 to delete `.env`, with Yes selected by default. It keeps the file if its
 contents changed during the import and does not edit `.gitignore`.
 
-`init` fails if the project name already exists. To add another environment to
-that project, create it explicitly and import into it:
+`init --from` fails if the project name already exists. To add another
+environment to that project, create it and import into it:
 
 ```bash
 dopbase env create payment-service/staging

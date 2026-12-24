@@ -128,11 +128,11 @@ test(
 );
 
 test(
-  "init into an existing project is refused and changes nothing",
+  "init --from into an existing project is refused and changes nothing",
   {
     tag: "@init",
     annotation: about(
-      "`init` only creates new projects: with a project that exists it fails with PROJECT_ALREADY_EXISTS and adds no environment or secret. (The catalog expected it to add the environment; the command's help says it creates a new project, and `env create` plus `import` cover that case.)",
+      "`init --from` only creates new projects: with a project that exists it fails with PROJECT_ALREADY_EXISTS and adds no environment or secret. `env create` plus `import` cover that case.",
     ),
   },
   async () => {
@@ -154,6 +154,44 @@ test(
         .cli(["--json", "secret", "list", existing.ref])
         .json<any[]>();
       expect(keys).toEqual([]);
+    });
+  },
+);
+
+test(
+  "init links a folder to an environment that already exists",
+  {
+    tag: "@init",
+    annotation: about(
+      "Without --from and without a terminal, `init <project>/<env>` writes dopbase.json and leaves the server as it is. A name that doesn't exist fails and creates nothing.",
+    ),
+  },
+  async () => {
+    const existing = await app.make.environment({ name: "dev" });
+    const apiKey = await app.make.secret(existing);
+    const repo = await tempDir(app, "repo");
+    await step(`dopbase init ${existing.ref}, with no .env`, async () =>
+      app.cli(["init", existing.ref], { cwd: repo }).ok(),
+    );
+    await step("run there sees the secret already stored", async () => {
+      const result = await app
+        .cli(["run", "--", ...printVar("API_KEY")], { cwd: repo })
+        .ok();
+      expect(result.stdout).toBe(apiKey);
+    });
+
+    const typo = `${existing.projectName}/dve`;
+    const empty = await tempDir(app, "typo");
+    const refused = await step(`dopbase init ${typo}`, async () =>
+      app.cli(["init", typo], { cwd: empty }).fails(1),
+    );
+    await step("It names the environment and creates nothing", async () => {
+      expect(refused.stderr).toContain(typo);
+      expect(existsSync(join(empty, "dopbase.json"))).toBe(false);
+      const list = await app
+        .cli(["--json", "env", "list", existing.projectName])
+        .json<any[]>();
+      expect(list.map((e) => e.name)).toEqual(["dev"]);
     });
   },
 );
@@ -325,8 +363,9 @@ test(
   async () => {
     test.setTimeout(60_000);
     const answers = (project: string) => [
-      { wait: "Import into Dopbase?", send: "y\r" },
       { wait: "Project/environment", send: `${project}/local\r` },
+      { wait: /Create [\s\S]*?\(y\/N\)/, send: "y\r" },
+      { wait: "Import into Dopbase?", send: "y\r" },
       { wait: "Delete .env now?", send: "n\r" },
     ];
     const plain = await realpath(await tempDir(app, "plain"));
@@ -356,7 +395,7 @@ test(
           env: await rootEnv(),
           cwd: dir,
           steps: [
-            ...answers(unlinkedProject).slice(0, 2),
+            ...answers(unlinkedProject).slice(0, 3),
             { wait: REPLACE_PROMPT, send: "n\r" },
             { wait: "Delete .env now?", send: "n\r" },
           ],

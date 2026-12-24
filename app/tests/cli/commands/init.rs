@@ -5,7 +5,7 @@ use app::{
   },
   models::SecretInput,
 };
-use std::{collections::HashSet, process::Command};
+use std::{path::Path, process::Command};
 use tempfile::TempDir;
 
 fn entries(keys: &[&str]) -> Vec<SecretInput> {
@@ -16,6 +16,38 @@ fn entries(keys: &[&str]) -> Vec<SecretInput> {
       value: "private-test-value".into(),
     })
     .collect()
+}
+
+/// What the `dopbase.json` in `folder` says.
+fn project_file(folder: &Path) -> serde_json::Value {
+  serde_json::from_str(&std::fs::read_to_string(folder.join("dopbase.json")).unwrap()).unwrap()
+}
+
+/// The names of the environments in `project`.
+async fn environments(
+  fixture: &super::support::Fixture,
+  project: &str,
+) -> Vec<String> {
+  fixture
+    .json(&["env", "list", project])
+    .await
+    .as_array()
+    .unwrap()
+    .iter()
+    .map(|environment| environment["name"].as_str().unwrap().to_owned())
+    .collect()
+}
+
+/// `dopbase init` with `arguments`, in a terminal in `folder`.
+#[cfg(unix)]
+fn guided(
+  fixture: &super::support::Fixture,
+  folder: &Path,
+  arguments: &[&str],
+) -> super::support::terminal::Terminal {
+  let mut command = fixture.command();
+  command.current_dir(folder).arg("init").args(arguments);
+  super::support::terminal::Terminal::new(command)
 }
 
 #[test]
@@ -51,20 +83,14 @@ fn interactive_init_classifies_sensitive_names_without_reading_values() {
 }
 
 #[test]
-fn interactive_init_validates_targets_and_rejects_existing_projects() {
-  let existing = HashSet::from(["payment-service".to_owned()]);
-
+fn interactive_init_takes_a_project_and_an_environment() {
   assert_eq!(
-    validate_interactive_target("billing/local", &existing).unwrap(),
+    validate_interactive_target("billing/local").unwrap(),
     ("billing".to_owned(), "local".to_owned())
   );
   assert_eq!(
-    validate_interactive_target("payment", &existing).unwrap_err(),
+    validate_interactive_target("payment").unwrap_err(),
     "Environment target must use PROJECT/ENVIRONMENT, for example payment-service/local."
-  );
-  assert_eq!(
-    validate_interactive_target("payment-service/local", &existing).unwrap_err(),
-    "Project payment-service already exists. Enter a different project name."
   );
 }
 
@@ -151,30 +177,15 @@ async fn init_reads_yaml_from_stdin_and_sends_string_entries() {
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn guided_init_imports_and_deletes_the_source_only_after_confirmation() {
-  use super::support::{Fixture, terminal::Terminal};
+  use super::support::Fixture;
   let fixture = Fixture::new().await;
   let working = TempDir::new().unwrap();
   let source = working.path().join(".env");
   std::fs::write(&source, b"API_KEY=guided-private-marker\n").unwrap();
-  let mut command = fixture.command();
-  command.current_dir(working.path()).arg("init");
-  let mut terminal = Terminal::new(command);
-  terminal.reply("Import into Dopbase?", "n\r");
-  assert!(terminal.finish().success());
-  assert!(
-    fixture
-      .json(&["project", "list"])
-      .await
-      .as_array()
-      .unwrap()
-      .is_empty()
-  );
-  assert!(source.exists());
-  let mut command = fixture.command();
-  command.current_dir(working.path()).arg("init");
-  let mut terminal = Terminal::new(command);
-  terminal.reply("Import into Dopbase?", "y\r");
+  let mut terminal = guided(&fixture, working.path(), &[]);
   terminal.reply("Project/environment", "guided/local\r");
+  terminal.reply("Create guided/local?", "y\r");
+  terminal.reply("Import into Dopbase?", "y\r");
   terminal.reply("Delete .env now?", "y\r");
   assert!(terminal.finish().success());
   assert!(!terminal.transcript.contains("guided-private-marker"));
@@ -238,48 +249,34 @@ async fn init_prints_the_ids_it_created_and_how_many_secrets_it_stored() {
 
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
-async fn guided_init_asks_again_after_a_target_it_cannot_use() {
-  use super::support::{Fixture, terminal::Terminal};
+async fn guided_init_asks_again_after_a_name_it_cannot_use_and_after_a_no() {
+  use super::support::Fixture;
   let fixture = Fixture::new().await;
-  fixture.json(&["project", "create", "taken"]).await;
+  fixture.json(&["project", "create", "shared"]).await;
   let working = TempDir::new().unwrap();
-  std::fs::write(working.path().join(".env"), b"API_KEY=guided\n").unwrap();
-  let mut command = fixture.command();
-  command.current_dir(working.path()).arg("init");
-  let mut terminal = Terminal::new(command);
-  terminal.reply("Import into Dopbase?", "y\r");
+  let mut terminal = guided(&fixture, working.path(), &[]);
   terminal.reply("Project/environment", "no-environment\r");
-  terminal.reply("Project/environment", "taken/local\r");
+  terminal.reply("must use PROJECT/ENVIRONMENT", "shared/local\r");
+  terminal.reply("shared has no environment local. Create it?", "n\r");
   terminal.reply("Project/environment", "fresh/local\r");
-  terminal.reply("Delete .env now?", "y\r");
+  terminal.reply("Create fresh/local?", "y\r");
   assert!(terminal.finish().success());
-  assert_eq!(
-    fixture.json(&["env", "show", "fresh/local"]).await["name"],
-    "local"
-  );
-  assert!(
-    fixture
-      .json(&["env", "list", "taken"])
-      .await
-      .as_array()
-      .unwrap()
-      .is_empty()
-  );
+  assert_eq!(environments(&fixture, "fresh").await, ["local"]);
+  assert!(environments(&fixture, "shared").await.is_empty());
 }
 
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn guided_init_keeps_the_env_file_when_told_to() {
-  use super::support::{Fixture, terminal::Terminal};
+  use super::support::Fixture;
   let fixture = Fixture::new().await;
   let working = TempDir::new().unwrap();
   let source = working.path().join(".env");
   std::fs::write(&source, b"API_KEY=guided\nAPP_PORT=8080\n").unwrap();
-  let mut command = fixture.command();
-  command.current_dir(working.path()).arg("init");
-  let mut terminal = Terminal::new(command);
-  terminal.reply("Import into Dopbase?", "y\r");
+  let mut terminal = guided(&fixture, working.path(), &[]);
   terminal.reply("Project/environment", "kept/local\r");
+  terminal.reply("Create kept/local?", "y\r");
+  terminal.reply("Import into Dopbase?", "y\r");
   terminal.reply("Delete .env now?", "n\r");
   assert!(terminal.finish().success());
   assert!(
@@ -296,22 +293,283 @@ async fn guided_init_keeps_the_env_file_when_told_to() {
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn guided_init_leaves_an_env_file_that_changed_after_it_was_read() {
-  use super::support::{Fixture, terminal::Terminal};
+  use super::support::Fixture;
   let fixture = Fixture::new().await;
   let working = TempDir::new().unwrap();
   let source = working.path().join(".env");
   std::fs::write(&source, b"API_KEY=guided\n").unwrap();
-  let mut command = fixture.command();
-  command.current_dir(working.path()).arg("init");
-  let mut terminal = Terminal::new(command);
-  terminal.reply("Import into Dopbase?", "y\r");
+  let mut terminal = guided(&fixture, working.path(), &[]);
   terminal.reply("Project/environment", "edited/local\r");
+  terminal.reply("Create edited/local?", "y\r");
+  // The question shows only after the file was read.
+  terminal.reply("Import into Dopbase?", "y\r");
   std::fs::write(&source, b"API_KEY=edited-meanwhile\n").unwrap();
   terminal.reply("Delete .env now?", "y\r");
   assert!(terminal.finish().success());
   assert_eq!(
     std::fs::read(&source).unwrap(),
     b"API_KEY=edited-meanwhile\n"
+  );
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn guided_init_links_an_existing_environment_without_an_env_file() {
+  use super::support::Fixture;
+  let fixture = Fixture::new().await;
+  fixture.environment().await;
+  let working = TempDir::new().unwrap();
+  let mut terminal = guided(&fixture, working.path(), &[]);
+  terminal.reply("Project/environment", "fixture/local\r");
+  assert!(terminal.finish().success(), "{}", terminal.transcript);
+  assert_eq!(
+    project_file(working.path()),
+    serde_json::json!({
+      "$schema": "https://docs.dopbase.com/schema/dopbase.json",
+      "server": fixture.url,
+      "project": "fixture",
+      "environment": "local",
+    })
+  );
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn guided_init_adds_a_missing_environment_to_an_existing_project() {
+  use super::support::Fixture;
+  let fixture = Fixture::new().await;
+  fixture.environment().await;
+  let working = TempDir::new().unwrap();
+  let mut terminal = guided(&fixture, working.path(), &[]);
+  terminal.reply("Project/environment", "fixture/staging\r");
+  terminal.reply("fixture has no environment staging. Create it?", "y\r");
+  assert!(terminal.finish().success(), "{}", terminal.transcript);
+  let mut names = environments(&fixture, "fixture").await;
+  names.sort();
+  assert_eq!(names, ["local", "staging"]);
+  assert_eq!(project_file(working.path())["environment"], "staging");
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn guided_init_leaves_the_env_file_out_of_an_existing_project() {
+  use super::support::Fixture;
+  let fixture = Fixture::new().await;
+  let id = fixture.environment().await;
+  let working = TempDir::new().unwrap();
+  let source = working.path().join(".env");
+  std::fs::write(&source, b"API_KEY=local-copy\n").unwrap();
+  let mut terminal = guided(&fixture, working.path(), &[]);
+  terminal.reply("Project/environment", "fixture/local\r");
+  assert!(terminal.finish().success(), "{}", terminal.transcript);
+  assert_eq!(
+    fixture.json(&["secret", "list", &id]).await,
+    serde_json::json!([])
+  );
+  assert!(source.exists());
+  assert!(
+    terminal
+      .transcript
+      .contains("dopbase import fixture/local .env --dry-run"),
+    "{}",
+    terminal.transcript
+  );
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn guided_init_creates_a_project_without_an_env_file() {
+  use super::support::Fixture;
+  let fixture = Fixture::new().await;
+  let working = TempDir::new().unwrap();
+  let mut terminal = guided(&fixture, working.path(), &[]);
+  terminal.reply("Project/environment", "bare/local\r");
+  terminal.reply("Create bare/local?", "y\r");
+  assert!(terminal.finish().success(), "{}", terminal.transcript);
+  assert_eq!(
+    fixture.json(&["env", "show", "bare/local"]).await["secretCount"],
+    0
+  );
+  assert_eq!(project_file(working.path())["project"], "bare");
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn guided_init_creates_the_project_without_secrets_when_the_import_is_declined() {
+  use super::support::Fixture;
+  let fixture = Fixture::new().await;
+  let working = TempDir::new().unwrap();
+  let source = working.path().join(".env");
+  std::fs::write(&source, b"API_KEY=guided\n").unwrap();
+  let mut terminal = guided(&fixture, working.path(), &[]);
+  terminal.reply("Project/environment", "empty/local\r");
+  terminal.reply("Create empty/local?", "y\r");
+  terminal.reply("Import into Dopbase?", "n\r");
+  assert!(terminal.finish().success(), "{}", terminal.transcript);
+  assert_eq!(
+    fixture.json(&["env", "show", "empty/local"]).await["secretCount"],
+    0
+  );
+  assert!(source.exists());
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn guided_init_treats_an_env_file_of_comments_as_none() {
+  use super::support::Fixture;
+  let fixture = Fixture::new().await;
+  let working = TempDir::new().unwrap();
+  std::fs::write(working.path().join(".env"), b"# API_KEY=\n\n  # later\n").unwrap();
+  let mut terminal = guided(&fixture, working.path(), &[]);
+  terminal.reply("Project/environment", "commented/local\r");
+  terminal.reply("Create commented/local?", "y\r");
+  assert!(terminal.finish().success(), "{}", terminal.transcript);
+  assert_eq!(environments(&fixture, "commented").await, ["local"]);
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn guided_init_creates_nothing_when_the_env_file_is_invalid() {
+  use super::support::Fixture;
+  let fixture = Fixture::new().await;
+  let working = TempDir::new().unwrap();
+  std::fs::write(working.path().join(".env"), b"not a variable\n").unwrap();
+  let mut terminal = guided(&fixture, working.path(), &["broken/local"]);
+  terminal.reply("Create broken/local?", "y\r");
+  assert!(!terminal.finish().success());
+  assert_eq!(
+    fixture.json(&["project", "list"]).await,
+    serde_json::json!([])
+  );
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn guided_init_stops_when_you_decline_the_name_you_passed() {
+  use super::support::Fixture;
+  let fixture = Fixture::new().await;
+  let working = TempDir::new().unwrap();
+  let mut terminal = guided(&fixture, working.path(), &["typo/local"]);
+  terminal.reply("Create typo/local?", "n\r");
+  assert!(!terminal.finish().success());
+  assert_eq!(
+    fixture.json(&["project", "list"]).await,
+    serde_json::json!([])
+  );
+  assert!(!working.path().join("dopbase.json").exists());
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn guided_init_says_when_the_name_belongs_to_a_project_you_cannot_open() {
+  use super::support::Fixture;
+  let fixture = Fixture::new().await;
+  fixture.environment().await;
+  fixture.json(&["project", "create", "hidden"]).await;
+  fixture.sign_in_member().await;
+  sqlx::query(
+    "INSERT INTO role_capabilities(role_id,capability) VALUES('rol_member','projects.create')",
+  )
+  .execute(fixture.state.db.pool())
+  .await
+  .unwrap();
+  let working = TempDir::new().unwrap();
+  let mut terminal = guided(&fixture, working.path(), &["hidden/local"]);
+  terminal.reply("You have no project named hidden.", "y\r");
+  assert!(!terminal.finish().success());
+  assert!(
+    terminal
+      .transcript
+      .contains("Project hidden already exists, but you can't open it."),
+    "{}",
+    terminal.transcript
+  );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn init_links_an_existing_environment_from_a_script() {
+  use super::support::Fixture;
+  let fixture = Fixture::new().await;
+  let id = fixture.environment().await;
+  fixture
+    .request(
+      reqwest::Method::POST,
+      &format!("/api/v1/environments/{id}/secrets/import"),
+      Some(serde_json::json!({
+        "mode": "merge",
+        "dryRun": false,
+        "entries": [{"key": "API_KEY", "value": "stored"}],
+      })),
+    )
+    .await;
+  let project = fixture.json(&["project", "show", "fixture"]).await;
+
+  let linked = fixture.json(&["init", "fixture/local"]).await;
+
+  let folder = app::cli::project_config::canonical(fixture.directory.path());
+  assert_eq!(
+    linked,
+    serde_json::json!({
+      "project": {"id": project["id"], "name": "fixture"},
+      "environmentId": id,
+      "secretCount": 1,
+      "projectFile": folder.join("dopbase.json"),
+    })
+  );
+  assert_eq!(project_file(&folder)["environment"], "local");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn init_from_a_script_creates_nothing_for_an_unknown_environment() {
+  use super::support::{Fixture, failure};
+  let fixture = Fixture::new().await;
+  fixture.environment().await;
+
+  let result = fixture.run(&["init", "fixture/locla"]).await;
+
+  failure(&result, "fixture/locla doesn't exist, or you can't open it");
+  assert_eq!(environments(&fixture, "fixture").await, ["local"]);
+  assert!(!fixture.directory.path().join("dopbase.json").exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn init_from_a_script_fails_when_another_project_file_is_in_the_way() {
+  use super::support::{Fixture, failure};
+  let fixture = Fixture::new().await;
+  fixture.environment().await;
+  let existing = fixture.directory.path().join("dopbase.toml");
+  std::fs::write(&existing, "project = 'other'\n").unwrap();
+
+  let result = fixture.run(&["init", "fixture/local"]).await;
+
+  failure(&result, r#""project": "fixture""#);
+  assert_eq!(
+    std::fs::read_to_string(&existing).unwrap(),
+    "project = 'other'\n"
+  );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn init_keeps_a_project_file_that_already_links_the_environment() {
+  use super::support::Fixture;
+  let fixture = Fixture::new().await;
+  fixture.environment().await;
+  let folder = fixture.checkout(serde_json::json!({
+    "server": fixture.url,
+    "project": "fixture",
+    "environment": "local",
+    "branches": {"main": "production"},
+  }));
+  let before = std::fs::read_to_string(folder.join("dopbase.json")).unwrap();
+  let mut command = fixture.command();
+  command.current_dir(&folder).args(["init", "fixture/local"]);
+
+  let result = super::support::output(command, None).await;
+
+  assert!(result.status.success(), "{result:?}");
+  assert_eq!(
+    std::fs::read_to_string(folder.join("dopbase.json")).unwrap(),
+    before
   );
 }
 

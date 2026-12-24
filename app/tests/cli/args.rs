@@ -579,8 +579,8 @@ fn secret_commands_parse_format_options() {
   );
   assert!(Cli::try_parse_from(["dopbase", "env", "create", "storefront", "development"]).is_err());
 
+  Cli::try_parse_from(["dopbase", "init", "storefront/development"]).unwrap();
   for arguments in [
-    vec!["dopbase", "init", "storefront/development"],
     vec!["dopbase", "init", "--from", ".env"],
     vec!["dopbase", "init", "--format", "dotenv"],
   ] {

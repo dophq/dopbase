@@ -149,17 +149,22 @@ encrypted login file for that server.
 
 ## 6. Initialize a project
 
-From an application directory with an existing `.env` file:
+From your application directory:
 
 ```bash
 cd my-project
 dopbase init
 ```
 
-Dopbase shows the variable count and asks for a new target such as
-`my-project/development`. It then creates the project and environment in one
-transaction and stores every `.env` entry as an encrypted secret. After the
-import, it asks whether to delete `.env`, with Yes selected by default.
+Dopbase asks for a name such as `my-project/development`, and asks before it
+creates a project you don't have yet. If the folder has a `.env`, it offers to
+store every entry as an encrypted secret, then asks whether to delete the
+file, with Yes selected by default. You can also start without a `.env` and
+add secrets later with `dopbase secret set`.
+
+`init` writes a `dopbase.json` that links the folder to the environment. If a
+teammate already set the project up, enter its name and `init` only links your
+folder.
 
 To load JSON, YAML, or TOML files, or to update an environment that already
 exists, see [import and export secret files](/guide/import-env).

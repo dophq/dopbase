@@ -3,7 +3,7 @@ use crate::{
     client::{self, ApiClient, CliCancelled},
     commands::environment::resolve_environment,
     environment_target::{self, EnvironmentTarget},
-    local_config::{self, ResolvedServer},
+    local_config::{self, EnvironmentSelection, ResolvedServer, ServerSource},
     output,
     project_config::{self, ProjectSettings},
     prompt, secret_format, trust,
@@ -254,22 +254,69 @@ async fn interactive(
     link_folder(server, &project, &environment, false, OnCancel::Stop)?
   };
   link.warn();
+  let target = format!("{project}/{environment}");
+  let linked = link.project_file().is_some();
+  // Without a link, the next command would go back to the server this folder
+  // or computer uses.
+  let dopbase = match server.source {
+    ServerSource::Argument if !linked => format!("dopbase --server {}", server.url),
+    _ => "dopbase".to_owned(),
+  };
   if let Some(source) = imported {
     offer_env_cleanup(&source)?;
   } else if matches!(read_env_file(), Ok(Some(_))) {
     // Names the environment even in a linked folder: DOPBASE_ENV or a
     // `branches` entry could send a bare import somewhere else.
     output::print_text(&format!(
-      "\n.env wasn't imported. To add it, preview it first:\n\n  dopbase import {project}/{environment} .env --dry-run"
+      "\n.env wasn't imported. To add it, preview it first:\n\n  {dopbase} import {target} .env --dry-run"
     ));
   }
-  let run = if link.project_file().is_some() {
-    "dopbase run -- <your-command>".to_owned()
+  let run = if linked && bare_command_uses(server, &target) {
+    format!("{dopbase} run -- <your-command>")
   } else {
-    format!("dopbase run {project}/{environment} -- <your-command>")
+    format!("{dopbase} run {target} -- <your-command>")
   };
   output::print_text(&format!("\nRun your application with:\n\n  {run}"));
   Ok(0)
+}
+
+/// Whether a command that names no environment uses `target` in this folder,
+/// now that it's linked. Warns when it doesn't: `DOPBASE_ENV` and a
+/// `branches` entry both win over the link.
+fn bare_command_uses(
+  server: &ResolvedServer,
+  target: &str,
+) -> bool {
+  match bare_environment(server) {
+    Ok(selection) if selection.reference == target => true,
+    Ok(selection) => {
+      output::print_warning(&format!(
+        "Commands here use {} (from {}) unless you name an environment.",
+        selection.reference, selection.origin
+      ));
+      false
+    }
+    Err(error) => {
+      output::print_warning(&format!(
+        "Commands here need you to name an environment: {error:#}."
+      ));
+      false
+    }
+  }
+}
+
+/// The environment a command in this folder uses when it names none, with
+/// the project file as it is now.
+fn bare_environment(server: &ResolvedServer) -> Result<EnvironmentSelection> {
+  let folder = std::env::current_dir().context("could not read the current folder")?;
+  ResolvedServer {
+    url: server.url.clone(),
+    source: server.source,
+    config_path: server.config_path.clone(),
+    config: server.config.clone(),
+    project_file: project_config::find(&folder, &server.config_path)?,
+  }
+  .environment(None)
 }
 
 /// Asks until the answer has the shape of a project and an environment.

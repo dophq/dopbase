@@ -399,6 +399,99 @@ async fn guided_init_leaves_the_env_file_out_of_an_existing_project() {
   );
 }
 
+/// The last command guided init prints, after linking `folder` to
+/// `fixture/local`.
+#[cfg(unix)]
+async fn run_hint(
+  fixture: &super::support::Fixture,
+  folder: &Path,
+  environment: &[(&str, &str)],
+) -> (String, String) {
+  let mut command = fixture.command();
+  command
+    .current_dir(folder)
+    .envs(environment.iter().copied())
+    .args(["init", "fixture/local"]);
+  let mut terminal = super::support::terminal::Terminal::new(command);
+  assert!(terminal.finish().success(), "{}", terminal.transcript);
+  let (_, hint) = terminal.transcript.rsplit_once("  dopbase").unwrap();
+  (
+    terminal.transcript.clone(),
+    format!("dopbase{}", hint.trim_end()),
+  )
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn guided_init_names_the_environment_in_the_run_hint_when_the_branch_uses_another() {
+  use super::support::Fixture;
+  let fixture = Fixture::new().await;
+  fixture.environment().await;
+  let folder = fixture.checkout(serde_json::json!({
+    "server": fixture.url,
+    "project": "fixture",
+    "environment": "local",
+    "branches": {"main": "production"},
+  }));
+  std::fs::create_dir(folder.join(".git")).unwrap();
+  let head = folder.join(".git/HEAD");
+
+  std::fs::write(&head, "ref: refs/heads/main\n").unwrap();
+  let (transcript, hint) = run_hint(&fixture, &folder, &[]).await;
+  assert_eq!(hint, "dopbase run fixture/local -- <your-command>");
+  assert!(
+    transcript.contains("Commands here use fixture/production (from branch main)"),
+    "{transcript}"
+  );
+
+  std::fs::write(&head, "ref: refs/heads/feature\n").unwrap();
+  let (_, hint) = run_hint(&fixture, &folder, &[]).await;
+  assert_eq!(hint, "dopbase run -- <your-command>");
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn guided_init_names_the_environment_in_the_run_hint_when_dopbase_env_overrides_the_link() {
+  use super::support::Fixture;
+  let fixture = Fixture::new().await;
+  fixture.environment().await;
+  let working = TempDir::new().unwrap();
+  let (transcript, hint) = run_hint(&fixture, working.path(), &[("DOPBASE_ENV", "staging")]).await;
+  assert_eq!(hint, "dopbase run fixture/local -- <your-command>");
+  assert!(
+    transcript.contains("Commands here use fixture/staging (from DOPBASE_ENV)"),
+    "{transcript}"
+  );
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn guided_init_names_the_server_in_its_hints_when_the_folder_keeps_another_one() {
+  use super::support::Fixture;
+  let fixture = Fixture::new().await;
+  fixture.environment().await;
+  let folder = fixture.checkout(serde_json::json!({
+    "server": "https://example.dopbase.dev",
+    "project": "fixture",
+    "environment": "local",
+  }));
+  std::fs::write(folder.join(".env"), b"API_KEY=local-copy\n").unwrap();
+  let mut terminal = guided(&fixture, &folder, &["fixture/local"]);
+  terminal.reply("Replace ", "n\r");
+  assert!(terminal.finish().success(), "{}", terminal.transcript);
+  let server = &fixture.url;
+  for hint in [
+    format!("dopbase --server {server} import fixture/local .env --dry-run"),
+    format!("dopbase --server {server} run fixture/local -- <your-command>"),
+  ] {
+    assert!(
+      terminal.transcript.contains(&hint),
+      "{hint}: {}",
+      terminal.transcript
+    );
+  }
+}
+
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn guided_init_creates_a_project_without_an_env_file() {

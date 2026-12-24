@@ -79,14 +79,14 @@ test(
       },
     );
     const filtered = await step(
-      `dopbase --json audit list --environment ${env.ref} --action secret.created`,
+      `dopbase --json audit list --env ${env.ref} --action secret.created`,
       async () =>
         app
           .cli([
             "--json",
             "audit",
             "list",
-            "--environment",
+            "--env",
             env.ref,
             "--action",
             "secret.created",
@@ -164,10 +164,8 @@ test(
         stdin: app.value(),
       })
       .ok();
-    const out = await step(
-      `dopbase audit export --environment ${env.ref}`,
-      async () =>
-        app.cli(["audit", "export", "--environment", env.ref]).stdout(),
+    const out = await step(`dopbase audit export --env ${env.ref}`, async () =>
+      app.cli(["audit", "export", "--env", env.ref]).stdout(),
     );
     await step(
       "Each line is an event with seq, prevHash and recordHash",
@@ -377,17 +375,10 @@ test(
     });
 
     const exported = await step(
-      `dopbase audit export --actor ${ROOT_EMAIL} --environment ${env.ref}`,
+      `dopbase audit export --actor ${ROOT_EMAIL} --env ${env.ref}`,
       async () =>
         app
-          .cli([
-            "audit",
-            "export",
-            "--actor",
-            ROOT_EMAIL,
-            "--environment",
-            env.ref,
-          ])
+          .cli(["audit", "export", "--actor", ROOT_EMAIL, "--env", env.ref])
           .stdout(),
     );
     await step("The export holds root's events, not the member's", async () => {

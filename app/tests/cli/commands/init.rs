@@ -936,6 +936,11 @@ async fn init_from_a_file_prints_what_it_created_when_the_folder_cannot_be_linke
     stderr.contains("storefront/development was created, but this folder isn't linked"),
     "{stderr}"
   );
+  let retry = format!(
+    "run `dopbase --server {} init storefront/development` here",
+    fixture.url
+  );
+  assert!(stderr.contains(&retry), "{stderr}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

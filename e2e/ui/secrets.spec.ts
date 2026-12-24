@@ -860,47 +860,58 @@ test(
   },
 );
 
-test(
-  "the .env editor's placeholder is about as tall as the text it waits for",
-  {
-    tag: "@secrets",
-    annotation: about(
-      "While the secrets of a big environment load, the placeholder already has about the height the editor takes, so the page doesn't jump.",
-    ),
-  },
-  async ({ page }) => {
-    const env = await app.make.environment();
-    await Promise.all(
-      Array.from({ length: 24 }, (_, n) => app.make.secret(env, `KEY_${n}`)),
-    );
-    await page.setViewportSize({ width: 1280, height: 900 });
-    await app.signIn(page);
-    await confirmPasswordWhenAsked(page);
-    const editor = page.getByTestId("env-editor");
-    let load = () => {};
-    const held = new Promise<void>((resolve) => (load = resolve));
-    await page.route(/\/secrets\/export/, async (route) => {
-      await held;
-      await route.continue();
-    });
+for (const [count, text] of [
+  [24, "the text it waits for"],
+  [60, "the window when the text is longer"],
+] as const)
+  test(
+    `the .env editor's placeholder is about as tall as ${text}`,
+    {
+      tag: "@secrets",
+      annotation: about(
+        "While the secrets of a big environment load, the placeholder already has about the height the editor takes, so the page doesn't jump. Like the editor, it stops at the end of the window.",
+      ),
+    },
+    async ({ page }) => {
+      const env = await app.make.environment();
+      await Promise.all(
+        Array.from({ length: count }, (_, n) =>
+          app.make.secret(env, `KEY_${n}`),
+        ),
+      );
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await app.signIn(page);
+      await confirmPasswordWhenAsked(page);
+      const editor = page.getByTestId("env-editor");
+      let load = () => {};
+      const held = new Promise<void>((resolve) => (load = resolve));
+      await page.route(/\/secrets\/export/, async (route) => {
+        await held;
+        await route.continue();
+      });
 
-    let waiting = 0;
-    await step("Open the Editor view while the values load", async () => {
-      await page.goto(secretsUrl(env));
-      await expect(page.getByTestId("secret-row")).toHaveCount(24);
-      await page.getByRole("radio", { name: "Editor" }).click();
-      const placeholder = page.getByTestId("env-editor-skeleton");
-      waiting = (await placeholder.boundingBox())!.height;
-      expect(waiting).toBeGreaterThan(400);
-    });
-    await step("The editor takes the same height, within a line", async () => {
-      load();
-      await expect(editor).toBeVisible();
-      const loaded = (await editor.boundingBox())!.height;
-      expect(Math.abs(loaded - waiting)).toBeLessThan(20);
-    });
-  },
-);
+      let waiting = 0;
+      await step("Open the Editor view while the values load", async () => {
+        await page.goto(secretsUrl(env));
+        await expect(page.getByTestId("secret-row")).toHaveCount(count);
+        await page.getByRole("radio", { name: "Editor" }).click();
+        const placeholder = page.getByTestId("env-editor-skeleton");
+        const box = (await placeholder.boundingBox())!;
+        waiting = box.height;
+        expect(box.y + box.height).toBeLessThanOrEqual(900);
+        expect(waiting).toBeGreaterThan(400);
+      });
+      await step(
+        "The editor takes the same height, within a line",
+        async () => {
+          load();
+          await expect(editor).toBeVisible();
+          const loaded = (await editor.boundingBox())!.height;
+          expect(Math.abs(loaded - waiting)).toBeLessThan(20);
+        },
+      );
+    },
+  );
 
 test(
   "open a long key's name, copy it, or copy the names of the picked keys",

@@ -257,11 +257,10 @@ async fn interactive(
   link.warn();
   let target = format!("{project}/{environment}");
   let linked = link.project_file().is_some();
-  // Without a link, the next command would go back to the server this folder
-  // or computer uses.
-  let dopbase = match server.source {
-    ServerSource::Argument if !linked => format!("dopbase --server {}", server.url),
-    _ => "dopbase".to_owned(),
+  let dopbase = if linked {
+    "dopbase".to_owned()
+  } else {
+    unlinked_command(server)
   };
   if let Some(source) = imported {
     offer_env_cleanup(&source)?;
@@ -279,6 +278,15 @@ async fn interactive(
   };
   output::print_text(&format!("\nRun your application with:\n\n  {run}"));
   Ok(0)
+}
+
+/// How a command in a folder without a link starts. With `--server`, the next
+/// one would otherwise go back to the server this folder or computer uses.
+fn unlinked_command(server: &ResolvedServer) -> String {
+  match server.source {
+    ServerSource::Argument => format!("dopbase --server {}", server.url),
+    _ => "dopbase".to_owned(),
+  }
 }
 
 /// Whether a command that names no environment uses `target` in this folder,
@@ -577,7 +585,8 @@ fn link_created(
 ) -> Link {
   link_folder(server, project, environment, json_output, OnCancel::TakeNo).unwrap_or_else(|error| {
     Link::NotLinked(format!(
-      "{project}/{environment} was created, but this folder isn't linked: {error:#}. Fix that, then run `dopbase init {project}/{environment}` here."
+      "{project}/{environment} was created, but this folder isn't linked: {error:#}. Fix that, then run `{} init {project}/{environment}` here.",
+      unlinked_command(server)
     ))
   })
 }

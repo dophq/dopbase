@@ -62,6 +62,7 @@ const BASE62: &[u8; 62] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnop
 /// None of the alphabets has `$`, so a generated value never reads as a
 /// `${KEY}` reference. A size outside [`GENERATE_BYTES`] is refused here
 /// too, so no caller can make it allocate up to 4 GiB.
+/// The admin UI makes the same values: change `ui/src/utils/generate-value.ts` too.
 pub fn secret_value(
   format: GenerateFormat,
   bytes: u32,

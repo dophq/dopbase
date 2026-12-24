@@ -1,14 +1,6 @@
 <script setup lang="ts">
 import { DbExpand } from "~/components/ui";
-import {
-  computed,
-  nextTick,
-  onBeforeUnmount,
-  onMounted,
-  ref,
-  useId,
-  watch,
-} from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import {
   clampEditorHeight,
   MAX_EDITOR_HEIGHT,
@@ -16,19 +8,15 @@ import {
   useEditorView,
 } from "./editor-view";
 import ReferenceSuggestions from "./ReferenceSuggestions.vue";
-import { useAnchoredPopup } from "~/composable/anchored-popup";
+import { useKeySuggestions } from "~/composable/key-suggestions";
 import { highlightEnvContent, type EnvTokenType } from "~/utils/env-highlight";
 import type { EnvFileIssue } from "~/utils/env-file";
 import {
   closestKey,
-  insertReference,
-  openReferenceAt,
   referenceSegments,
-  renameReference,
-  suggestKeys,
   unknownReferences,
 } from "~/utils/secret-references";
-import { isComposing, isUndoOrRedo, typeText } from "~/utils/type-text";
+import { isComposing } from "~/utils/type-text";
 
 /**
  * EnvFileEditor — a lightweight, dependency-free `.env` editor.
@@ -175,12 +163,14 @@ const tokenClass: Record<DisplayType, string> = {
   reference: "text-accent-strong",
 };
 
-/* Caret tracking: mirrors the cursor into the status bar (Ln/Col) and
-   drives the active-line highlight, like a real editor. */
-const caretLine = ref(1);
-const caretCol = ref(1);
+const textarea = ref<HTMLTextAreaElement | null>(null);
+const popup = ref<HTMLElement | null>(null);
+const marker = ref<HTMLElement | null>(null);
+// The marker sits inside the loop over lines, so it is set by a function.
+function setMarker(element: unknown): void {
+  marker.value = element instanceof HTMLElement ? element : null;
+}
 
-const caretIndex = ref(0);
 /** Whether someone put the caret in this text, so an insert has a place. */
 const caretPlaced = ref(false);
 /** The text as this editor last had it, to tell a change made outside it. */
@@ -201,53 +191,45 @@ watch(
   },
 );
 
-function syncCaret(el: HTMLTextAreaElement): void {
-  const lines = el.value.slice(0, el.selectionStart).split("\n");
-  caretLine.value = lines.length;
-  caretCol.value = (lines[lines.length - 1]?.length ?? 0) + 1;
-  caretIndex.value = el.selectionStart;
-}
-
-/* Key suggestions after `${`, under the line being typed on. */
-const focused = ref(false);
-/**
- * The list opens from typing only, and moving the caret closes it. It takes
- * the arrow keys and Enter, so a list that opened as the caret passed through
- * a finished `${KEY}` would trap the caret there.
- */
-const typing = ref(false);
-const active = ref(0);
-const listId = `${useId()}-suggestions`;
-
-const openReference = computed(() => {
-  if (!props.references || !focused.value || !typing.value) return null;
-  return openReferenceAt(props.modelValue, caretIndex.value);
-});
-const suggestions = computed(() => {
-  const open = openReference.value;
-  if (!open) return [];
-  // The key on the line being typed can't name itself.
+/** The keys a reference on the caret's line can name: every key but its own. */
+function offeredKeys(): string[] {
+  if (!props.references) return [];
   const own = lineTokens.value[caretLine.value - 1]?.find(
     (token) => token.type === "key",
   )?.text;
-  return suggestKeys(
-    open.typed,
-    [...draftKeys.value].filter((key) => key !== own),
-  );
+  return [...draftKeys.value].filter((key) => key !== own);
+}
+
+const {
+  caret,
+  active,
+  suggestions,
+  listOpen,
+  listId,
+  popupStyle,
+  onCaretMove,
+  onFocus,
+  onBlur,
+  onInput,
+  onListKey,
+  pick,
+  useKey,
+  replaceText,
+} = useKeySuggestions({
+  textarea,
+  marker,
+  popup,
+  text: () => props.modelValue,
+  keys: offeredKeys,
+  change,
 });
 
-// The list floats at the caret: a marker sits there in the caret's line.
-const marker = ref<HTMLElement | null>(null);
-// The marker sits inside the loop over lines, so it is set by a function.
-function setMarker(element: unknown): void {
-  marker.value = element instanceof HTMLElement ? element : null;
-}
-const popup = ref<HTMLElement | null>(null);
-const listOpen = computed(() => suggestions.value.length > 0);
-const { style: popupStyle, place } = useAnchoredPopup(marker, popup, listOpen);
-watch([listOpen, caretIndex, () => props.modelValue], () => place(), {
-  flush: "post",
-});
+/** The lines up to the caret, for the status bar and the highlighted line. */
+const linesToCaret = computed(() =>
+  props.modelValue.slice(0, caret.value).split("\n"),
+);
+const caretLine = computed(() => linesToCaret.value.length);
+const caretCol = computed(() => linesToCaret.value.at(-1)!.length + 1);
 
 /** The caret's line cut at the caret, while the list is open. */
 const caretLineParts = computed(() => {
@@ -270,91 +252,13 @@ const caretLineParts = computed(() => {
   return { before, after };
 });
 
-async function replaceText(text: string, caret: number): Promise<void> {
-  const el = textarea.value;
-  if (!el) return;
-  if (!typeText(el, text)) {
-    change(text);
-    await nextTick();
-  }
-  el.focus();
-  el.setSelectionRange(caret, caret);
-  syncCaret(el);
-  typing.value = false;
-}
-
-function pickSuggestion(key: string): void {
-  const open = openReference.value;
-  if (!open) return;
-  const next = insertReference(
-    props.modelValue,
-    caretIndex.value,
-    open.from,
-    key,
-  );
-  active.value = 0;
-  void replaceText(next.text, next.caret);
-}
-
-/** Arrow keys, Enter, Tab and Escape while the list is open. */
-function onSuggestionKey(event: KeyboardEvent): boolean {
-  const count = suggestions.value.length;
-  if (count === 0) return false;
-  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-    event.preventDefault();
-    const step = event.key === "ArrowDown" ? 1 : count - 1;
-    active.value = (active.value + step) % count;
-    return true;
-  }
-  if (event.key === "Enter" || event.key === "Tab") {
-    event.preventDefault();
-    const key = suggestions.value[active.value];
-    if (key) pickSuggestion(key);
-    return true;
-  }
-  if (event.key === "Escape") {
-    event.preventDefault();
-    typing.value = false;
-    return true;
-  }
-  return false;
-}
-
-function useKey(from: string, to: string): void {
-  const next = renameReference(props.modelValue, from, to, caretIndex.value);
-  void replaceText(next.text, next.caret);
-}
-
-function onCaretMove(event: Event): void {
-  const el = event.target as HTMLTextAreaElement;
-  // The keyup and select events that follow typing report the same caret.
-  if (
-    el.selectionStart !== caretIndex.value ||
-    el.selectionEnd !== caretIndex.value
-  )
-    typing.value = false;
+function placeCaret(): void {
   caretPlaced.value = true;
-  syncCaret(el);
-  if (active.value >= suggestions.value.length) active.value = 0;
-}
-
-function onBlur(): void {
-  focused.value = false;
-  typing.value = false;
-}
-
-const textarea = ref<HTMLTextAreaElement | null>(null);
-
-function onInput(event: Event): void {
-  const el = event.target as HTMLTextAreaElement;
-  typing.value = !isUndoOrRedo(event);
-  active.value = 0;
-  change(el.value);
-  syncCaret(el);
+  onCaretMove();
 }
 
 function onKeydown(event: KeyboardEvent): void {
-  if (isComposing(event) || onSuggestionKey(event)) return;
+  if (isComposing(event) || onListKey(event)) return;
   // Save shortcut — the universal editor reflex.
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
     event.preventDefault();
@@ -448,7 +352,7 @@ function focus(): void {
 function insertionLine(): number | null {
   const el = textarea.value;
   if (!el || !caretPlaced.value) return null;
-  syncCaret(el);
+  onCaretMove();
   return caretLine.value;
 }
 
@@ -582,21 +486,21 @@ defineExpose({ focus, insertionLine, insertText });
             autocomplete="off"
             data-testid="env-editor-input"
             :aria-autocomplete="references ? 'list' : undefined"
-            :aria-controls="suggestions.length > 0 ? listId : undefined"
+            :aria-controls="listOpen ? listId : undefined"
             :aria-activedescendant="
-              suggestions.length > 0 ? `${listId}-${active}` : undefined
+              listOpen ? `${listId}-${active}` : undefined
             "
             class="absolute inset-0 w-full resize-none overflow-hidden bg-transparent py-3 font-mono text-xs leading-relaxed text-transparent caret-accent-strong outline-none selection:bg-accent-soft placeholder:text-ink-faint disabled:opacity-50"
             :class="textLayout"
             :style="{ paddingLeft: `${GUTTER_CH}ch` }"
             @input="onInput"
             @keydown="onKeydown"
-            @keyup="onCaretMove"
-            @click="onCaretMove"
-            @select="onCaretMove"
+            @keyup="placeCaret"
+            @click="placeCaret"
+            @select="placeCaret"
             @focus="
-              focused = true;
-              onCaretMove($event);
+              caretPlaced = true;
+              onFocus();
             "
             @blur="onBlur" />
           <Teleport to="body">
@@ -611,7 +515,7 @@ defineExpose({ focus, insertionLine, insertText });
                 :active="active"
                 :environment-name="environmentName"
                 @hover="active = $event"
-                @pick="pickSuggestion" />
+                @pick="pick" />
             </div>
           </Teleport>
         </div>

@@ -23,7 +23,7 @@ import {
   suggestKeys,
   unknownReferences,
 } from "~/utils/secret-references";
-import { isUndoOrRedo, typeText } from "~/utils/type-text";
+import { isComposing, isUndoOrRedo, typeText } from "~/utils/type-text";
 
 /**
  * EnvFileEditor — a lightweight, dependency-free `.env` editor.
@@ -174,8 +174,25 @@ const caretLine = ref(1);
 const caretCol = ref(1);
 
 const caretIndex = ref(0);
-/** Whether the caret was ever put in the text, so an insert has a place. */
+/** Whether someone put the caret in this text, so an insert has a place. */
 const caretPlaced = ref(false);
+/** The text as this editor last had it, to tell a change made outside it. */
+let ownText = props.modelValue;
+
+function change(text: string): void {
+  ownText = text;
+  emit("update:modelValue", text);
+}
+
+// Text set from outside, such as Revert, makes the browser move the caret to
+// the end. Nobody chose that place.
+watch(
+  () => props.modelValue,
+  (text) => {
+    if (text !== ownText) caretPlaced.value = false;
+    ownText = text;
+  },
+);
 
 function syncCaret(el: HTMLTextAreaElement): void {
   const lines = el.value.slice(0, el.selectionStart).split("\n");
@@ -250,7 +267,7 @@ async function replaceText(text: string, caret: number): Promise<void> {
   const el = textarea.value;
   if (!el) return;
   if (!typeText(el, text)) {
-    emit("update:modelValue", text);
+    change(text);
     await nextTick();
   }
   el.focus();
@@ -297,17 +314,26 @@ function onSuggestionKey(event: KeyboardEvent): boolean {
 }
 
 function useKey(from: string, to: string): void {
-  const text = renameReference(props.modelValue, from, to);
-  void replaceText(text, Math.min(caretIndex.value, text.length));
+  const next = renameReference(props.modelValue, from, to, caretIndex.value);
+  void replaceText(next.text, next.caret);
 }
 
 function onCaretMove(event: Event): void {
   const el = event.target as HTMLTextAreaElement;
   // The keyup and select events that follow typing report the same caret.
-  if (el.selectionStart !== caretIndex.value) typing.value = false;
+  if (
+    el.selectionStart !== caretIndex.value ||
+    el.selectionEnd !== caretIndex.value
+  )
+    typing.value = false;
   caretPlaced.value = true;
   syncCaret(el);
   if (active.value >= suggestions.value.length) active.value = 0;
+}
+
+function onBlur(): void {
+  focused.value = false;
+  typing.value = false;
 }
 
 const textarea = ref<HTMLTextAreaElement | null>(null);
@@ -316,12 +342,12 @@ function onInput(event: Event): void {
   const el = event.target as HTMLTextAreaElement;
   typing.value = !isUndoOrRedo(event);
   active.value = 0;
-  emit("update:modelValue", el.value);
+  change(el.value);
   syncCaret(el);
 }
 
 function onKeydown(event: KeyboardEvent): void {
-  if (onSuggestionKey(event)) return;
+  if (isComposing(event) || onSuggestionKey(event)) return;
   // Save shortcut — the universal editor reflex.
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
     event.preventDefault();
@@ -536,7 +562,7 @@ defineExpose({ focus, insertionLine, insertText });
             focused = true;
             onCaretMove($event);
           "
-          @blur="focused = false" />
+          @blur="onBlur" />
         <Teleport to="body">
           <div
             v-if="listOpen"
@@ -601,7 +627,8 @@ defineExpose({ focus, insertionLine, insertText });
           <button
             v-if="hint.closest"
             type="button"
-            class="cursor-pointer text-accent-strong underline underline-offset-2"
+            :disabled="disabled"
+            class="cursor-pointer text-accent-strong underline underline-offset-2 disabled:cursor-default disabled:opacity-50"
             @click="useKey(hint.name, hint.closest)">
             Use {{ hint.closest }}
           </button>

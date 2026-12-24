@@ -12,7 +12,7 @@ import {
   suggestKeys,
   unknownReferences,
 } from "~/utils/secret-references";
-import { isUndoOrRedo, typeText } from "~/utils/type-text";
+import { isComposing, isUndoOrRedo, typeText } from "~/utils/type-text";
 import { DbExpand } from "~/components/ui";
 
 /**
@@ -94,9 +94,15 @@ function track(): void {
   const el = textarea.value;
   if (!el) return;
   // The keyup and select events that follow typing report the same caret.
-  if (el.selectionStart !== caret.value) typing.value = false;
+  if (el.selectionStart !== caret.value || el.selectionEnd !== caret.value)
+    typing.value = false;
   caret.value = el.selectionStart;
   if (active.value >= suggestions.value.length) active.value = 0;
+}
+
+function onBlur(): void {
+  focused.value = false;
+  typing.value = false;
 }
 
 function onInput(event: Event): void {
@@ -134,7 +140,7 @@ function pick(key: string): void {
 }
 
 function onKeydown(event: KeyboardEvent): void {
-  if (!showList.value) return;
+  if (!showList.value || isComposing(event)) return;
   const count = suggestions.value.length;
   if (event.key === "ArrowDown") {
     event.preventDefault();
@@ -155,8 +161,9 @@ function onKeydown(event: KeyboardEvent): void {
 }
 
 function useKey(from: string, to: string): void {
-  const text = renameReference(props.modelValue, from, to);
-  void setText(text, textarea.value?.selectionStart ?? text.length);
+  const at = textarea.value?.selectionStart ?? props.modelValue.length;
+  const next = renameReference(props.modelValue, from, to, at);
+  void setText(next.text, next.caret);
 }
 </script>
 
@@ -240,7 +247,7 @@ function useKey(from: string, to: string): void {
               focused = true;
               track();
             "
-            @blur="focused = false" />
+            @blur="onBlur" />
         </div>
       </div>
     </div>
@@ -275,7 +282,8 @@ function useKey(from: string, to: string): void {
             <button
               v-if="entry.closest"
               type="button"
-              class="cursor-pointer text-accent-strong underline underline-offset-2"
+              :disabled="disabled"
+              class="cursor-pointer text-accent-strong underline underline-offset-2 disabled:cursor-default disabled:opacity-50"
               @click="useKey(entry.name, entry.closest)">
               Use {{ entry.closest }}
             </button>

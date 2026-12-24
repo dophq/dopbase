@@ -232,16 +232,28 @@ export function closestKey(
   return best?.key ?? null;
 }
 
-/** `text` with every `${from}` written as `${to}`. */
-export function renameReference(text: string, from: string, to: string) {
+/**
+ * `text` with every `${from}` written as `${to}`, and where the caret goes so
+ * it stays on the same text. A caret inside a renamed reference goes after it.
+ */
+export function renameReference(
+  text: string,
+  from: string,
+  to: string,
+  caret: number,
+): { text: string; caret: number } {
+  const written = `\${${to}}`;
   let out = "";
   let at = 0;
+  let moved = caret;
   for (const reference of scanReferences(text)) {
     if (reference.key !== from || reference.fallback !== null) continue;
-    out += text.slice(at, reference.start) + `\${${to}}`;
+    out += text.slice(at, reference.start) + written;
     at = reference.end;
+    if (caret >= reference.end) moved = out.length + caret - reference.end;
+    else if (caret > reference.start) moved = out.length;
   }
-  return out + text.slice(at);
+  return { text: out + text.slice(at), caret: moved };
 }
 
 /** `A`, `A and B`, `A, B and C`. */

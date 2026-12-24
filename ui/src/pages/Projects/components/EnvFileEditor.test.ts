@@ -94,6 +94,31 @@ describe("EnvFileEditor with secret references", () => {
     expect(content.value).toBe("DB_PASS=x\nDB_URL=${DB_PASS}\n");
   });
 
+  const useDbPass = () =>
+    Array.from(document.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === "Use DB_PASS",
+    )!;
+
+  it("keeps the caret on the same text when Use KEY shortens what is before it", async () => {
+    await mount("");
+    const before = "DB_PASS=x\nURL=pg://${DB_PASSWORD}@";
+    await type(`${before}db.internal/app`, before.length);
+
+    useDbPass().click();
+    await nextTick();
+
+    expect(input().value.slice(input().selectionStart)).toBe("db.internal/app");
+  });
+
+  it("doesn't rewrite the draft while it is being saved", async () => {
+    await mount("DB_PASS=x\nDB_URL=${DB_PASSWORD}\n", true, { disabled: true });
+
+    useDbPass().click();
+    await nextTick();
+
+    expect(content.value).toBe("DB_PASS=x\nDB_URL=${DB_PASSWORD}\n");
+  });
+
   it("suggests the draft's keys after ${ and inserts the picked one", async () => {
     await mount("");
     await type("DB_USER=app\nDB_PASS=x\nDB_URL=${DB_");
@@ -243,6 +268,49 @@ describe("EnvFileEditor keys, issues and chrome", () => {
     expect(options()).toHaveLength(3);
   });
 
+  it("closes the suggestions when text after the caret is selected", async () => {
+    await mountPlain("");
+    await type(`${draft} tail`, draft.length);
+    expect(options()).toHaveLength(3);
+
+    input().setSelectionRange(draft.length, input().value.length);
+    input().dispatchEvent(new KeyboardEvent("keyup", { bubbles: true }));
+    await nextTick();
+
+    expect(options()).toHaveLength(0);
+  });
+
+  it("stays closed when the editor gets the focus back", async () => {
+    await mountPlain("");
+    await type(draft);
+
+    input().dispatchEvent(new Event("blur"));
+    input().dispatchEvent(new Event("focus"));
+    await nextTick();
+
+    expect(options()).toHaveLength(0);
+  });
+
+  it.each([
+    ["a composing key", { isComposing: true }],
+    ["Safari's last composing key", { keyCode: 229 }],
+  ])("leaves Enter to an input method for %s", async (_, composing) => {
+    await mountPlain("");
+    await type(draft);
+
+    // dispatchEvent returns false when a handler took the key.
+    expect(key("Enter", composing)).toBe(true);
+    expect(content.value).toBe(draft);
+  });
+
+  it("doesn't indent on Tab while an input method composes", async () => {
+    await mountPlain("A=1");
+
+    key("Tab", { isComposing: true });
+
+    expect(content.value).toBe("A=1");
+  });
+
   it("splits the caret's line around the caret while suggestions show", async () => {
     await mountPlain("");
     await type("A_ONE=1\nX=${A_ tail", "A_ONE=1\nX=${A_".length);
@@ -384,6 +452,26 @@ describe("EnvFileEditor inserting text", () => {
     expect(editor.insertionLine()).toBeNull();
 
     select(6);
+
+    expect(editor.insertionLine()).toBe(2);
+  });
+
+  it("has no line to insert on after the text was replaced from outside", async () => {
+    const editor = await mountEditor("A=1\nB=");
+    select(2);
+    expect(editor.insertionLine()).toBe(1);
+
+    content.value = "A=1\nB=old";
+    await nextTick();
+
+    expect(editor.insertionLine()).toBeNull();
+  });
+
+  it("keeps the line to insert on while someone types", async () => {
+    const editor = await mountEditor("A=1\nB=");
+    select(6);
+
+    await type("A=1\nB=2");
 
     expect(editor.insertionLine()).toBe(2);
   });

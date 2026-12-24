@@ -187,7 +187,10 @@ pub(crate) async fn logout(
   let slot = folder.map_or(Slot::Login, Slot::Folder);
   // A saved token other than a session isn't ended by logging out.
   let mut revoke_note = None;
-  let (server_session, problem) = match session::load_slot(server, slot) {
+  let loaded = session::load_slot(server, slot);
+  // One that can't be read is still there to remove.
+  let had_login = !matches!(loaded, Ok(None));
+  let (server_session, problem) = match loaded {
     Ok(Some(saved)) if saved.token.starts_with(ADMIN_SESSION_PREFIX) => {
       end_server_session(server, saved.token).await
     }
@@ -211,7 +214,7 @@ pub(crate) async fn logout(
     "server": server.url,
     "authentication": credential.source.as_str(),
     "server_session": server_session.as_str(),
-    "removed": if folder.is_some() { "folder_token" } else { "encrypted_session" },
+    "removed": had_login.then_some(if folder.is_some() { "folder_token" } else { "encrypted_session" }),
   });
   if let Some(folder) = folder {
     data["folder"] = json!(folder.display().to_string());
@@ -229,6 +232,7 @@ pub(crate) async fn logout(
     (None, ServerSession::AlreadyEnded) => {
       format!("Logged out from {url}. The session had already ended on the server.")
     }
+    (None, _) if !had_login => format!("No saved login for {url}."),
     (None, _) => format!("Logged out from {url}."),
   };
   output::print_success(&message);

@@ -84,7 +84,7 @@ pub(crate) async fn execute(
   if json_output {
     let mut out_json = data.clone();
     if let Some(p) = &local_path_saved {
-      out_json["localPath"] = json!(p);
+      out_json["local_path"] = json!(p);
     }
     output::print_json(&out_json)?;
   } else {

@@ -193,7 +193,7 @@ async fn audit_export_streams_json_lines_with_chain_fields_and_filters() {
   assert!(records.iter().all(|record| record["projectId"].is_string()));
 
   let by_environment = fixture
-    .run(&["audit", "export", "--environment", "fixture/local"])
+    .run(&["audit", "export", "--env", "fixture/local"])
     .await;
   assert!(by_environment.status.success());
   let records = json_lines(&by_environment.stdout);
@@ -550,9 +550,7 @@ async fn audit_list_filters_alone_and_combined() {
     all_match(&page, &|item| item["projectId"] == project_id.as_str());
   }
   for reference in ["fixture/local", environment_id.as_str()] {
-    let page = fixture
-      .json(&["audit", "list", "--environment", reference])
-      .await;
+    let page = fixture.json(&["audit", "list", "--env", reference]).await;
     all_match(&page, &|item| {
       item["environmentId"] == environment_id.as_str()
     });
@@ -589,6 +587,20 @@ async fn audit_list_filters_alone_and_combined() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_next_page_command_keeps_the_environment_filter() {
+  let fixture = Fixture::new().await;
+  fixture.environment().await;
+  fixture.json(&["token", "create", "fixture/local"]).await;
+
+  let first = fixture
+    .run(&["audit", "list", "--env", "fixture/local", "--limit", "1"])
+    .await;
+
+  let arguments = next_page(&first.stderr).expect("two events, one per page");
+  assert_eq!(&arguments[..4], ["audit", "list", "--env", "fixture/local"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn audit_list_rejects_bad_input_before_or_from_the_server() {
   use super::support::failure;
   let fixture = Fixture::new().await;
@@ -604,7 +616,7 @@ async fn audit_list_rejects_bad_input_before_or_from_the_server() {
   );
   failure(
     &fixture
-      .run(&["audit", "list", "--environment", "fixture/absent"])
+      .run(&["audit", "list", "--env", "fixture/absent"])
       .await,
     "ENVIRONMENT_NOT_FOUND",
   );

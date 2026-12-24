@@ -39,6 +39,12 @@ All notable changes to Dopbase are documented in this file.
 - With `--json`, a wrong or missing argument prints a `CLI_USAGE` error in JSON,
   and `CLI_ERROR` messages include the cause. See
   [Errors in JSON](docs/cli/commands.md#errors-in-json).
+- `dopbase audit list` and `dopbase audit export` take `--env`, like personal
+  tokens. `--environment` still works.
+- `dopbase logout` says when there was no saved login to remove. With `--json`,
+  `removed` is then `null`.
+- `dopbase token create` refuses a role other than `runner` before it contacts
+  the server.
 
 ### Fixed
 
@@ -70,6 +76,10 @@ All notable changes to Dopbase are documented in this file.
   `PROJECT_NOT_FOUND`, instead of `CLI_ERROR` with the code in the message.
 - **Breaking:** `dopbase --json secret delete` prints the deleted key instead of
   `null`, and `dopbase --json env clone` prints no summary on stderr.
+- **Breaking:** `dopbase --json backup --output FILE` returns `local_path`
+  instead of `localPath`.
+- **Breaking:** `dopbase export` and `dopbase audit export` refuse `--force`
+  without `--output`. They used to ignore it.
 
 ## 0.2.5 - 2026-12-18
 

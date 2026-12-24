@@ -422,11 +422,10 @@ test(
             "--role",
             "admin",
           ])
-          .fails(1),
+          .fails(2),
     );
     await step("Another role is refused and no token is made", async () => {
-      expect(refused.stderr).toContain("TOKEN_SCOPE_INVALID");
-      expect(refused.stderr).toContain("Only the runner role is supported");
+      expect(refused.stderr).toContain("[possible values: runner]");
       const list = await app
         .cli(["--json", "token", "list", env.ref], { record: false })
         .json<any[]>();

@@ -737,6 +737,48 @@ fn missing_subcommands_show_contextual_help() {
 }
 
 #[test]
+fn audit_filters_still_accept_the_old_environment_flag() {
+  let cli = Cli::try_parse_from(["dopbase", "audit", "list", "--environment", "a/b"]).unwrap();
+  let Command::Audit {
+    command: AuditCommand::List { filters, .. },
+  } = cli.command
+  else {
+    panic!("expected audit list");
+  };
+  assert_eq!(filters.environment.as_deref(), Some("a/b"));
+}
+
+#[test]
+fn exports_refuse_force_without_an_output_file() {
+  for (arguments, kind) in [
+    (
+      vec!["dopbase", "export", "a/b", "--stdout", "--force"],
+      ErrorKind::ArgumentConflict,
+    ),
+    (
+      vec!["dopbase", "audit", "export", "--force"],
+      ErrorKind::MissingRequiredArgument,
+    ),
+  ] {
+    let error = Cli::try_parse_from(&arguments)
+      .err()
+      .unwrap_or_else(|| panic!("{arguments:?} should be refused"));
+    assert_eq!(error.kind(), kind, "{error}");
+  }
+}
+
+#[test]
+fn token_create_refuses_a_role_other_than_runner() {
+  let error = Cli::try_parse_from(["dopbase", "token", "create", "a/b", "--role", "admin"])
+    .expect_err("only runner is a role here");
+  assert_eq!(error.kind(), ErrorKind::InvalidValue);
+  assert!(
+    error.to_string().contains("[possible values: runner]"),
+    "{error}"
+  );
+}
+
+#[test]
 fn token_create_expiry_flag_accepts_hours_and_days_up_to_a_year() {
   for value in ["1h", "1d", "365d"] {
     assert!(
@@ -869,7 +911,7 @@ fn audit_list_parses_filters_limit_and_cursor() {
     "secret.updated",
     "--project",
     "storefront",
-    "--environment",
+    "--env",
     "storefront/production",
     "--actor",
     "admin@dopbase.com",
@@ -1026,7 +1068,7 @@ fn audit_export_parses_its_filters_and_output() {
     "secret.updated",
     "--project",
     "fixture",
-    "--environment",
+    "--env",
     "fixture/local",
     "--actor",
     "admin@dopbase.com",

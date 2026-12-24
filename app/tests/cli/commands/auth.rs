@@ -468,11 +468,27 @@ async fn logout_ends_the_cli_session_on_the_server() {
       .await
       .unwrap();
   assert_eq!(audited, 1);
+}
 
-  // Nothing saved any more, so there is nothing to end.
-  assert_eq!(
-    fixture.json(&["logout"]).await["server_session"],
-    "not_applicable"
+#[tokio::test]
+async fn logout_without_a_saved_login_says_it_removed_nothing() {
+  let directory = TempDir::new().unwrap();
+  let url = "http://127.0.0.1:9";
+
+  let mut cmd = command(directory.path());
+  cmd.args(["--json", "--server", url, "logout"]);
+  let data = success(&output(cmd, None).await);
+  assert_eq!(data["removed"], serde_json::Value::Null);
+  assert_eq!(data["server_session"], "not_applicable");
+
+  let mut cmd = command(directory.path());
+  cmd.args(["--server", url, "logout"]);
+  let result = output(cmd, None).await;
+  success_exit(&result);
+  assert!(
+    String::from_utf8_lossy(&result.stdout).contains(&format!("No saved login for {url}.")),
+    "{}",
+    String::from_utf8_lossy(&result.stdout)
   );
 }
 
@@ -545,10 +561,9 @@ async fn logout_deletes_the_files_when_the_server_cannot_confirm() {
   std::fs::write(login_file(directory.path(), &url), b"damaged").unwrap();
   let mut cmd = command(directory.path());
   cmd.args(["--json", "--server", &url, "logout"]);
-  assert_eq!(
-    success(&output(cmd, None).await)["server_session"],
-    "unreadable"
-  );
+  let data = success(&output(cmd, None).await);
+  assert_eq!(data["server_session"], "unreadable");
+  assert_eq!(data["removed"], "encrypted_session");
   assert!(!session::is_saved(&resolved).unwrap());
 }
 

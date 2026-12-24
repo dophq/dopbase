@@ -254,7 +254,7 @@ fn next_page_command(
   for (flag, value) in [
     ("--action", filters.action.as_deref()),
     ("--project", filters.project.as_deref()),
-    ("--environment", filters.environment.as_deref()),
+    ("--env", filters.environment.as_deref()),
     ("--actor", filters.actor.as_deref()),
     (
       "--limit",

@@ -1310,3 +1310,37 @@ values remain excluded unless the user explicitly selected `--reveal`,
 `--stdout`, or an export destination. Errors identify the server, project,
 environment, and operation when safe without including request bodies, tokens,
 or plaintext values.
+
+### Errors in JSON
+
+With `--json`, a failed command prints one line of JSON to stderr, in the same
+shape as an [API error](../reference/api):
+
+```text
+{"success":false,"error":{"PROJECT_NOT_FOUND":"The requested project was not found."}}
+```
+
+Warnings and progress can come before it on stderr, so read the last line.
+Match on the code, since the message can change. An error can hold more than
+one code.
+
+| Code            | Meaning                                                      |
+| --------------- | ------------------------------------------------------------ |
+| `CLI_USAGE`     | An argument is missing, unknown or invalid                   |
+| `CLI_CANCELLED` | You cancelled a prompt                                       |
+| `CLI_ERROR`     | The command failed in the CLI, such as a file it can't write |
+| Any other code  | The server refused the request, and this is the code it sent |
+
+Some server refusals are reworded with a next step, such as a refused token in
+`dopbase run`. Those are `CLI_ERROR` too.
+
+### Exit codes
+
+| Exit code | Meaning                                                               |
+| --------- | --------------------------------------------------------------------- |
+| `0`       | The command worked                                                    |
+| `1`       | The command failed. `server status` also uses it for a stopped server |
+| `2`       | Wrong arguments, or `audit verify` found a broken chain               |
+| `130`     | You cancelled a prompt                                                |
+
+`dopbase run` returns the exit code of the command it started.

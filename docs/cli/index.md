@@ -80,4 +80,5 @@ decrypted values.
 Client commands return a nonzero status for invalid configuration, connection
 failures, authentication failures, authorization failures, and rejected server
 operations. `dopbase run` returns the child process exit status after the child
-has started.
+has started. See the [exit codes](./commands#exit-codes) and the
+[JSON error codes](./commands#errors-in-json).

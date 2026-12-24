@@ -36,6 +36,9 @@ All notable changes to Dopbase are documented in this file.
   to it, and the keyboard focus moves there.
 - The Admin UI downloads less than half as much on a first visit. Its pages,
   scripts and styles are now compressed. API answers never are.
+- With `--json`, a wrong or missing argument prints a `CLI_USAGE` error in JSON,
+  and `CLI_ERROR` messages include the cause. See
+  [Errors in JSON](docs/cli/commands.md#errors-in-json).
 
 ### Fixed
 
@@ -60,6 +63,13 @@ All notable changes to Dopbase are documented in this file.
 - After an update, browsers could keep showing an old Admin UI icon, logo or font
   for up to a year. They now keep icons and logos for an hour, and a changed font
   shows right away.
+
+### Note
+
+- **Breaking:** `--json` errors use the server's own code, such as
+  `PROJECT_NOT_FOUND`, instead of `CLI_ERROR` with the code in the message.
+- **Breaking:** `dopbase --json secret delete` prints the deleted key instead of
+  `null`, and `dopbase --json env clone` prints no summary on stderr.
 
 ## 0.2.5 - 2026-12-18
 

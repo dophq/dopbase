@@ -486,6 +486,58 @@ async fn guided_init_says_when_the_name_belongs_to_a_project_you_cannot_open() {
   );
 }
 
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn guided_init_asks_a_member_to_get_access_when_they_cannot_create_the_project() {
+  use super::support::Fixture;
+  let fixture = Fixture::new().await;
+  fixture.environment().await;
+  fixture.json(&["project", "create", "hidden"]).await;
+  fixture.sign_in_member().await;
+  let working = TempDir::new().unwrap();
+  let mut terminal = guided(&fixture, working.path(), &["hidden/local"]);
+  terminal.reply("You have no project named hidden.", "y\r");
+  assert_eq!(terminal.finish().code(), Some(1));
+  assert!(
+    terminal
+      .transcript
+      .contains("You can't open a project named hidden, and this login or token can't create one."),
+    "{}",
+    terminal.transcript
+  );
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn guided_init_does_not_offer_an_environment_to_a_member_who_cannot_add_it() {
+  use super::support::Fixture;
+  let fixture = Fixture::new().await;
+  fixture.environment().await;
+  // Protected, so a read grant on the project doesn't show it.
+  fixture
+    .request(
+      reqwest::Method::POST,
+      "/api/v1/projects/fixture/environments",
+      Some(serde_json::json!({"name": "production", "protected": true})),
+    )
+    .await;
+  fixture.sign_in_member().await;
+  let working = TempDir::new().unwrap();
+  let mut terminal = guided(&fixture, working.path(), &[]);
+  terminal.reply("Project/environment", "fixture/production\r");
+  terminal.reply(
+    "fixture/production doesn't exist, or you can't open it.",
+    "fixture/local\r",
+  );
+  assert!(terminal.finish().success(), "{}", terminal.transcript);
+  assert!(
+    !terminal.transcript.contains("Create it?"),
+    "{}",
+    terminal.transcript
+  );
+  assert_eq!(project_file(working.path())["environment"], "local");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn init_links_an_existing_environment_from_a_script() {
   use super::support::Fixture;

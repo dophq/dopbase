@@ -8,8 +8,9 @@ use crate::{
     project_config::{self, ProjectSettings},
     prompt, secret_format, trust,
   },
-  constants::api,
+  constants::{api, errors::AUTHORIZATION_DENIED},
   models::SecretInput,
+  services::authx::Level,
 };
 use anyhow::{Context, Result, bail};
 use reqwest::Method;
@@ -154,16 +155,37 @@ async fn find_environment(
   }
 }
 
-async fn project_exists(
+/// The part of a project `init` reads.
+#[derive(Deserialize)]
+struct FoundProject {
+  /// What you may do to the project itself. Servers before 0.2.0 leave it
+  /// out.
+  level: Option<Level>,
+}
+
+impl FoundProject {
+  /// Whether to offer you a new environment in it. Without a level only the
+  /// server knows, so you get the question.
+  fn may_add_environment(&self) -> bool {
+    self
+      .level
+      .is_none_or(|level| level >= Level::ProjectManager)
+  }
+}
+
+/// The project, or `None` when it's missing or hidden from you.
+async fn find_project(
   api: &ApiClient,
   project: &str,
-) -> Result<bool> {
+) -> Result<Option<FoundProject>> {
   match api
     .request(Method::GET, &api::projects::item(project), None)
     .await
   {
-    Ok(_) => Ok(true),
-    Err(error) if client::coded_message(&error, PROJECT_NOT_FOUND).is_some() => Ok(false),
+    Ok(data) => serde_json::from_value(data)
+      .map(Some)
+      .context("unexpected project response"),
+    Err(error) if client::coded_message(&error, PROJECT_NOT_FOUND).is_some() => Ok(None),
     Err(error) => Err(error),
   }
 }
@@ -176,9 +198,8 @@ enum Prepared {
   Imported(Vec<u8>),
   /// You said no to creating it.
   Declined,
-  /// Creating the project failed because the name is in use. The lookup
-  /// didn't find it, so it belongs to a project you can't open.
-  Taken,
+  /// You can't open or create it. The message says why.
+  Unavailable(String),
 }
 
 async fn interactive(
@@ -216,10 +237,7 @@ async fn interactive(
       Prepared::Imported(source) => break (project, environment, Some(source)),
       Prepared::Declined if named_in_argument => return Err(CliCancelled::Confirmation.into()),
       Prepared::Declined => {}
-      Prepared::Taken => {
-        let message = format!(
-          "Project {project} already exists, but you can't open it. Ask a project manager for access, or use a different name."
-        );
+      Prepared::Unavailable(message) => {
         if named_in_argument {
           bail!(message);
         }
@@ -270,10 +288,14 @@ async fn prepare(
   if find_environment(api, project, environment).await?.is_some() {
     return Ok(Prepared::Ready);
   }
-  if project_exists(api, project).await? {
-    return add_environment(api, project, environment).await;
+  match find_project(api, project).await? {
+    Some(found) if found.may_add_environment() => add_environment(api, project, environment).await,
+    // The server answers the same for an environment that is hidden from you.
+    Some(_) => Ok(Prepared::Unavailable(format!(
+      "{project}/{environment} doesn't exist, or you can't open it. Ask a project manager."
+    ))),
+    None => create_project(api, project, environment).await,
   }
-  create_project(api, project, environment).await
 }
 
 async fn add_environment(
@@ -319,7 +341,20 @@ async fn create_project(
     .map_or(&[][..], |import| import.entries.as_slice());
   match initialize(api, project, environment, entries).await {
     Ok(_) => {}
-    Err(error) if client::is_conflict_error(&error) => return Ok(Prepared::Taken),
+    // The lookup didn't find this name, so it belongs to a project you
+    // can't open.
+    Err(error) if client::is_conflict_error(&error) => {
+      return Ok(Prepared::Unavailable(format!(
+        "Project {project} already exists, but you can't open it. Ask a project manager for access, or use a different name."
+      )));
+    }
+    // The server checks this before the name, so the project may exist. A
+    // personal token is refused whatever your role is.
+    Err(error) if client::coded_message(&error, AUTHORIZATION_DENIED).is_some() => {
+      return Ok(Prepared::Unavailable(format!(
+        "You can't open a project named {project}, and this login or token can't create one. Ask for access, or use a project you can open."
+      )));
+    }
     Err(error) => return Err(error),
   }
   let Some(import) = import else {

@@ -65,8 +65,8 @@ Codex that starts your dev server and runs your tests:
 
 The repository needs a [project file](/cli/configuration#project-file) first,
 so Dopbase knows which folder the token belongs to. If it doesn't have one, sign
-in as yourself, run `dopbase init` there and enter the project and environment
-the agent works in. Then, in the repository:
+in as yourself, run `dopbase init` there (CLI 0.2.6 or newer) and enter the
+project and environment the agent works in. Then, in the repository:
 
 ```bash
 dopbase login --token

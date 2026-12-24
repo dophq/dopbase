@@ -25,7 +25,8 @@ All notable changes to Dopbase are documented in this file.
 ### Improvement
 
 - `dopbase init` no longer needs a `.env`. It asks for the project and
-  environment first, and offers the import only for a new project.
+  environment first, and offers the import only for a new project. If the `.env`
+  has a line it can't read, you can create the project without the file.
 - The error for a missing default environment now points to `dopbase init`.
 - The `.env` editor grows with its text until it fills the window. Drag the bar
   under it to set the height yourself; your browser remembers it.
@@ -37,6 +38,8 @@ All notable changes to Dopbase are documented in this file.
 
 ### Fixed
 
+- Cancelling the last questions of `dopbase init` counts as No, so it still says
+  what it created. It used to end with "Operation cancelled."
 - In the `.env` editor and the **Value** box, the key list opens only while you
   type. Moving the cursor through a finished `${KEY}` used to open it, and it took
   over the arrow keys and Enter. Picking a key there replaces the whole name.

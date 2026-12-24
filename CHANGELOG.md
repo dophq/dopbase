@@ -7,9 +7,9 @@ All notable changes to Dopbase are documented in this file.
 [Dopbase](https://dopbase.com) 0.2.6 puts the CLI on npm, and `dopbase init`
 links a folder to a project you already have. The `.env` editor grows with its
 text and can generate values, and `dopbase run` copes better with a slow
-server. Scripts that read `--json` errors, or the JSON from `secret delete`,
-`env clone` or `backup`, may need changes; see the breaking changes under Note.
-0.2.6 doesn't migrate the database.
+server. Scripts that read `--json` errors, or the JSON from `secret delete` or
+`backup`, may need changes; see the breaking changes under Note. 0.2.6 doesn't
+migrate the database.
 
 ### Added
 

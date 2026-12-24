@@ -1,13 +1,13 @@
 use crate::{
   cli::{
-    client::{self, ApiClient},
+    client::{self, ApiClient, AvailabilityError},
     commands::cache::store::{self, CachedRuntime},
     local_config::ResolvedServer,
   },
   constants::{
     api,
     errors::TOKEN_SCOPE_INVALID,
-    limits::{MAX_SECRET_COLLECTION_BYTES, MAX_SECRETS_PER_ENVIRONMENT},
+    limits::{MAX_SECRET_COLLECTION_BYTES, MAX_SECRETS_PER_ENVIRONMENT, RUNTIME_RETRY_PAUSE},
   },
   models::SecretInput,
   modules::secrets::model::SecretFile,
@@ -17,12 +17,8 @@ use chrono::{SecondsFormat, Utc};
 use reqwest::Method;
 use serde::Deserialize;
 use serde_json::Value;
-use std::{
-  collections::{BTreeMap, HashSet},
-  time::Duration,
-};
+use std::collections::{BTreeMap, HashSet};
 
-const LIVE_TIMEOUT: Duration = Duration::from_secs(5);
 /// The cache alias a runner token's environment is stored under, so a run
 /// without a reference finds it offline. `@` never starts a reference.
 pub const RUNNER_ALIAS: &str = "@runner";
@@ -87,9 +83,9 @@ async fn load_aliased(
   reference: &str,
   aliases: Vec<String>,
 ) -> Result<RuntimeLoad> {
-  let live = tokio::time::timeout(LIVE_TIMEOUT, fetch_live(api, reference)).await;
+  let live = fetch_within_limit(api, || fetch_live(api, reference)).await;
   match live {
-    Ok(Ok(runtime)) => {
+    Ok(runtime) => {
       // Moved, not copied: the cache borrows the values to write them and
       // the caller gets them back below.
       let cached = CachedRuntime {
@@ -121,19 +117,39 @@ async fn load_aliased(
         source: RuntimeSource::Live { cache_warning },
       })
     }
-    Ok(Err(error)) if client::is_availability_error(&error) => {
+    Err(error) if client::is_availability_error(&error) => {
       load_after_failure(server, api, reference, concise_reason(&error))
     }
-    Err(_) => load_after_failure(
-      server,
-      api,
-      reference,
-      format!(
-        "Dopbase at {} did not complete the runtime fetch within 5 seconds",
-        server.url
-      ),
+    Err(error) => Err(error),
+  }
+}
+
+/// Runs `fetch` within the runtime limit, and once more after a quick
+/// failure. The limit covers both tries.
+async fn fetch_within_limit<T>(
+  api: &ApiClient,
+  fetch: impl AsyncFn() -> Result<T>,
+) -> Result<T> {
+  let limit = api.runtime_timeout();
+  let tries = async {
+    match fetch().await {
+      Err(error) if client::is_retryable(&error) => {
+        tokio::time::sleep(RUNTIME_RETRY_PAUSE).await;
+        fetch().await
+      }
+      result => result,
+    }
+  };
+  match tokio::time::timeout(limit, tries).await {
+    Ok(result) => result,
+    Err(_) => Err(
+      AvailabilityError::timed_out(format!(
+        "Dopbase at {} did not complete the runtime fetch within {}",
+        api.base_url,
+        client::describe_limit(limit)
+      ))
+      .into(),
     ),
-    Ok(Err(error)) => Err(error),
   }
 }
 
@@ -204,9 +220,9 @@ async fn load_runner_live(
   api: &ApiClient,
   expected: Option<&str>,
 ) -> Result<RuntimeLoad> {
-  let live = tokio::time::timeout(LIVE_TIMEOUT, fetch_runner(api, expected)).await;
+  let live = fetch_within_limit(api, || fetch_runner(api, expected)).await;
   match live {
-    Ok(Ok(runtime)) => {
+    Ok(runtime) => {
       // `store::save` adds the environment ID and `project/environment`.
       let aliases = vec![format!("{}/{}", runtime.project_id, runtime.environment)];
       // Moved, not copied: the cache borrows the values to write them and
@@ -242,25 +258,16 @@ async fn load_runner_live(
     }
     // An older server. Keep the runner alias on the entry, or a later
     // offline run without a reference would find no cache.
-    Ok(Err(error)) if client::is_missing_route(&error) => match expected {
+    Err(error) if client::is_missing_route(&error) => match expected {
       Some(reference) => load_aliased(server, api, reference, vec![RUNNER_ALIAS.to_owned()]).await,
       None => bail!(
         "This Dopbase server can't pick the environment from a runner token. Pass ENVIRONMENT_REF or upgrade the server."
       ),
     },
-    Ok(Err(error)) if client::is_availability_error(&error) => {
+    Err(error) if client::is_availability_error(&error) => {
       load_runner_after_failure(server, api, expected, concise_reason(&error))
     }
-    Err(_) => load_runner_after_failure(
-      server,
-      api,
-      expected,
-      format!(
-        "Dopbase at {} did not complete the runtime fetch within 5 seconds",
-        server.url
-      ),
-    ),
-    Ok(Err(error)) => Err(error),
+    Err(error) => Err(error),
   }
 }
 

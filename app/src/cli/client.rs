@@ -52,12 +52,21 @@ impl std::error::Error for CliCancelled {}
 #[derive(Debug)]
 pub(crate) struct AvailabilityError {
   message: String,
+  timed_out: bool,
 }
 
 impl AvailabilityError {
   pub(crate) fn new(message: impl Into<String>) -> Self {
     Self {
       message: message.into(),
+      timed_out: false,
+    }
+  }
+
+  pub(crate) fn timed_out(message: impl Into<String>) -> Self {
+    Self {
+      message: message.into(),
+      timed_out: true,
     }
   }
 }
@@ -75,6 +84,15 @@ impl std::error::Error for AvailabilityError {}
 
 pub(crate) fn is_availability_error(error: &anyhow::Error) -> bool {
   error.downcast_ref::<AvailabilityError>().is_some()
+}
+
+/// Whether a second try may help: the server was unavailable, but failed
+/// quickly. After a timeout a retry only adds load to a slow server, since
+/// every runtime fetch writes an audit record.
+pub(crate) fn is_retryable(error: &anyhow::Error) -> bool {
+  error
+    .downcast_ref::<AvailabilityError>()
+    .is_some_and(|error| !error.timed_out)
 }
 
 /// Nothing accepted the connection: no server is listening at the address.
@@ -335,6 +353,8 @@ pub struct ApiClient {
   request_timeout: Duration,
   /// For backups sent or fetched whole and for a restore.
   transfer_timeout: Duration,
+  /// For a whole runtime fetch, its retry included.
+  runtime_timeout: Duration,
 }
 
 const MAX_RUNTIME_RESPONSE_BYTES: u64 = 4 * 1024 * 1024;
@@ -355,6 +375,7 @@ impl ApiClient {
       cache_slot: LOGIN_CACHE_SLOT.into(),
       request_timeout: limits::REQUEST_TIMEOUT,
       transfer_timeout: limits::TRANSFER_TIMEOUT,
+      runtime_timeout: limits::RUNTIME_FETCH_TIMEOUT,
     })
   }
 
@@ -381,6 +402,20 @@ impl ApiClient {
     self.request_timeout = request;
     self.transfer_timeout = transfer;
     self
+  }
+
+  /// A shorter limit for a runtime fetch, for the same reason.
+  #[doc(hidden)]
+  pub fn with_runtime_timeout(
+    mut self,
+    runtime: Duration,
+  ) -> Self {
+    self.runtime_timeout = runtime;
+    self
+  }
+
+  pub(crate) fn runtime_timeout(&self) -> Duration {
+    self.runtime_timeout
   }
 
   /// A shorter connect limit, for the same reason.
@@ -809,7 +844,12 @@ Check DNS, TLS, proxy, and network settings, then try again."
     )
   };
   if classify_availability {
-    return AvailabilityError::new(message).into();
+    return AvailabilityError {
+      message,
+      // True for a connect timeout too.
+      timed_out: error.is_timeout(),
+    }
+    .into();
   }
   if connection_refused(error) {
     return UnreachableError { message }.into();
@@ -818,7 +858,7 @@ Check DNS, TLS, proxy, and network settings, then try again."
 }
 
 /// `30 seconds`, `1 second` or `15 minutes`.
-fn describe_limit(limit: Duration) -> String {
+pub(crate) fn describe_limit(limit: Duration) -> String {
   let seconds = limit.as_secs();
   let (count, unit) = if seconds >= 60 && seconds.is_multiple_of(60) {
     (seconds / 60, "minute")
@@ -861,10 +901,11 @@ async fn read_limited_response(
     bail!("server runtime response exceeded the maximum allowed size");
   }
   let mut body = Vec::new();
-  while let Some(chunk) = response.chunk().await.map_err(|_| {
-    AvailabilityError::new(format!(
+  while let Some(chunk) = response.chunk().await.map_err(|error| AvailabilityError {
+    message: format!(
       "The connection to Dopbase at {base_url} dropped before the full response arrived"
-    ))
+    ),
+    timed_out: error.is_timeout(),
   })? {
     if body.len() as u64 + chunk.len() as u64 > limit {
       bail!("server runtime response exceeded the maximum allowed size");

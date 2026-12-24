@@ -129,7 +129,7 @@ The log shows the root account's generated password once, so treat it as
 sensitive. Sign in at http://localhost:8840, then point the CLI at it with
 `dopbase connect http://localhost:8840`. The `dopbase-data` volume holds the
 database and the master key; protect it like the secrets themselves. Pin a
-version tag such as `dopbase/dopbase:0.2.5` in production. Compose,
+version tag such as `dopbase/dopbase:0.2.6` in production. Compose,
 configuration and upgrade notes are on
 [Docker Hub](https://hub.docker.com/r/dopbase/dopbase).
 
@@ -354,7 +354,9 @@ the password prompt before sensitive actions configurable and off by default.
 0.2.4 adds Windows x64 builds with a PowerShell installer, a committed project
 file per repository, and secret values the server generates. 0.2.5 lets
 `dopbase --json admin reset-password` set a generated password without a
-terminal and fixes single sign-on on a second hostname.
+terminal and fixes single sign-on on a second hostname. 0.2.6 puts the CLI on
+npm, lets `dopbase init` link a folder to an existing project, and generates
+values in the `.env` editor.
 
 Every release is described in [CHANGELOG.md](./CHANGELOG.md).
 

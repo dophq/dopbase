@@ -443,18 +443,55 @@ async fn guided_init_treats_a_folder_named_env_as_none() {
 
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
-async fn guided_init_creates_nothing_when_the_env_file_is_invalid() {
+async fn guided_init_creates_nothing_for_an_invalid_env_file_unless_you_say_so() {
   use super::support::Fixture;
   let fixture = Fixture::new().await;
   let working = TempDir::new().unwrap();
-  std::fs::write(working.path().join(".env"), b"not a variable\n").unwrap();
+  std::fs::write(
+    working.path().join(".env"),
+    b"API_KEY=kept\nnot a variable\n",
+  )
+  .unwrap();
   let mut terminal = guided(&fixture, working.path(), &["broken/local"]);
   terminal.reply("Create broken/local?", "y\r");
-  assert!(!terminal.finish().success());
+  // Enter takes the default.
+  terminal.reply("Create it without .env?", "\r");
+  assert_eq!(terminal.finish().code(), Some(130));
+  assert!(
+    terminal.transcript.contains("invalid .env entry on line 2"),
+    "{}",
+    terminal.transcript
+  );
   assert_eq!(
     fixture.json(&["project", "list"]).await,
     serde_json::json!([])
   );
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn guided_init_creates_the_project_without_an_invalid_env_file_when_you_agree() {
+  use super::support::Fixture;
+  let fixture = Fixture::new().await;
+  let working = TempDir::new().unwrap();
+  let source = working.path().join(".env");
+  for (project, content) in [
+    ("broken", &b"not a variable\n"[..]),
+    ("binary", &b"API_KEY=\xff\n"[..]),
+  ] {
+    std::fs::write(&source, content).unwrap();
+    let folder = working.path();
+    let mut terminal = guided(&fixture, folder, &[&format!("{project}/local")]);
+    terminal.reply(&format!("Create {project}/local?"), "y\r");
+    terminal.reply("Create it without .env?", "y\r");
+    assert!(terminal.finish().success(), "{}", terminal.transcript);
+    let created = fixture
+      .json(&["env", "show", &format!("{project}/local")])
+      .await;
+    assert_eq!(created["secretCount"], 0);
+    assert_eq!(std::fs::read(&source).unwrap(), content);
+    std::fs::remove_file(folder.join("dopbase.json")).unwrap();
+  }
 }
 
 #[cfg(unix)]

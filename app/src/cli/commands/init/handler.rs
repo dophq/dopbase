@@ -335,7 +335,11 @@ async fn create_project(
   )? {
     return Ok(Prepared::Declined);
   }
-  let import = offer_env_import()?;
+  let import = match offer_env_import()? {
+    EnvChoice::Import(import) => Some(import),
+    EnvChoice::Skip => None,
+    EnvChoice::Stop => return Ok(Prepared::Declined),
+  };
   let entries = import
     .as_ref()
     .map_or(&[][..], |import| import.entries.as_slice());
@@ -379,14 +383,33 @@ struct EnvImport {
   entries: Vec<SecretInput>,
 }
 
-/// Shows what `./.env` holds and asks whether to import it. `None` when
-/// there is nothing to import or you say no.
-fn offer_env_import() -> Result<Option<EnvImport>> {
+/// What a new project does with `./.env`.
+enum EnvChoice {
+  Import(EnvImport),
+  /// There is nothing to import, or you said no.
+  Skip,
+  /// It can't be read as a list of variables, and you'd rather fix it than
+  /// create the project without it.
+  Stop,
+}
+
+/// Shows what `./.env` holds and asks whether to import it.
+fn offer_env_import() -> Result<EnvChoice> {
   let Some(source) = read_env_file()? else {
-    return Ok(None);
+    return Ok(EnvChoice::Skip);
   };
-  let text = std::str::from_utf8(&source).context(".env must contain valid UTF-8 text")?;
-  let entries = secret_format::parse(text, secret_format::SecretFormat::Dotenv)?;
+  let entries = match parse_env_file(&source) {
+    Ok(entries) => entries,
+    Err(error) => {
+      output::print_warning(&format!(".env can't be imported: {error:#}"));
+      let skip = prompt::choice("Create it without .env?", false, CliCancelled::Confirmation)?;
+      return Ok(if skip {
+        EnvChoice::Skip
+      } else {
+        EnvChoice::Stop
+      });
+    }
+  };
   let (sensitive, non_sensitive) = classify_entries(&entries);
 
   output::print_text(".env found");
@@ -398,7 +421,16 @@ fn offer_env_import() -> Result<Option<EnvImport>> {
   ));
   output::print_text("");
   let import = prompt::choice("Import into Dopbase?", false, CliCancelled::Confirmation)?;
-  Ok(import.then_some(EnvImport { source, entries }))
+  Ok(if import {
+    EnvChoice::Import(EnvImport { source, entries })
+  } else {
+    EnvChoice::Skip
+  })
+}
+
+fn parse_env_file(source: &[u8]) -> Result<Vec<SecretInput>> {
+  let text = std::str::from_utf8(source).context("it isn't valid UTF-8 text")?;
+  secret_format::parse(text, secret_format::SecretFormat::Dotenv)
 }
 
 /// `./.env`, or `None` when it's missing, isn't a file or holds only blank

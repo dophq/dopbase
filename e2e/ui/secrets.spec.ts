@@ -625,11 +625,11 @@ test(
 );
 
 test(
-  "the .env editor fills the window, takes another height and remembers it",
+  "the .env editor grows with its text, takes another height and remembers it",
   {
     tag: "@secrets",
     annotation: about(
-      "The Editor view reaches down to the end of the window and a long file scrolls inside it. The bar under it changes its height, a double-click fills the window again, and Wrap lines turns wrapping off. The browser remembers both.",
+      "The Editor view starts short and grows with its text until it reaches the end of the window, then scrolls inside. Save slides the summary in above it. The bar under it changes its height, a double-click fits it to the text again, and Wrap lines turns wrapping off. The browser remembers both.",
     ),
   },
   async ({ page }) => {
@@ -654,7 +654,52 @@ test(
       await expect(editor).toHaveValue(/EXISTING_KEY=/);
     };
 
-    await step("Open the Editor view", openEditor);
+    await step("Open the Editor view: one line, so it is short", async () => {
+      await openEditor();
+      expect(await areaHeight()).toBe(192);
+    });
+    await step("Twenty lines: it grows until they all show", async () => {
+      const lines = Array.from({ length: 20 }, (_, n) => `KEY_${n}=value`);
+      await editor.fill(lines.join("\n"));
+      const grown = await area.evaluate((element) => ({
+        height: element.clientHeight,
+        text: element.scrollHeight,
+      }));
+      expect(grown.height).toBeGreaterThan(192);
+      expect(grown.height).toBe(grown.text);
+    });
+    await step("Save: the summary slides in above the editor", async () => {
+      const top = async () =>
+        (await page.getByTestId("env-editor").boundingBox())!.y;
+      const before = await top();
+      // Where the editor is on every frame, for half a second.
+      const frames = page.evaluate(async () => {
+        const frame = document.querySelector('[data-testid="env-editor"]')!;
+        const tops: number[] = [];
+        document
+          .querySelector<HTMLElement>('[data-testid="env-editor-save"]')!
+          .click();
+        while (!document.querySelector('[data-testid="env-editor-diff"]'))
+          await new Promise(requestAnimationFrame);
+        const end = performance.now() + 500;
+        while (performance.now() < end) {
+          tops.push(frame.getBoundingClientRect().top);
+          await new Promise(requestAnimationFrame);
+        }
+        return tops;
+      });
+      const between = (await frames).filter(
+        (at, index, all) => at > before + 1 && at < all.at(-1)! - 1,
+      );
+      expect(between.length).toBeGreaterThan(1);
+      const summary = (await page
+        .getByTestId("env-editor-diff")
+        .boundingBox())!;
+      expect(summary.y).toBeCloseTo(before, 0);
+      expect(await top()).toBeGreaterThan(summary.y + summary.height);
+      await page.getByRole("button", { name: "Back to editing" }).click();
+      await expect.poll(top).toBe(before);
+    });
     await step("A long file scrolls inside the editor", async () => {
       const lines = Array.from({ length: 200 }, (_, n) => `KEY_${n}=value`);
       await editor.fill(`${lines.join("\n")}\nLONG=${"0123456789".repeat(40)}`);
@@ -664,10 +709,10 @@ test(
       expect(Math.round(editorBox.y + editorBox.height)).toBe(900 - 24);
     });
     await step(
-      "In a low window it keeps 192px and the page scrolls",
+      "In a low window it keeps at least 192px and the page scrolls",
       async () => {
         await page.setViewportSize({ width: 1280, height: 360 });
-        expect(await areaHeight()).toBe(192);
+        expect(await areaHeight()).toBeGreaterThanOrEqual(192);
         expect(await pageOverflow()).toBeGreaterThan(0);
         await page.setViewportSize({ width: 1280, height: 900 });
       },
@@ -691,10 +736,7 @@ test(
       "Turn Wrap lines off: a long line runs off the side",
       async () => {
         const sideways = () =>
-          area.evaluate((element) => {
-            const scroller = element.firstElementChild!;
-            return scroller.scrollWidth - scroller.clientWidth;
-          });
+          area.evaluate((element) => element.scrollWidth - element.clientWidth);
         expect(await sideways()).toBe(0);
         await page.getByRole("button", { name: "Wrap lines" }).click();
         expect(await sideways()).toBeGreaterThan(0);
@@ -708,9 +750,9 @@ test(
         page.getByRole("button", { name: "Wrap lines" }),
       ).toHaveAttribute("aria-pressed", "false");
     });
-    await step("Double-click the bar: it fills the window again", async () => {
+    await step("Double-click the bar: it fits its text again", async () => {
       await bar.dblclick();
-      expect(await areaHeight()).toBeCloseTo(full, 0);
+      expect(await areaHeight()).toBe(192);
     });
   },
 );

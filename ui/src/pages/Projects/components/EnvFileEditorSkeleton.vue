@@ -39,9 +39,7 @@ const STAGGER_MS = 120;
   <div
     data-testid="env-editor-skeleton"
     aria-busy="true"
-    data-fill-page
-    class="flex flex-col overflow-hidden rounded-card border border-line bg-panel"
-    :class="height === null ? 'flex-1' : ''">
+    class="flex flex-col overflow-hidden rounded-card border border-line bg-panel">
     <div
       aria-hidden="true"
       class="flex items-center gap-2 border-b border-line-soft bg-panel px-3 py-2">
@@ -54,10 +52,8 @@ const STAGGER_MS = 120;
 
     <div
       aria-hidden="true"
-      class="min-h-[12rem] flex-1 overflow-hidden bg-canvas"
-      :style="
-        height === null ? undefined : { flex: 'none', height: `${height}px` }
-      ">
+      class="min-h-[12rem] overflow-hidden bg-canvas"
+      :style="height === null ? undefined : { height: `${height}px` }">
       <div class="py-3 font-mono text-xs leading-relaxed">
         <!-- Line 1 is highlighted because the editor opens with the caret
              there, so the first frame of content matches this one. -->

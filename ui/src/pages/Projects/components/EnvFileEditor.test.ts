@@ -499,7 +499,7 @@ describe("EnvFileEditor wrap and height", () => {
   it.each([
     ["a double-click", () => bar().dispatchEvent(new MouseEvent("dblclick"))],
     ["Enter", () => press("Enter")],
-  ])("fills the window again on %s", async (_, reset) => {
+  ])("fits the text again on %s", async (_, reset) => {
     await mountDrawn(500);
     await press("ArrowDown");
 

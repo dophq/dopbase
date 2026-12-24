@@ -96,7 +96,7 @@ useSingleKeyShortcut("e", () => contextBar.value?.openEnvironmentMenu());
         @retry-projects="controller.reloadProjects" />
       <ProjectTabs v-if="tabs.length > 0" :tabs="tabs" :active="activeTab" />
 
-      <!-- The .env editor fills the page, so it needs a flex column. Other
+      <!-- The .env editor can fill the page, so it needs a flex column. Other
            content sits in a plain block: in a column, the centred cards
            would shrink to their text. -->
       <div

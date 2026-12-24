@@ -11,7 +11,7 @@ function read(): { wrap: boolean; height: number | null } {
 }
 
 describe("useEditorView", () => {
-  it("wraps and fills the window until told otherwise", () => {
+  it("wraps and fits the text until told otherwise", () => {
     expect(read()).toEqual({ wrap: true, height: null });
   });
 

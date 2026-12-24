@@ -586,7 +586,7 @@ impl ApiClient {
       );
     }
     let bytes = if classify_availability {
-      read_limited_response(response, MAX_RUNTIME_RESPONSE_BYTES).await?
+      read_limited_response(response, MAX_RUNTIME_RESPONSE_BYTES, &self.base_url).await?
     } else {
       // Takes the buffer over when this is its only owner, so the wipe
       // below reaches the body itself. A shared buffer is still copied.
@@ -852,6 +852,7 @@ fn connection_refused(error: &reqwest::Error) -> bool {
 async fn read_limited_response(
   mut response: reqwest::Response,
   limit: u64,
+  base_url: &str,
 ) -> Result<Vec<u8>> {
   if response
     .content_length()
@@ -860,7 +861,11 @@ async fn read_limited_response(
     bail!("server runtime response exceeded the maximum allowed size");
   }
   let mut body = Vec::new();
-  while let Some(chunk) = response.chunk().await? {
+  while let Some(chunk) = response.chunk().await.map_err(|_| {
+    AvailabilityError::new(format!(
+      "The connection to Dopbase at {base_url} dropped before the full response arrived"
+    ))
+  })? {
     if body.len() as u64 + chunk.len() as u64 > limit {
       bail!("server runtime response exceeded the maximum allowed size");
     }

@@ -14,10 +14,11 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::sync::{
   Arc,
-  atomic::{AtomicU8, Ordering},
+  atomic::{AtomicU8, AtomicUsize, Ordering},
 };
 use std::{fs, path::PathBuf};
 use tempfile::TempDir;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 const TOKEN: &str = "dbt_cache_credential_marker";
 const SECRET: &str = "cached-secret-marker";
@@ -2291,7 +2292,17 @@ fn offline_with(
   directory: &TempDir,
   runtime: &app::cli::commands::cache::store::CachedRuntime,
 ) -> (ResolvedServer, ApiClient) {
-  let server = make_server(directory, "http://127.0.0.1:1");
+  client_with_cache(directory, "http://127.0.0.1:1", runtime)
+}
+
+/// A client for `url`, with `runtime` cached for
+/// `payment-service/development`.
+fn client_with_cache(
+  directory: &TempDir,
+  url: &str,
+  runtime: &app::cli::commands::cache::store::CachedRuntime,
+) -> (ResolvedServer, ApiClient) {
+  let server = make_server(directory, url);
   app::cli::commands::cache::store::save(
     &server,
     TOKEN,
@@ -2540,6 +2551,90 @@ async fn a_server_that_stalls_past_five_seconds_counts_as_unavailable_for_a_runn
   let message = format!("{error:#}");
   assert!(message.contains("within 5 seconds"), "{message}");
   assert!(message.contains("child was not started"), "{message}");
+}
+
+/// A raw HTTP answer with `status`, such as `200 OK`, and a JSON body.
+fn answer(
+  status: &str,
+  body: &serde_json::Value,
+) -> String {
+  let body = body.to_string();
+  format!(
+    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+    body.len()
+  )
+}
+
+/// `answer` without its last 10 bytes, so the connection closes before the
+/// promised length arrives.
+fn cut_off(answer: &str) -> String {
+  answer[..answer.len() - 10].to_owned()
+}
+
+/// What the runner route answers for the cached environment.
+fn runner_answer() -> String {
+  answer(
+    "200 OK",
+    &json!({"data": {
+      "projectId": "prj_01CACHE",
+      "project": "payment-service",
+      "environment": "development",
+      "environmentId": "env_01CACHE",
+      "entries": [{"key":"API_TOKEN","value":"live-value"}]
+    }}),
+  )
+}
+
+/// A server that gives the first request the first of `answers`, the second
+/// the second, and so on, repeating the last. Without answers it accepts
+/// requests and never answers. Counts the requests it got.
+async fn scripted(answers: Vec<String>) -> (String, Arc<AtomicUsize>, tokio::task::JoinHandle<()>) {
+  let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+  let url = format!("http://{}", listener.local_addr().unwrap());
+  let requests = Arc::new(AtomicUsize::new(0));
+  let seen = requests.clone();
+  let task = tokio::spawn(async move {
+    // Kept open, so an unanswered request waits.
+    let mut unanswered = Vec::new();
+    while let Ok((mut stream, _)) = listener.accept().await {
+      let mut request = Vec::new();
+      while !request.ends_with(b"\r\n\r\n") {
+        request.push(stream.read_u8().await.unwrap());
+      }
+      let index = seen.fetch_add(1, Ordering::SeqCst);
+      match answers.get(index).or(answers.last()) {
+        Some(answer) => {
+          stream.write_all(answer.as_bytes()).await.unwrap();
+          stream.shutdown().await.unwrap();
+        }
+        None => unanswered.push(stream),
+      }
+    }
+  });
+  (url, requests, task)
+}
+
+#[tokio::test]
+async fn a_download_that_keeps_getting_cut_off_falls_back_to_the_cache() {
+  let (url, _, task) = scripted(vec![cut_off(&runner_answer())]).await;
+  let directory = TempDir::new().unwrap();
+  let runtime = cached_entry(
+    vec![secret("API_TOKEN", SECRET)],
+    chrono::Duration::minutes(1),
+  );
+  let (server, api) = client_with_cache(&directory, &url, &runtime);
+  let loaded = runtime_cache::load_runner(&server, &api, Some("payment-service/development"))
+    .await
+    .unwrap();
+  task.abort();
+  assert_eq!(loaded.entries[0].value, SECRET);
+  match loaded.source {
+    RuntimeSource::Cache { reason, .. } => assert_eq!(
+      reason,
+      format!("The connection to Dopbase at {url} dropped before the full response arrived")
+    ),
+    other => panic!("expected the cache, got {other:?}"),
+  }
 }
 
 #[tokio::test(flavor = "multi_thread")]

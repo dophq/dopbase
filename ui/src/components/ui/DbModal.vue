@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { XIcon } from "~/assets/icons";
+import { useDialogFocus } from "~/composable/dialog-focus";
 import { acquireScrollLock, releaseScrollLock } from "~/composable/scroll-lock";
 import { modalsSuspended } from "~/composable/modal-suspension";
 
@@ -13,7 +14,8 @@ import { modalsSuspended } from "~/composable/modal-suspension";
  * `layer` decides stacking, independent of mount order: page dialogs sit
  * below the password confirmation (`auth`), which sits below "Session
  * expired" (`session`). While the session is gone every dialog except the
- * session layer hides and asks its owner to close.
+ * session layer hides and asks its owner to close. Tab stays inside the
+ * dialog on top.
  */
 const props = withDefaults(
   defineProps<{
@@ -51,20 +53,12 @@ function onKeydown(event: KeyboardEvent): void {
   if (event.key === "Escape" && !props.persistent) emit("close");
 }
 
-function focusPanel(): void {
-  requestAnimationFrame(() => {
-    const autofocusTarget = panel.value?.querySelector<HTMLElement>(
-      "[autofocus]:not([disabled])",
-    );
-    (autofocusTarget ?? panel.value)?.focus();
-  });
-}
+useDialogFocus(panel, visible);
 
 watch(visible, (open) => {
   if (open) {
     document.addEventListener("keydown", onKeydown);
     acquireScrollLock();
-    focusPanel();
   } else {
     document.removeEventListener("keydown", onKeydown);
     releaseScrollLock();
@@ -81,7 +75,6 @@ onMounted(() => {
   if (visible.value) {
     document.addEventListener("keydown", onKeydown);
     acquireScrollLock();
-    focusPanel();
   }
 });
 

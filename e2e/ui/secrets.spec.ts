@@ -13,7 +13,7 @@ import {
   setCheckbox,
   typeToConfirm,
 } from "./support.ts";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { auditEvents } from "../api/support.ts";
 
@@ -1124,6 +1124,60 @@ test(
         bytes: 32,
       });
       expect(JSON.stringify(events)).not.toContain(first);
+    });
+  },
+);
+
+test(
+  "Tab stays inside a sheet or dialog, and closing returns to what opened it",
+  {
+    tag: "@secrets",
+    annotation: about(
+      "Tab and Shift+Tab go around inside the Generate sheet and the Edit dialog and never reach the page behind. Escape returns the focus to the Generate button, or to the actions button of the row.",
+    ),
+  },
+  async ({ page }) => {
+    const env = await app.make.environment();
+    await app.make.secret(env, "EXISTING_KEY");
+    await app.signIn(page);
+    await confirmPasswordWhenAsked(page);
+
+    /** Tabs both ways, more often than the box has controls. */
+    const tabAround = async (box: Locator) => {
+      const inside = box.locator(":focus");
+      for (const key of ["Tab", "Shift+Tab"])
+        for (let press = 0; press < 25; press++) {
+          await page.keyboard.press(key);
+          await expect(inside, `${key} ${press + 1}`).toHaveCount(1);
+        }
+    };
+
+    await step("Tab goes around in the Generate sheet", async () => {
+      await page.goto(secretsUrl(env));
+      await page.getByRole("radio", { name: "Editor" }).click();
+      await page.getByRole("button", { name: "Generate" }).click();
+      const sheet = dialog(page, "Generate a value");
+      await expect(sheet).toBeFocused();
+      await tabAround(sheet);
+    });
+    await step("Escape returns to the Generate button", async () => {
+      await page.keyboard.press("Escape");
+      await expect(
+        page.getByRole("button", { name: "Generate" }),
+      ).toBeFocused();
+    });
+    await step("Tab goes around in the Edit dialog", async () => {
+      await page.getByRole("radio", { name: "Table" }).click();
+      await chooseAction(page, "Actions for EXISTING_KEY", "Edit value");
+      const edit = dialog(page, "Update secret");
+      await expect(edit).toBeFocused();
+      await tabAround(edit);
+    });
+    await step("Escape returns to the row's actions button", async () => {
+      await page.keyboard.press("Escape");
+      await expect(
+        page.getByRole("button", { name: "Actions for EXISTING_KEY" }),
+      ).toBeFocused();
     });
   },
 );

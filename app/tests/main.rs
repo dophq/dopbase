@@ -962,18 +962,27 @@ async fn main_script(router: &Router) -> String {
   format!("{}.js", &page[start..end])
 }
 
+/// The answer to a client that sends `accepts` as its `accept-encoding`.
+async fn get_accepting(
+  router: &Router,
+  path: &str,
+  accepts: &str,
+) -> axum::response::Response {
+  let request = Request::builder()
+    .uri(path)
+    .header(header::ACCEPT_ENCODING, accepts)
+    .body(Body::empty())
+    .unwrap();
+  router.clone().oneshot(request).await.unwrap()
+}
+
 /// The `content-encoding` of an answer to a client that takes `accepts`.
 async fn encoding(
   router: &Router,
   path: &str,
   accepts: &str,
 ) -> Option<String> {
-  let request = Request::builder()
-    .uri(path)
-    .header(header::ACCEPT_ENCODING, accepts)
-    .body(Body::empty())
-    .unwrap();
-  let response = router.clone().oneshot(request).await.unwrap();
+  let response = get_accepting(router, path, accepts).await;
   let encoding = response.headers().get(header::CONTENT_ENCODING)?;
   Some(encoding.to_str().unwrap().to_owned())
 }
@@ -983,13 +992,56 @@ async fn admin_text_files_are_compressed_for_browsers_that_take_gzip() {
   let (_directory, state, router) = test_app().await;
   let script = main_script(&router).await;
   for path in ["/", script.as_str(), "/favicon.svg"] {
+    let plain = get(&router, path).await;
+    assert_eq!(plain.headers().get(header::CONTENT_ENCODING), None);
+    assert_eq!(plain.headers()[header::VARY], "accept-encoding", "{path}");
+    let headers = plain.headers().clone();
+    let plain = to_bytes(plain.into_body(), usize::MAX).await.unwrap();
+
+    // The second answer comes from the copy that the first one made.
+    for _ in 0..2 {
+      let gzip = get_accepting(&router, path, "gzip, br").await;
+      assert_eq!(gzip.headers()[header::CONTENT_ENCODING], "gzip", "{path}");
+      for name in [header::VARY, header::CONTENT_TYPE, header::CACHE_CONTROL] {
+        assert_eq!(gzip.headers()[&name], headers[&name], "{path} {name}");
+      }
+      let length = gzip.headers()[header::CONTENT_LENGTH].clone();
+      let body = to_bytes(gzip.into_body(), usize::MAX).await.unwrap();
+      assert_eq!(length, body.len().to_string().as_str(), "{path}");
+      assert!(body.len() < plain.len(), "{path}");
+      let mut unpacked = Vec::new();
+      std::io::Read::read_to_end(
+        &mut flate2::read::GzDecoder::new(body.as_ref()),
+        &mut unpacked,
+      )
+      .unwrap();
+      assert!(unpacked == plain, "{path} changed in the gzip copy");
+    }
+  }
+  state.db.close().await;
+}
+
+#[tokio::test]
+async fn admin_files_are_compressed_only_when_accept_encoding_allows_gzip() {
+  let (_directory, state, router) = test_app().await;
+  for (accepts, expected) in [
+    ("GZIP", Some("gzip")),
+    ("br, x-gzip;q=0.5", Some("gzip")),
+    ("*", Some("gzip")),
+    ("*;q=0, gzip", Some("gzip")),
+    ("identity", None),
+    ("gzip;q=0", None),
+    ("gzip; q=0.000, br", None),
+    ("*, gzip;q=0", None),
+    ("*;q=0", None),
+    ("gzip;q=high", None),
+  ] {
     assert_eq!(
-      encoding(&router, path, "gzip, br").await.as_deref(),
-      Some("gzip"),
-      "{path}"
+      encoding(&router, "/", accepts).await.as_deref(),
+      expected,
+      "{accepts}"
     );
   }
-  assert_eq!(encoding(&router, &script, "identity").await, None);
   state.db.close().await;
 }
 
@@ -998,7 +1050,13 @@ async fn admin_text_files_are_compressed_for_browsers_that_take_gzip() {
 async fn api_answers_and_photos_are_never_compressed() {
   let (_directory, state, router) = test_app().await;
   for path in ["/api/v1/health", "/api/v1/no-such-route", "/og-image.jpg"] {
-    assert_eq!(encoding(&router, path, "gzip, br").await, None, "{path}");
+    let response = get_accepting(&router, path, "gzip, br").await;
+    assert_eq!(
+      response.headers().get(header::CONTENT_ENCODING),
+      None,
+      "{path}"
+    );
+    assert_eq!(response.headers().get(header::VARY), None, "{path}");
   }
   state.db.close().await;
 }

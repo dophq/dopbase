@@ -36,8 +36,9 @@ axum = { version = "0.8", default-features = false, features = [
   "tracing",
 ] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
+# Compresses the embedded UI files. The backend is the one zip builds.
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 tower-http = { version = "0.7", features = [
-  "compression-gzip",
   "request-id",
   "timeout",
   "trace",

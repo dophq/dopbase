@@ -1,5 +1,6 @@
 import { createApp, h, nextTick, ref } from "vue";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { useEditorView } from "./editor-view";
 import EnvFileEditor from "./EnvFileEditor.vue";
 
 let app: ReturnType<typeof createApp> | null = null;
@@ -9,7 +10,10 @@ afterEach(() => {
   app?.unmount();
   app = null;
   document.body.replaceChildren();
-  localStorage.clear();
+  // Every editor on the page shares the view.
+  const view = useEditorView();
+  view.wrap.value = true;
+  view.height.value = null;
   vi.restoreAllMocks();
 });
 
@@ -568,11 +572,44 @@ describe("EnvFileEditor wrap and height", () => {
     expect(areaHeight()).toBe("192px");
   });
 
+  it("stops growing at the maximum height it reports", async () => {
+    await mountDrawn(3990);
+
+    await press("ArrowDown");
+
+    expect(areaHeight()).toBe("4000px");
+    expect(bar().getAttribute("aria-valuemax")).toBe("4000");
+  });
+
+  function pointer(type: string, clientY: number): void {
+    bar().setPointerCapture = vi.fn();
+    bar().dispatchEvent(new PointerEvent(type, { clientY, button: 0 }));
+  }
+
+  it("still fits the text after a press that barely moves", async () => {
+    await mountDrawn(500);
+
+    pointer("pointerdown", 600);
+    pointer("pointermove", 603);
+    pointer("lostpointercapture", 603);
+    await nextTick();
+
+    expect(areaHeight()).toBe("");
+  });
+
+  it("follows a drag all the way back to where it started", async () => {
+    await mountDrawn(500);
+
+    pointer("pointerdown", 600);
+    pointer("pointermove", 500);
+    pointer("pointermove", 599);
+    await nextTick();
+
+    expect(areaHeight()).toBe("499px");
+  });
+
   it("follows the pointer while the bar is held, and only then", async () => {
     await mountDrawn(500);
-    bar().setPointerCapture = vi.fn();
-    const pointer = (type: string, clientY: number) =>
-      bar().dispatchEvent(new PointerEvent(type, { clientY, button: 0 }));
 
     pointer("pointermove", 900);
     pointer("pointerdown", 600);
@@ -595,5 +632,28 @@ describe("EnvFileEditor wrap and height", () => {
     await nextTick();
 
     expect(areaHeight()).toBe("");
+  });
+
+  const room = () => find("env-editor").parentElement!;
+
+  it("asks for room for the smallest code area and everything around it", async () => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 0, 600, 50),
+    );
+
+    await mount("A=1");
+    await nextTick();
+
+    // 192px of code, then two bars, the drag bar, two lists and the slot.
+    expect(room().style.minHeight).toBe(`${192 + 6 * 50}px`);
+  });
+
+  it("lets a chosen height stretch the page", async () => {
+    await mountDrawn(500);
+    expect(room().classList).toContain("contain-size");
+
+    await press("ArrowDown");
+
+    expect(room().classList).not.toContain("contain-size");
   });
 });

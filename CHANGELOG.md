@@ -17,12 +17,15 @@ All notable changes to Dopbase are documented in this file.
   environment is missing, it asks before creating it. In scripts, pass
   `PROJECT_NAME/ENVIRONMENT_NAME`. See
   [Set up a folder](docs/cli/commands.md#set-up-a-folder).
+- **Wrap lines** in the `.env` editor turns line wrapping off and on.
 
 ### Improvement
 
 - `dopbase init` no longer needs a `.env`. It asks for the project and
   environment first, and offers the import only for a new project.
 - The error for a missing default environment now points to `dopbase init`.
+- The `.env` editor fills the window. Drag the bar under it to change the
+  height; your browser remembers it.
 
 ### Fixed
 

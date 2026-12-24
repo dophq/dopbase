@@ -1,6 +1,15 @@
 <script setup lang="ts">
 import { DbExpand } from "~/components/ui";
-import { computed, nextTick, ref, useId, watch } from "vue";
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  useId,
+  watch,
+} from "vue";
+import { MIN_EDITOR_HEIGHT, useEditorView } from "./editor-view";
 import ReferenceSuggestions from "./ReferenceSuggestions.vue";
 import { useAnchoredPopup } from "~/composable/anchored-popup";
 import { highlightEnvContent, type EnvTokenType } from "~/utils/env-highlight";
@@ -23,6 +32,10 @@ import {
  * overlay rows embed the line-number gutter, so wrapped lines keep the
  * gutter aligned. Malformed lines are highlighted and listed below.
  * Presentation-only: content is owned by the parent via v-model.
+ *
+ * The code area fills the page down to the window's end. That needs every
+ * element around it to be a flex column; `data-fill-page` turns the page's
+ * content column into one (see Project.page.vue).
  */
 const props = withDefaults(
   defineProps<{
@@ -132,6 +145,15 @@ const unknownNames = computed(() => {
   });
   return found.slice(0, MAX_SHOWN_ISSUES);
 });
+
+const { wrap, height } = useEditorView();
+
+/** Both layers take the same layout, or the caret drifts off the text. */
+const textLayout = computed(() =>
+  wrap.value
+    ? "code-wrap whitespace-pre-wrap break-words"
+    : "whitespace-pre pr-[1ch]",
+);
 
 const tokenClass: Record<DisplayType, string> = {
   plain: "text-ink",
@@ -313,6 +335,52 @@ function onKeydown(event: KeyboardEvent): void {
   });
 }
 
+const area = ref<HTMLElement | null>(null);
+/** The code area as drawn, for the drag bar to report and start from. */
+const areaHeight = ref(MIN_EDITOR_HEIGHT);
+let observer: ResizeObserver | null = null;
+
+function measureArea(): void {
+  if (area.value) areaHeight.value = area.value.offsetHeight;
+}
+
+onMounted(() => {
+  measureArea();
+  if (typeof ResizeObserver === "undefined" || !area.value) return;
+  observer = new ResizeObserver(measureArea);
+  observer.observe(area.value);
+});
+onBeforeUnmount(() => observer?.disconnect());
+
+function setHeight(px: number): void {
+  height.value = Math.max(MIN_EDITOR_HEIGHT, Math.round(px));
+}
+
+/** Where the pointer grabbed the drag bar, while it is held. */
+let grabbed: { y: number; height: number } | null = null;
+
+function startDrag(event: PointerEvent): void {
+  if (event.button !== 0) return;
+  measureArea();
+  grabbed = { y: event.clientY, height: areaHeight.value };
+  // The drag goes on when the pointer leaves the thin bar.
+  (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+}
+
+function drag(event: PointerEvent): void {
+  if (grabbed) setHeight(grabbed.height + event.clientY - grabbed.y);
+}
+
+const HEIGHT_STEP = 24;
+
+function onBarKey(event: KeyboardEvent): void {
+  if (event.key === "ArrowUp") setHeight(areaHeight.value - HEIGHT_STEP);
+  else if (event.key === "ArrowDown") setHeight(areaHeight.value + HEIGHT_STEP);
+  else if (event.key === "Enter") height.value = null;
+  else return;
+  event.preventDefault();
+}
+
 function focus(): void {
   textarea.value?.focus();
 }
@@ -323,8 +391,12 @@ defineExpose({ focus });
 <template>
   <div
     data-testid="env-editor"
+    data-fill-page
     class="flex flex-col overflow-hidden rounded-card border bg-panel transition-colors focus-within:border-accent"
-    :class="issues.length > 0 ? 'border-crit/60' : 'border-line'">
+    :class="[
+      height === null ? 'flex-1' : '',
+      issues.length > 0 ? 'border-crit/60' : 'border-line',
+    ]">
     <!-- Editor tab bar: filename + dirty dot + context, editor chrome. -->
     <div
       class="flex items-center gap-2 border-b border-line-soft bg-panel px-3 py-2">
@@ -339,101 +411,150 @@ defineExpose({ focus });
       <span v-if="subtitle" class="truncate text-xs text-ink-faint">
         {{ subtitle }}
       </span>
-      <span class="ml-auto font-mono text-xs text-ink-faint">dotenv</span>
+      <button
+        type="button"
+        :aria-pressed="wrap"
+        class="ml-auto shrink-0 cursor-pointer rounded-control px-2 text-xs transition-colors hover:text-ink-strong"
+        :class="wrap ? 'bg-raised text-ink-strong' : 'text-ink-muted'"
+        data-testid="env-editor-wrap"
+        @click="wrap = !wrap">
+        Wrap lines
+      </button>
+      <span class="font-mono text-xs text-ink-faint">dotenv</span>
     </div>
 
     <!-- Code area: gutter column + tokenized highlight overlay, on the
-         darker canvas so the editor reads as a distinct surface. -->
-    <div class="max-h-[26rem] min-h-[12rem] overflow-y-auto bg-canvas">
-      <div class="relative [--code-left:6ch] [--code-right:1ch]">
-        <!-- Highlight overlay: gutter number + tokens per logical line. -->
+         darker canvas so the editor reads as a distinct surface. The
+         scroller is absolute so a long file scrolls in it: in the flow, its
+         lines would stretch the page instead. Its font sets the `ch` that
+         keeps the caret clear of the pinned gutter. -->
+    <div
+      ref="area"
+      class="relative min-h-[12rem] flex-1"
+      :style="
+        height === null ? undefined : { flex: 'none', height: `${height}px` }
+      "
+      data-testid="env-editor-area">
+      <div
+        class="absolute inset-0 overflow-auto scroll-pl-[7ch] bg-canvas font-mono text-xs">
         <div
-          aria-hidden="true"
-          class="block w-full py-3 font-mono text-xs leading-relaxed">
-          <div v-for="(tokens, line) in displayTokens" :key="line" class="flex">
-            <span
-              aria-hidden="true"
-              class="w-[6ch] shrink-0 select-none border-r border-line-soft bg-panel pr-[1ch] text-right"
-              :class="
-                errorLines.has(line + 1)
-                  ? 'font-semibold text-crit'
-                  : line + 1 === caretLine
-                    ? 'text-ink-strong'
-                    : 'text-ink-faint'
-              "
-              >{{ line + 1 }}</span
-            ><span
-              class="code-wrap min-w-0 flex-1 whitespace-pre-wrap break-words"
-              :class="line + 1 === caretLine ? 'bg-raised' : ''"
-              ><template v-if="caretLineParts && line + 1 === caretLine"
-                ><span
-                  v-for="(token, tokenIndex) in caretLineParts.before"
-                  :key="`b${tokenIndex}`"
-                  :class="tokenClass[token.type]"
-                  >{{ token.text }}</span
-                ><span :ref="setMarker" data-testid="caret-marker" /><span
-                  v-for="(token, tokenIndex) in caretLineParts.after"
-                  :key="`a${tokenIndex}`"
-                  :class="tokenClass[token.type]"
-                  >{{ token.text }}</span
-                ></template
-              ><template v-else
-                ><template v-if="tokens.length === 0">&#8203;</template
-                ><span
-                  v-for="(token, tokenIndex) in tokens"
-                  :key="tokenIndex"
-                  :class="tokenClass[token.type]"
-                  >{{ token.text }}</span
-                ></template
-              ></span
-            >
-          </div>
-        </div>
-        <!-- Input layer: transparent text, visible caret. -->
-        <textarea
-          ref="textarea"
-          :value="modelValue"
-          :disabled="disabled"
-          :aria-label="ariaLabel"
-          :placeholder="placeholder"
-          :aria-invalid="issues.length > 0 ? true : undefined"
-          spellcheck="false"
-          autocapitalize="off"
-          autocomplete="off"
-          data-testid="env-editor-input"
-          :aria-autocomplete="references ? 'list' : undefined"
-          :aria-controls="suggestions.length > 0 ? listId : undefined"
-          :aria-activedescendant="
-            suggestions.length > 0 ? `${listId}-${active}` : undefined
-          "
-          class="code-wrap absolute inset-0 w-full resize-none overflow-hidden whitespace-pre-wrap break-words bg-transparent py-3 font-mono text-xs leading-relaxed text-transparent caret-accent-strong outline-none selection:bg-accent-soft placeholder:text-ink-faint disabled:opacity-50"
-          :style="{ paddingLeft: `${GUTTER_CH}ch` }"
-          @input="onInput"
-          @keydown="onKeydown"
-          @keyup="onCaretMove"
-          @click="onCaretMove"
-          @select="onCaretMove"
-          @focus="
-            focused = true;
-            onCaretMove($event);
-          "
-          @blur="focused = false" />
-        <Teleport to="body">
+          class="relative min-h-full [--code-left:6ch] [--code-right:1ch]"
+          :class="wrap ? '' : 'w-max min-w-full'">
+          <!-- Highlight overlay: gutter number + tokens per logical line. -->
           <div
-            v-if="listOpen"
-            ref="popup"
-            class="fixed z-[55] w-80 max-w-[calc(100vw-1rem)]"
-            :style="popupStyle">
-            <ReferenceSuggestions
-              :id="listId"
-              :keys="suggestions"
-              :active="active"
-              :environment-name="environmentName"
-              @hover="active = $event"
-              @pick="pickSuggestion" />
+            aria-hidden="true"
+            class="block w-full py-3 font-mono text-xs leading-relaxed">
+            <div
+              v-for="(tokens, line) in displayTokens"
+              :key="line"
+              class="flex">
+              <span
+                aria-hidden="true"
+                class="sticky left-0 z-10 w-[6ch] shrink-0 select-none border-r border-line-soft bg-panel pr-[1ch] text-right"
+                :class="
+                  errorLines.has(line + 1)
+                    ? 'font-semibold text-crit'
+                    : line + 1 === caretLine
+                      ? 'text-ink-strong'
+                      : 'text-ink-faint'
+                "
+                >{{ line + 1 }}</span
+              ><span
+                class="min-w-0 flex-1"
+                :class="[textLayout, line + 1 === caretLine ? 'bg-raised' : '']"
+                ><template v-if="caretLineParts && line + 1 === caretLine"
+                  ><span
+                    v-for="(token, tokenIndex) in caretLineParts.before"
+                    :key="`b${tokenIndex}`"
+                    :class="tokenClass[token.type]"
+                    >{{ token.text }}</span
+                  ><span :ref="setMarker" data-testid="caret-marker" /><span
+                    v-for="(token, tokenIndex) in caretLineParts.after"
+                    :key="`a${tokenIndex}`"
+                    :class="tokenClass[token.type]"
+                    >{{ token.text }}</span
+                  ></template
+                ><template v-else
+                  ><template v-if="tokens.length === 0">&#8203;</template
+                  ><span
+                    v-for="(token, tokenIndex) in tokens"
+                    :key="tokenIndex"
+                    :class="tokenClass[token.type]"
+                    >{{ token.text }}</span
+                  ></template
+                ></span
+              >
+            </div>
           </div>
-        </Teleport>
+          <!-- Input layer: transparent text, visible caret. -->
+          <textarea
+            ref="textarea"
+            :value="modelValue"
+            :disabled="disabled"
+            :aria-label="ariaLabel"
+            :placeholder="placeholder"
+            :aria-invalid="issues.length > 0 ? true : undefined"
+            spellcheck="false"
+            autocapitalize="off"
+            autocomplete="off"
+            data-testid="env-editor-input"
+            :aria-autocomplete="references ? 'list' : undefined"
+            :aria-controls="suggestions.length > 0 ? listId : undefined"
+            :aria-activedescendant="
+              suggestions.length > 0 ? `${listId}-${active}` : undefined
+            "
+            class="absolute inset-0 w-full resize-none overflow-hidden bg-transparent py-3 font-mono text-xs leading-relaxed text-transparent caret-accent-strong outline-none selection:bg-accent-soft placeholder:text-ink-faint disabled:opacity-50"
+            :class="textLayout"
+            :style="{ paddingLeft: `${GUTTER_CH}ch` }"
+            @input="onInput"
+            @keydown="onKeydown"
+            @keyup="onCaretMove"
+            @click="onCaretMove"
+            @select="onCaretMove"
+            @focus="
+              focused = true;
+              onCaretMove($event);
+            "
+            @blur="focused = false" />
+          <Teleport to="body">
+            <div
+              v-if="listOpen"
+              ref="popup"
+              class="fixed z-[55] w-80 max-w-[calc(100vw-1rem)]"
+              :style="popupStyle">
+              <ReferenceSuggestions
+                :id="listId"
+                :keys="suggestions"
+                :active="active"
+                :environment-name="environmentName"
+                @hover="active = $event"
+                @pick="pickSuggestion" />
+            </div>
+          </Teleport>
+        </div>
       </div>
+    </div>
+
+    <div
+      role="separator"
+      aria-orientation="horizontal"
+      aria-label="Editor height"
+      :aria-valuenow="areaHeight"
+      :aria-valuemin="MIN_EDITOR_HEIGHT"
+      :aria-valuetext="
+        height === null ? 'Fills the window' : `${height} pixels`
+      "
+      tabindex="0"
+      title="Drag to change the height. Double-click to fill the window."
+      class="group flex h-2.5 shrink-0 cursor-row-resize touch-none items-center justify-center border-t border-line-soft bg-panel outline-none focus-visible:bg-raised"
+      data-testid="env-editor-resize"
+      @pointerdown="startDrag"
+      @pointermove="drag"
+      @lostpointercapture="grabbed = null"
+      @dblclick="height = null"
+      @keydown="onBarKey">
+      <span
+        class="h-0.5 w-8 rounded-full bg-line-strong transition-colors group-hover:bg-ink-faint group-focus-visible:bg-accent" />
     </div>
 
     <!-- Status bar: cursor position and counts — the editor's heartbeat. -->

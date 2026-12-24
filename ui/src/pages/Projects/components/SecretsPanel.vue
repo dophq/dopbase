@@ -318,7 +318,7 @@ async function confirmDelete(): Promise<void> {
 </script>
 
 <template>
-  <div class="flex flex-col gap-4">
+  <div class="flex flex-1 flex-col gap-4">
     <!-- Sized by its own width, not the window's: the sidebar takes part of
          the window on desktop. Too narrow for one row, the filter or status
          keeps the switch beside it and the actions take the second row. -->

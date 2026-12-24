@@ -625,6 +625,97 @@ test(
 );
 
 test(
+  "the .env editor fills the window, takes another height and remembers it",
+  {
+    tag: "@secrets",
+    annotation: about(
+      "The Editor view reaches down to the end of the window and a long file scrolls inside it. The bar under it changes its height, a double-click fills the window again, and Wrap lines turns wrapping off. The browser remembers both.",
+    ),
+  },
+  async ({ page }) => {
+    const env = await app.make.environment();
+    await app.make.secret(env, "EXISTING_KEY");
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await app.signIn(page);
+    await confirmPasswordWhenAsked(page);
+    const editor = page.getByRole("textbox", { name: "Edit .env content" });
+    const area = page.getByTestId("env-editor-area");
+    const bar = page.getByRole("separator", { name: "Editor height" });
+    const areaHeight = async () => (await area.boundingBox())!.height;
+    /** How far the page itself scrolls. */
+    const pageOverflow = () =>
+      page.evaluate(() => {
+        const root = document.documentElement;
+        return root.scrollHeight - root.clientHeight;
+      });
+    const openEditor = async () => {
+      await page.goto(secretsUrl(env));
+      await page.getByRole("radio", { name: "Editor" }).click();
+      await expect(editor).toHaveValue(/EXISTING_KEY=/);
+    };
+
+    await step("Open the Editor view", openEditor);
+    await step("A long file scrolls inside the editor", async () => {
+      const lines = Array.from({ length: 200 }, (_, n) => `KEY_${n}=value`);
+      await editor.fill(`${lines.join("\n")}\nLONG=${"0123456789".repeat(40)}`);
+      expect(await pageOverflow()).toBe(0);
+      const editorBox = (await page.getByTestId("env-editor").boundingBox())!;
+      // 24px of page padding under it.
+      expect(Math.round(editorBox.y + editorBox.height)).toBe(900 - 24);
+    });
+    await step(
+      "In a low window it keeps 192px and the page scrolls",
+      async () => {
+        await page.setViewportSize({ width: 1280, height: 360 });
+        expect(await areaHeight()).toBe(192);
+        expect(await pageOverflow()).toBeGreaterThan(0);
+        await page.setViewportSize({ width: 1280, height: 900 });
+      },
+    );
+    const full = await areaHeight();
+    await step("Drag the bar up by 200px", async () => {
+      const box = (await bar.boundingBox())!;
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x, y - 200, { steps: 5 });
+      await page.mouse.up();
+      expect(await areaHeight()).toBeCloseTo(full - 200, 0);
+    });
+    await step("The whole editor gets shorter with it", async () => {
+      const editorBox = (await page.getByTestId("env-editor").boundingBox())!;
+      expect(Math.round(editorBox.y + editorBox.height)).toBe(900 - 24 - 200);
+    });
+    await step(
+      "Turn Wrap lines off: a long line runs off the side",
+      async () => {
+        const sideways = () =>
+          area.evaluate((element) => {
+            const scroller = element.firstElementChild!;
+            return scroller.scrollWidth - scroller.clientWidth;
+          });
+        expect(await sideways()).toBe(0);
+        await page.getByRole("button", { name: "Wrap lines" }).click();
+        expect(await sideways()).toBeGreaterThan(0);
+      },
+    );
+    await step("Reload: the height and Wrap lines are remembered", async () => {
+      page.once("dialog", (leave) => void leave.accept());
+      await openEditor();
+      expect(await areaHeight()).toBeCloseTo(full - 200, 0);
+      await expect(
+        page.getByRole("button", { name: "Wrap lines" }),
+      ).toHaveAttribute("aria-pressed", "false");
+    });
+    await step("Double-click the bar: it fills the window again", async () => {
+      await bar.dblclick();
+      expect(await areaHeight()).toBeCloseTo(full, 0);
+    });
+  },
+);
+
+test(
   "open a long key's name, copy it, or copy the names of the picked keys",
   {
     tag: "@secrets",

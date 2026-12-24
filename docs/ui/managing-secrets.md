@@ -183,6 +183,11 @@ The editor provides:
 - Comments and blank lines are yours to keep. Dopbase remembers the layout
   (ordering and comments) separately from the values, so they survive reloads
   and deploys.
+- As much room as the window has. Drag the bar under the text to change the
+  height, or focus the bar and use the up and down arrow keys. Double-click it
+  or press Enter to fill the window again.
+- **Wrap lines**, on by default. Turn it off to keep each line whole and scroll
+  sideways. Your browser remembers this and the height.
 - A change summary before saving, grouped by added, updated, unchanged, and
   deleted keys. Dopbase stores the changes only after you accept the summary.
 

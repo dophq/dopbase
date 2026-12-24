@@ -55,9 +55,9 @@ async fn explicit(
   let api = client::human_client(server).await?;
   let entries = secret_format::read(&from, Some(format))?;
   let mut data = initialize(&api, &project, &environment, &entries).await?;
-  let linked = link_folder(server, &project, &environment, json_output)?.or_warn();
+  let link = link_created(server, &project, &environment, json_output);
   if json_output {
-    data["projectFile"] = json!(linked);
+    data["projectFile"] = json!(link.project_file());
     output::print_json(&data)?;
   } else {
     let created_project = data.get("project").unwrap_or(&Value::Null);
@@ -75,6 +75,7 @@ async fn explicit(
       ),
     ]);
   }
+  link.warn();
   Ok(0)
 }
 
@@ -119,7 +120,7 @@ async fn link_only(
       "{project}/{environment} doesn't exist, or you can't open it. Add an environment with `dopbase env create {project}/{environment}`, or pass --from to create a new project from a file"
     );
   };
-  match link_folder(server, &project, &environment, json_output)? {
+  match link_folder(server, &project, &environment, json_output, OnCancel::Stop)? {
     Link::Linked(project_file) => {
       if json_output {
         output::print_json(&serde_json::to_value(LinkedOutput {
@@ -135,7 +136,7 @@ async fn link_only(
       Ok(0)
     }
     // Linking was the whole job, so a script has to see that it didn't happen.
-    Link::LeftAlone(message) => bail!(message),
+    Link::NotLinked(message) => bail!(message),
   }
 }
 
@@ -192,10 +193,11 @@ async fn find_project(
 
 /// How the environment you named got ready to link.
 enum Prepared {
-  /// It exists on the server and nothing was imported.
-  Ready,
-  /// A new project holding what this `.env` had when it was read.
-  Imported(Vec<u8>),
+  /// It was on the server already.
+  Found,
+  /// `init` created it. `imported` is what `.env` had when it was read, if
+  /// you imported it.
+  Created { imported: Option<Vec<u8>> },
   /// You said no to creating it.
   Declined,
   /// You can't open or create it. The message says why.
@@ -227,14 +229,14 @@ async fn interactive(
   let api_client = client::human_client(server).await?;
   let mut argument = target.map(EnvironmentTarget::into_parts);
   let named_in_argument = argument.is_some();
-  let (project, environment, imported) = loop {
+  let (project, environment, created, imported) = loop {
     let (project, environment) = match argument.take() {
       Some(target) => target,
       None => ask_target()?,
     };
     match prepare(&api_client, &project, &environment).await? {
-      Prepared::Ready => break (project, environment, None),
-      Prepared::Imported(source) => break (project, environment, Some(source)),
+      Prepared::Found => break (project, environment, false, None),
+      Prepared::Created { imported } => break (project, environment, true, imported),
       Prepared::Declined if named_in_argument => return Err(CliCancelled::Confirmation.into()),
       Prepared::Declined => {}
       Prepared::Unavailable(message) => {
@@ -246,7 +248,12 @@ async fn interactive(
     }
   };
 
-  let linked = link_folder(server, &project, &environment, false)?.or_warn();
+  let link = if created {
+    link_created(server, &project, &environment, false)
+  } else {
+    link_folder(server, &project, &environment, false, OnCancel::Stop)?
+  };
+  link.warn();
   if let Some(source) = imported {
     offer_env_cleanup(&source)?;
   } else if matches!(read_env_file(), Ok(Some(_))) {
@@ -256,7 +263,7 @@ async fn interactive(
       "\n.env wasn't imported. To add it, preview it first:\n\n  dopbase import {project}/{environment} .env --dry-run"
     ));
   }
-  let run = if linked.is_some() {
+  let run = if link.project_file().is_some() {
     "dopbase run -- <your-command>".to_owned()
   } else {
     format!("dopbase run {project}/{environment} -- <your-command>")
@@ -286,7 +293,7 @@ async fn prepare(
   environment: &str,
 ) -> Result<Prepared> {
   if find_environment(api, project, environment).await?.is_some() {
-    return Ok(Prepared::Ready);
+    return Ok(Prepared::Found);
   }
   match find_project(api, project).await? {
     Some(found) if found.may_add_environment() => add_environment(api, project, environment).await,
@@ -318,7 +325,7 @@ async fn add_environment(
     )
     .await?;
   output::print_success(&format!("✓ Created {project}/{environment}."));
-  Ok(Prepared::Ready)
+  Ok(Prepared::Created { imported: None })
 }
 
 /// Creates the project, its first environment and what you import from
@@ -363,7 +370,7 @@ async fn create_project(
   }
   let Some(import) = import else {
     output::print_success(&format!("✓ Created {project}/{environment}."));
-    return Ok(Prepared::Ready);
+    return Ok(Prepared::Created { imported: None });
   };
   let imported = import.entries.len();
   output::print_success(&format!(
@@ -375,7 +382,9 @@ async fn create_project(
     }
   ));
   output::print_success("✓ Secrets encrypted.");
-  Ok(Prepared::Imported(import.source))
+  Ok(Prepared::Created {
+    imported: Some(import.source),
+  })
 }
 
 struct EnvImport {
@@ -455,7 +464,7 @@ fn read_env_file() -> Result<Option<Vec<u8>>> {
 }
 
 fn offer_env_cleanup(source: &[u8]) -> Result<()> {
-  if !prompt::choice("Delete .env now?", true, CliCancelled::Confirmation)? {
+  if !OnCancel::TakeNo.ask("Delete .env now?", true)? {
     output::print_warning(".env was kept. Do not commit it.");
     return Ok(());
   }
@@ -469,25 +478,66 @@ fn offer_env_cleanup(source: &[u8]) -> Result<()> {
   Ok(())
 }
 
+/// What cancelling a question does.
+#[derive(Clone, Copy)]
+enum OnCancel {
+  /// Nothing was created, so `init` ends there.
+  Stop,
+  /// The server has changed already. The answer counts as No, so `init`
+  /// still says what it did and what to run next.
+  TakeNo,
+}
+
+impl OnCancel {
+  fn ask(
+    self,
+    question: &str,
+    default: bool,
+  ) -> Result<bool> {
+    match prompt::choice(question, default, CliCancelled::Confirmation) {
+      Err(error) if matches!(self, Self::TakeNo) && error.is::<CliCancelled>() => Ok(false),
+      answer => answer,
+    }
+  }
+}
+
 /// What [`link_folder`] did.
 enum Link {
   /// The project file at this path links the folder.
   Linked(PathBuf),
-  /// Another project file stayed. The message shows how to link by hand.
-  LeftAlone(String),
+  /// The folder isn't linked. The message says why and what to do.
+  NotLinked(String),
 }
 
 impl Link {
-  /// The project file, after a warning when the folder isn't linked.
-  fn or_warn(self) -> Option<PathBuf> {
+  fn project_file(&self) -> Option<&Path> {
     match self {
       Self::Linked(path) => Some(path),
-      Self::LeftAlone(message) => {
-        output::print_warning(&message);
-        None
-      }
+      Self::NotLinked(_) => None,
     }
   }
+
+  fn warn(&self) {
+    if let Self::NotLinked(message) = self {
+      output::print_warning(message);
+    }
+  }
+}
+
+/// [`link_folder`] for an environment `init` just created. A failure here
+/// can't undo that, so it comes back as a message and the caller can still
+/// print what was created.
+fn link_created(
+  server: &ResolvedServer,
+  project: &str,
+  environment: &str,
+  json_output: bool,
+) -> Link {
+  link_folder(server, project, environment, json_output, OnCancel::TakeNo).unwrap_or_else(|error| {
+    Link::NotLinked(format!(
+      "{project}/{environment} was created, but this folder isn't linked: {error:#}. Fix that, then run `dopbase init {project}/{environment}` here."
+    ))
+  })
 }
 
 /// Writes `dopbase.json` in the current folder so later commands here pick
@@ -501,6 +551,7 @@ fn link_folder(
   project: &str,
   environment: &str,
   json_output: bool,
+  on_cancel: OnCancel,
 ) -> Result<Link> {
   // The same name later commands find the folder under, so the path this
   // reports matches theirs.
@@ -530,11 +581,7 @@ fn link_folder(
     }
     let replace = !json_output
       && io::stdin().is_terminal()
-      && prompt::choice(
-        &format!("Replace {replaced} to link this folder?"),
-        false,
-        CliCancelled::Confirmation,
-      )?;
+      && on_cancel.ask(&format!("Replace {replaced} to link this folder?"), false)?;
     if !replace {
       // Next to a `dopbase.toml`, a `dopbase.json` is ignored, so the link
       // has to go into the file that's there.
@@ -544,7 +591,7 @@ fn link_folder(
         let keys = project_config::render_toml(&server.url, project, environment)?;
         format!("set these keys at the top of it:\n{keys}")
       };
-      return Ok(Link::LeftAlone(format!(
+      return Ok(Link::NotLinked(format!(
         "Left {} as it is. To link this folder, {by_hand}",
         existing.display()
       )));
@@ -555,9 +602,9 @@ fn link_folder(
   if let Some(existing) = existing.filter(|existing| *existing != path) {
     fs::remove_file(&existing).with_context(|| {
       format!(
-        "wrote {}, but could not remove {}. Commands here ignore the new file until you delete the old one",
-        path.display(),
-        existing.display()
+        "could not remove {}, so commands here still use it and not the new {}",
+        existing.display(),
+        path.display()
       )
     })?;
   }

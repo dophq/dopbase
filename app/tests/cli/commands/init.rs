@@ -292,6 +292,29 @@ async fn guided_init_keeps_the_env_file_when_told_to() {
 
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
+async fn guided_init_keeps_the_env_file_when_you_cancel_the_question_about_it() {
+  use super::support::Fixture;
+  let fixture = Fixture::new().await;
+  let working = TempDir::new().unwrap();
+  let source = working.path().join(".env");
+  std::fs::write(&source, b"API_KEY=guided\n").unwrap();
+  let mut terminal = guided(&fixture, working.path(), &["kept/local"]);
+  terminal.reply("Create kept/local?", "y\r");
+  terminal.reply("Import into Dopbase?", "y\r");
+  terminal.reply("Delete .env now?", "\x03");
+  assert_eq!(terminal.finish().code(), Some(0), "{}", terminal.transcript);
+  assert!(source.exists());
+  assert!(
+    terminal
+      .transcript
+      .contains("dopbase run -- <your-command>"),
+    "{}",
+    terminal.transcript
+  );
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
 async fn guided_init_leaves_an_env_file_that_changed_after_it_was_read() {
   use super::support::Fixture;
   let fixture = Fixture::new().await;
@@ -733,6 +756,92 @@ async fn guided_init_keeps_the_old_project_file_when_the_new_one_cannot_be_writt
   assert_eq!(
     std::fs::read_to_string(&toml).unwrap(),
     "project = 'other'\n"
+  );
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn guided_init_takes_a_cancelled_replace_as_no_once_the_project_exists() {
+  use super::support::Fixture;
+  let fixture = Fixture::new().await;
+  let working = TempDir::new().unwrap();
+  let toml = working.path().join("dopbase.toml");
+  std::fs::write(&toml, "project = 'other'\n").unwrap();
+
+  let mut terminal = guided(&fixture, working.path(), &["fresh/local"]);
+  terminal.reply("Create fresh/local?", "y\r");
+  terminal.reply("Replace ", "\x1b");
+
+  assert_eq!(terminal.finish().code(), Some(0), "{}", terminal.transcript);
+  assert!(
+    terminal
+      .transcript
+      .contains("as it is. To link this folder,"),
+    "{}",
+    terminal.transcript
+  );
+  assert!(
+    terminal
+      .transcript
+      .contains("run fresh/local -- <your-command>"),
+    "{}",
+    terminal.transcript
+  );
+  assert_eq!(
+    std::fs::read_to_string(&toml).unwrap(),
+    "project = 'other'\n"
+  );
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn guided_init_stops_when_you_cancel_the_replace_and_nothing_was_created() {
+  use super::support::Fixture;
+  let fixture = Fixture::new().await;
+  fixture.environment().await;
+  let working = TempDir::new().unwrap();
+  std::fs::write(working.path().join("dopbase.toml"), "project = 'other'\n").unwrap();
+
+  let mut terminal = guided(&fixture, working.path(), &["fixture/local"]);
+  terminal.reply("Replace ", "\x1b");
+
+  assert_eq!(
+    terminal.finish().code(),
+    Some(130),
+    "{}",
+    terminal.transcript
+  );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn init_from_a_file_prints_what_it_created_when_the_folder_cannot_be_linked() {
+  use super::support::{Fixture, success};
+  let fixture = Fixture::new().await;
+  let source = fixture.directory.path().join("app.env");
+  std::fs::write(&source, "API_KEY=first\n").unwrap();
+  // A folder in its place fails the write for root too, unlike permissions.
+  std::fs::create_dir(fixture.directory.path().join("dopbase.json")).unwrap();
+
+  let result = fixture
+    .run(&[
+      "--json",
+      "init",
+      "storefront/development",
+      "--from",
+      source.to_str().unwrap(),
+    ])
+    .await;
+
+  let created = success(&result);
+  let environment = fixture
+    .json(&["env", "show", "storefront/development"])
+    .await;
+  assert_eq!(created["environmentId"], environment["id"]);
+  assert_eq!(created["projectFile"], serde_json::Value::Null);
+  let stderr = String::from_utf8_lossy(&result.stderr);
+  assert!(
+    stderr.contains("storefront/development was created, but this folder isn't linked"),
+    "{stderr}"
   );
 }
 

@@ -218,9 +218,9 @@ describe("focus with two dialogs open", () => {
     await focusMovesIn("Confirm your password");
   }
 
-  it("keeps Tab in the one on top", async () => {
+  it("brings a lost focus back to the one on top with Tab", async () => {
     await openBoth();
-    byId("confirm").focus();
+    (document.activeElement as HTMLElement).blur();
 
     tab();
 

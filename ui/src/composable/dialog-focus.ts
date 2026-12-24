@@ -58,7 +58,7 @@ export function useDialogFocus(
   function onKeydown(event: KeyboardEvent): void {
     const box = panel.value;
     if (event.key !== "Tab" || event.defaultPrevented) return;
-    if (!box || open.at(-1) !== panel) return;
+    if (!box || open.at(-1)?.value !== box) return;
     const active = document.activeElement;
     const stops = tabStops(box);
     const first = stops[0] ?? box;

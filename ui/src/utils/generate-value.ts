@@ -44,7 +44,7 @@ export function generatePassword(length: number, symbols: boolean): string {
   }
 }
 
-/** The same formats and sizes as `generate` in app/src/utils/generator.rs. */
+/** The same formats and sizes as `secret_value` in app/src/utils/generator.rs. */
 export function generateValue({ format, bytes }: GenerateSpec): string {
   if (format === "base62")
     return pick(BASE62, Math.ceil((bytes * 8) / Math.log2(62)));

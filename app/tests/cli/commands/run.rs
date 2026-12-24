@@ -578,7 +578,10 @@ async fn ctrl_c_in_the_terminal_ends_a_command_string_and_mounted_files_still_go
   let directory = TempDir::new().unwrap();
   let runtime = directory.path().join("runtime");
   fs::create_dir(&runtime).unwrap();
-  let script = "printf child-ready; sleep 30; exit 0";
+  // The process that says it's ready is the one that keeps running. A shell
+  // that prints and then starts `sleep` can miss a Ctrl-C in between on
+  // Linux, and a subshell in place of `sh -c` can on macOS.
+  let script = "sh -c 'printf child-ready; exec sleep 30'; exit 0";
 
   // Without --mount the shell took Dopbase's place, so Ctrl-C ends it as
   // it would end the shell on its own.

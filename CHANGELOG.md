@@ -30,19 +30,24 @@ All notable changes to Dopbase are documented in this file.
 - The `.env` editor grows with its text until it fills the window. Drag the bar
   under it to set the height yourself; your browser remembers it.
 - After **Save** in the `.env` editor, the summary of changes slides in above the
-  text, next to the button. It used to appear under the editor.
+  text, next to the button. It used to appear under the editor. The page scrolls
+  to it, and the keyboard focus moves there.
 - The Admin UI downloads less than half as much on a first visit. Its pages,
   scripts and styles are now compressed. API answers never are.
 
 ### Fixed
 
-- In the `.env` editor and the **Value** box, moving the cursor through a
-  finished `${KEY}` no longer opens the key list, which took over the arrow
-  keys and Enter. Picking a key there replaces the whole name.
+- In the `.env` editor and the **Value** box, the key list opens only while you
+  type. Moving the cursor through a finished `${KEY}` used to open it, and it took
+  over the arrow keys and Enter. Picking a key there replaces the whole name.
+- Enter in the key list no longer picks a key while an input method, such as the
+  one for Japanese, is still writing a word.
 - The cursor in both stays on its text when a long value with references wraps.
 - Undo works in both after you pick a key from the list or click **Use KEY**, and
   in the `.env` editor after Tab. It used to do nothing there, and earlier edits
   could no longer be undone.
+- A side sheet, such as an audit event, closes when your session expires, as
+  dialogs do.
 - After an update, browsers could keep showing an old Admin UI icon, logo or font
   for up to a year. They now keep icons and logos for an hour, and a changed font
   shows right away.

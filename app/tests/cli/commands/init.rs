@@ -585,6 +585,54 @@ async fn init_with_json_fails_in_a_terminal_instead_of_asking_to_replace_a_file(
   );
 }
 
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn guided_init_names_both_project_files_before_it_replaces_them() {
+  use super::support::Fixture;
+  let fixture = Fixture::new().await;
+  fixture.environment().await;
+  let folder = fixture.checkout(serde_json::json!({"project": "ignored"}));
+  let toml = folder.join("dopbase.toml");
+  std::fs::write(&toml, "project = 'other'\n").unwrap();
+
+  let mut terminal = guided(&fixture, &folder, &["fixture/local"]);
+  let question = format!(
+    "Replace {} and {} to link this folder?",
+    toml.display(),
+    folder.join("dopbase.json").display()
+  );
+  terminal.reply("Replace ", "y\r");
+
+  assert!(terminal.finish().success(), "{}", terminal.transcript);
+  // The prompt breaks a question that is wider than the terminal.
+  let transcript = terminal.transcript.replace("\r\n", "");
+  assert!(transcript.contains(&question), "{transcript}");
+  assert!(!toml.exists());
+  assert_eq!(project_file(&folder)["project"], "fixture");
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn guided_init_keeps_the_old_project_file_when_the_new_one_cannot_be_written() {
+  use super::support::Fixture;
+  let fixture = Fixture::new().await;
+  fixture.environment().await;
+  let working = TempDir::new().unwrap();
+  let toml = working.path().join("dopbase.toml");
+  std::fs::write(&toml, "project = 'other'\n").unwrap();
+  // A folder in its place fails the write for root too, unlike permissions.
+  std::fs::create_dir(working.path().join("dopbase.json")).unwrap();
+
+  let mut terminal = guided(&fixture, working.path(), &["fixture/local"]);
+  terminal.reply("Replace ", "y\r");
+
+  assert_eq!(terminal.finish().code(), Some(1), "{}", terminal.transcript);
+  assert_eq!(
+    std::fs::read_to_string(&toml).unwrap(),
+    "project = 'other'\n"
+  );
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn init_keeps_a_project_file_that_already_links_the_environment() {
   use super::support::Fixture;

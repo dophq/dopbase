@@ -451,18 +451,23 @@ fn link_folder(
   }
   let text = project_config::render_json(&server.url, project, environment)?;
   let path = folder.join(project_config::PROJECT_FILE_JSON);
-  if let Some(existing) = project_config::file_in(&folder) {
+  let existing = project_config::file_in(&folder);
+  if let Some(existing) = &existing {
+    let mut replaced = existing.display().to_string();
+    if *existing != path && path.is_file() {
+      replaced = format!("{replaced} and {}", path.display());
+    }
     let replace = !json_output
       && io::stdin().is_terminal()
       && prompt::choice(
-        &format!("Replace {} to link this folder?", existing.display()),
+        &format!("Replace {replaced} to link this folder?"),
         false,
         CliCancelled::Confirmation,
       )?;
     if !replace {
       // Next to a `dopbase.toml`, a `dopbase.json` is ignored, so the link
       // has to go into the file that's there.
-      let by_hand = if existing == path {
+      let by_hand = if *existing == path {
         format!("put this in it:\n{text}")
       } else {
         let keys = project_config::render_toml(&server.url, project, environment)?;
@@ -473,12 +478,18 @@ fn link_folder(
         existing.display()
       )));
     }
-    if existing != path {
-      fs::remove_file(&existing)
-        .with_context(|| format!("failed to remove {}", existing.display()))?;
-    }
   }
   fs::write(&path, &text).with_context(|| format!("failed to write {}", path.display()))?;
+  // Removed only now, so a failed write leaves the folder with the link it had.
+  if let Some(existing) = existing.filter(|existing| *existing != path) {
+    fs::remove_file(&existing).with_context(|| {
+      format!(
+        "wrote {}, but could not remove {}. Commands here ignore the new file until you delete the old one",
+        path.display(),
+        existing.display()
+      )
+    })?;
+  }
   // You picked this server to run init against, so the project file naming
   // it shouldn't ask you to trust it on the next command here.
   trust::remember(server)?;

@@ -4,6 +4,11 @@ All notable changes to Dopbase are documented in this file.
 
 ## Unreleased
 
+### Added
+
+- The README links the VS Code extension, the agent skill, and the Node.js,
+  Python, Go, PHP and Rust SDKs. See [Integrations](README.md#integrations).
+
 ### Fixed
 
 - The Docker image starts in Kubernetes pods that set `runAsNonRoot: true`

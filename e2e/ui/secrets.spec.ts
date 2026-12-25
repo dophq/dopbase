@@ -13,7 +13,7 @@ import {
   setCheckbox,
   typeToConfirm,
 } from "./support.ts";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { auditEvents } from "../api/support.ts";
 
@@ -625,6 +625,295 @@ test(
 );
 
 test(
+  "the .env editor grows with its text, takes another height and remembers it",
+  {
+    tag: "@secrets",
+    annotation: about(
+      "The Editor view starts short and grows with its text until it reaches the end of the window, then scrolls inside. Save slides the summary in above it. The bar under it changes its height, a double-click fits it to the text again, and Wrap lines turns wrapping off. The browser remembers both.",
+    ),
+  },
+  async ({ page }) => {
+    const env = await app.make.environment();
+    await app.make.secret(env, "EXISTING_KEY");
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await app.signIn(page);
+    await confirmPasswordWhenAsked(page);
+    const editor = page.getByRole("textbox", { name: "Edit .env content" });
+    const area = page.getByTestId("env-editor-area");
+    const bar = page.getByRole("separator", { name: "Editor height" });
+    const areaHeight = async () => (await area.boundingBox())!.height;
+    /** How far the page itself scrolls. */
+    const pageOverflow = () =>
+      page.evaluate(() => {
+        const root = document.documentElement;
+        return root.scrollHeight - root.clientHeight;
+      });
+    const openEditor = async () => {
+      await page.goto(secretsUrl(env));
+      await page.getByRole("radio", { name: "Editor" }).click();
+      await expect(editor).toHaveValue(/EXISTING_KEY=/);
+    };
+
+    await step("Open the Editor view: one line, so it is short", async () => {
+      await openEditor();
+      expect(await areaHeight()).toBe(192);
+    });
+    await step("Twenty lines: it grows until they all show", async () => {
+      const lines = Array.from({ length: 20 }, (_, n) => `KEY_${n}=value`);
+      await editor.fill(lines.join("\n"));
+      const grown = await area.evaluate((element) => ({
+        height: element.clientHeight,
+        text: element.scrollHeight,
+      }));
+      expect(grown.height).toBeGreaterThan(192);
+      expect(grown.height).toBe(grown.text);
+    });
+    await step("Save: the summary slides in above the editor", async () => {
+      const top = async () =>
+        (await page.getByTestId("env-editor").boundingBox())!.y;
+      const before = await top();
+      // Leaves a mark when the summary's wrapper starts to slide.
+      await page.evaluate(() => {
+        new MutationObserver((changes) => {
+          for (const { target } of changes)
+            if (
+              target instanceof HTMLElement &&
+              target.dataset.expanding !== undefined &&
+              target.querySelector('[data-testid="env-editor-diff"]')
+            )
+              document.body.dataset.summarySlid = "";
+        }).observe(document.body, {
+          subtree: true,
+          attributeFilter: ["data-expanding"],
+        });
+      });
+      await page.getByRole("button", { name: "Save" }).click();
+      await expect(page.getByTestId("env-editor-diff")).toBeVisible();
+      await expect(
+        page.locator("body"),
+        "the summary should slide open",
+      ).toHaveAttribute("data-summary-slid");
+      await expect(page.locator("[data-expanding]")).toHaveCount(0);
+      const summary = (await page
+        .getByTestId("env-editor-diff")
+        .boundingBox())!;
+      expect(summary.y).toBeCloseTo(before, 0);
+      expect(await top()).toBeGreaterThan(summary.y + summary.height);
+      await page.getByRole("button", { name: "Back to editing" }).click();
+      await expect.poll(top).toBe(before);
+    });
+    await step("A long file scrolls inside the editor", async () => {
+      const lines = Array.from({ length: 200 }, (_, n) => `KEY_${n}=value`);
+      await editor.fill(`${lines.join("\n")}\nLONG=${"0123456789".repeat(40)}`);
+      expect(await pageOverflow()).toBe(0);
+      const editorBox = (await page.getByTestId("env-editor").boundingBox())!;
+      // 24px of page padding under it.
+      expect(Math.round(editorBox.y + editorBox.height)).toBe(900 - 24);
+    });
+    await step(
+      "In a low window it shrinks to 192px, keeps its bar and the page scrolls",
+      async () => {
+        await page.setViewportSize({ width: 1280, height: 360 });
+        await expect.poll(areaHeight).toBe(192);
+        expect(await pageOverflow()).toBeGreaterThan(0);
+        const frame = (await page.getByTestId("env-editor").boundingBox())!;
+        const barBox = (await bar.boundingBox())!;
+        expect(barBox.y + barBox.height).toBeLessThan(frame.y + frame.height);
+        await page.setViewportSize({ width: 1280, height: 900 });
+      },
+    );
+    const full = await areaHeight();
+    await step("Drag the bar up by 200px", async () => {
+      const box = (await bar.boundingBox())!;
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x, y - 200, { steps: 5 });
+      await page.mouse.up();
+      expect(await areaHeight()).toBeCloseTo(full - 200, 0);
+    });
+    await step("The whole editor gets shorter with it", async () => {
+      const editorBox = (await page.getByTestId("env-editor").boundingBox())!;
+      expect(Math.round(editorBox.y + editorBox.height)).toBe(900 - 24 - 200);
+    });
+    await step(
+      "Turn Wrap lines off: a long line runs off the side",
+      async () => {
+        const sideways = () =>
+          area.evaluate((element) => element.scrollWidth - element.clientWidth);
+        expect(await sideways()).toBe(0);
+        await page.getByRole("button", { name: "Wrap lines" }).click();
+        expect(await sideways()).toBeGreaterThan(0);
+      },
+    );
+    await step("Reload: the height and Wrap lines are remembered", async () => {
+      page.once("dialog", (leave) => void leave.accept());
+      await openEditor();
+      expect(await areaHeight()).toBeCloseTo(full - 200, 0);
+      await expect(
+        page.getByRole("button", { name: "Wrap lines" }),
+      ).toHaveAttribute("aria-pressed", "false");
+    });
+    await step("Double-click the bar: it fits its text again", async () => {
+      await bar.dblclick();
+      expect(await areaHeight()).toBe(192);
+    });
+  },
+);
+
+test(
+  "the .env editor shows its answers in a tall editor and in a low window",
+  {
+    tag: "@secrets",
+    annotation: about(
+      "Saving with the keyboard from the end of a tall editor brings the summary into view and gives it the focus, and Back to editing puts the focus back in the text. In a low window the page grows for the list of problems, so none of it is cut off inside the editor.",
+    ),
+  },
+  async ({ page }) => {
+    const env = await app.make.environment();
+    await app.make.secret(env, "EXISTING_KEY");
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await app.signIn(page);
+    await confirmPasswordWhenAsked(page);
+    const editor = page.getByRole("textbox", { name: "Edit .env content" });
+    const summary = page.getByRole("region", { name: "Summary of changes" });
+    const bar = page.getByRole("separator", { name: "Editor height" });
+    const lines = Array.from({ length: 200 }, (_, n) => `KEY_${n}=value`);
+
+    await step("Open a 1400px tall editor and go to its end", async () => {
+      await page.goto(secretsUrl(env));
+      await page.evaluate(() =>
+        localStorage.setItem("dopbase.editor", '{"wrap":true,"height":1400}'),
+      );
+      await page.reload();
+      await page.getByRole("radio", { name: "Editor" }).click();
+      await editor.fill(lines.join("\n"));
+      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+      expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(400);
+    });
+    await step(
+      "Ctrl+S: the summary is on screen and has the focus",
+      async () => {
+        await page.keyboard.press("ControlOrMeta+s");
+        await expect(summary).toBeFocused();
+        // Checked again once it has finished sliding open.
+        await expect(page.locator("[data-expanding]")).toHaveCount(0);
+        const box = (await summary.boundingBox())!;
+        expect(box.y).toBeGreaterThanOrEqual(0);
+        expect(box.y).toBeLessThan(900);
+      },
+    );
+    await step("Back to editing: the text has the focus again", async () => {
+      await summary.getByRole("button", { name: "Back to editing" }).click();
+      await expect(editor).toBeFocused();
+    });
+    /** Drags the bar up by 200px, from `below` px under its visible part. */
+    const dragUp = async (below: number) => {
+      const box = (await bar.boundingBox())!;
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height + below;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x, y - 200, { steps: 5 });
+      const moved = (await bar.boundingBox())!.y - box.y;
+      await page.mouse.up();
+      return moved;
+    };
+    await step(
+      "Drag the bar at the end of the page: it stays with the pointer",
+      async () => {
+        await page.evaluate(() =>
+          window.scrollTo(0, document.body.scrollHeight),
+        );
+        expect(Math.abs((await dragUp(-5)) + 200)).toBeLessThan(3);
+      },
+    );
+    await step("A press 6px under the bar drags it too", async () => {
+      expect(Math.abs((await dragUp(6)) + 200)).toBeLessThan(3);
+    });
+    await step(
+      "Eight problems in a 600px window: the page grows for them",
+      async () => {
+        await bar.dblclick();
+        await page.setViewportSize({ width: 1280, height: 600 });
+        const broken = Array.from({ length: 8 }, (_, n) => `broken ${n}`);
+        await editor.fill([...lines, ...broken].join("\n"));
+        await expect(page.getByTestId("env-editor-issues")).toContainText(
+          "Line 208",
+        );
+        await expect(page.locator("[data-expanding]")).toHaveCount(0);
+        const frame = await page
+          .getByTestId("env-editor")
+          .evaluate((element) => ({
+            shown: element.clientHeight,
+            content: element.scrollHeight,
+            bottom: element.getBoundingClientRect().bottom + window.scrollY,
+            page: document.documentElement.scrollHeight,
+          }));
+        expect(frame.shown).toBe(frame.content);
+        expect(frame.page).toBeGreaterThan(600);
+        // 24px of page padding under it.
+        expect(Math.round(frame.page - frame.bottom)).toBe(24);
+      },
+    );
+  },
+);
+
+for (const [count, text] of [
+  [24, "the text it waits for"],
+  [60, "the window when the text is longer"],
+] as const)
+  test(
+    `the .env editor's placeholder is about as tall as ${text}`,
+    {
+      tag: "@secrets",
+      annotation: about(
+        "While the secrets of a big environment load, the placeholder already has about the height the editor takes, so the page doesn't jump. Like the editor, it stops at the end of the window.",
+      ),
+    },
+    async ({ page }) => {
+      const env = await app.make.environment();
+      await Promise.all(
+        Array.from({ length: count }, (_, n) =>
+          app.make.secret(env, `KEY_${n}`),
+        ),
+      );
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await app.signIn(page);
+      await confirmPasswordWhenAsked(page);
+      const editor = page.getByTestId("env-editor");
+      let load = () => {};
+      const held = new Promise<void>((resolve) => (load = resolve));
+      await page.route(/\/secrets\/export/, async (route) => {
+        await held;
+        await route.continue();
+      });
+
+      let waiting = 0;
+      await step("Open the Editor view while the values load", async () => {
+        await page.goto(secretsUrl(env));
+        await expect(page.getByTestId("secret-row")).toHaveCount(count);
+        await page.getByRole("radio", { name: "Editor" }).click();
+        const placeholder = page.getByTestId("env-editor-skeleton");
+        const box = (await placeholder.boundingBox())!;
+        waiting = box.height;
+        expect(box.y + box.height).toBeLessThanOrEqual(900);
+        expect(waiting).toBeGreaterThan(400);
+      });
+      await step(
+        "The editor takes the same height, within a line",
+        async () => {
+          load();
+          await expect(editor).toBeVisible();
+          const loaded = (await editor.boundingBox())!.height;
+          expect(Math.abs(loaded - waiting)).toBeLessThan(20);
+        },
+      );
+    },
+  );
+
+test(
   "open a long key's name, copy it, or copy the names of the picked keys",
   {
     tag: "@secrets",
@@ -846,6 +1135,130 @@ test(
         bytes: 32,
       });
       expect(JSON.stringify(events)).not.toContain(first);
+    });
+  },
+);
+
+test(
+  "Tab stays inside a sheet or dialog, and closing returns to what opened it",
+  {
+    tag: "@secrets",
+    annotation: about(
+      "Tab and Shift+Tab go around inside the Generate sheet and the Edit dialog and never reach the page behind. Escape returns the focus to the Generate button, or to the actions button of the row.",
+    ),
+  },
+  async ({ page }) => {
+    const env = await app.make.environment();
+    await app.make.secret(env, "EXISTING_KEY");
+    await app.signIn(page);
+    await confirmPasswordWhenAsked(page);
+
+    /** Tabs both ways, more often than the box has controls. */
+    const tabAround = async (box: Locator) => {
+      const inside = box.locator(":focus");
+      for (const key of ["Tab", "Shift+Tab"])
+        for (let press = 0; press < 25; press++) {
+          await page.keyboard.press(key);
+          await expect(inside, `${key} ${press + 1}`).toHaveCount(1);
+        }
+    };
+
+    await step("Tab goes around in the Generate sheet", async () => {
+      await page.goto(secretsUrl(env));
+      await page.getByRole("radio", { name: "Editor" }).click();
+      await page.getByRole("button", { name: "Generate" }).click();
+      const sheet = dialog(page, "Generate a value");
+      await expect(sheet).toBeFocused();
+      await tabAround(sheet);
+    });
+    await step("Escape returns to the Generate button", async () => {
+      await page.keyboard.press("Escape");
+      await expect(
+        page.getByRole("button", { name: "Generate" }),
+      ).toBeFocused();
+    });
+    await step("Tab goes around in the Edit dialog", async () => {
+      await page.getByRole("radio", { name: "Table" }).click();
+      await chooseAction(page, "Actions for EXISTING_KEY", "Edit value");
+      const edit = dialog(page, "Update secret");
+      await expect(edit).toBeFocused();
+      await tabAround(edit);
+    });
+    await step("Escape returns to the row's actions button", async () => {
+      await page.keyboard.press("Escape");
+      await expect(
+        page.getByRole("button", { name: "Actions for EXISTING_KEY" }),
+      ).toBeFocused();
+    });
+  },
+);
+
+test(
+  "generate a password in the .env editor and save it",
+  {
+    tag: "@secrets",
+    annotation: about(
+      "Generate in the Editor view makes a password in the browser. Before a line is picked it can only be copied. Insert puts it at the caret and undo takes it out, a length under 16 is refused, and after Save and Apply changes, Reveal shows the same value.",
+    ),
+  },
+  async ({ page }) => {
+    const env = await app.make.environment();
+    await app.make.secret(env, "EXISTING_KEY");
+    await app.signIn(page);
+    await confirmPasswordWhenAsked(page);
+    const editor = page.getByRole("textbox", { name: "Edit .env content" });
+    const sheet = dialog(page, "Generate a value");
+    const value = sheet.getByTestId("generator-value");
+    let draft = "";
+    let password = "";
+
+    await step("Open the Editor view and click Generate", async () => {
+      await page.goto(secretsUrl(env));
+      await page.getByRole("radio", { name: "Editor" }).click();
+      await expect(editor).toHaveValue(/EXISTING_KEY=/);
+      await page.getByRole("button", { name: "Generate" }).click();
+    });
+    await step("No line is picked yet: Insert is off, Copy works", async () => {
+      await expect(value).toHaveText(/^\S{32}$/);
+      await expect(sheet.getByTestId("generator-insert")).toBeDisabled();
+      await expect(sheet.getByTestId("generator-copy")).toBeEnabled();
+      await sheet.getByRole("button", { name: "Close" }).click();
+    });
+    await step("Add SMTP_PASSWORD= on line 2 and click Generate", async () => {
+      draft = `${(await editor.inputValue()).trimEnd()}\nSMTP_PASSWORD=`;
+      await editor.fill(draft);
+      await page.getByRole("button", { name: "Generate" }).click();
+    });
+    await step("A length of 8 is refused, 40 makes a password", async () => {
+      await sheet.getByLabel("Length").fill("8");
+      await expect(value).toHaveText("");
+      await expect(sheet.getByTestId("generator-insert")).toBeDisabled();
+      await sheet.getByLabel("Length").fill("40");
+      await expect(value).toHaveText(/^\S{40}$/);
+      password = (await value.textContent()) ?? "";
+      app.secrets.add(password);
+    });
+    await step("Insert at line 2", async () => {
+      await sheet.getByRole("button", { name: "Insert at line 2" }).click();
+      await expect(sheet).toBeHidden();
+      await expect(editor).toHaveValue(`${draft}${password}`);
+      await expect(editor).toBeFocused();
+    });
+    await step("Undo takes the password out, redo puts it back", async () => {
+      await editor.press("ControlOrMeta+z");
+      await expect(editor).toHaveValue(draft);
+      await editor.press("ControlOrMeta+Shift+z");
+      await expect(editor).toHaveValue(`${draft}${password}`);
+    });
+    await step("Save and apply the changes", async () => {
+      await page.getByRole("button", { name: "Save", exact: true }).click();
+      await page.getByRole("button", { name: "Apply changes" }).click();
+      await expect(page.getByTestId("env-editor-diff")).toBeHidden();
+    });
+    await step("Back in the table, Reveal shows the same value", async () => {
+      await page.getByRole("radio", { name: "Table" }).click();
+      await page.getByRole("button", { name: "Reveal SMTP_PASSWORD" }).click();
+      await expectRevealed(page, password);
     });
   },
 );

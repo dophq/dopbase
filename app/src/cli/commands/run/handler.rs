@@ -8,7 +8,9 @@ use crate::cli::{
   client::{self, ApiClient, Credential, CredentialSource},
   local_config::{self, EnvironmentSelection, ResolvedServer},
 };
-use crate::constants::{config::ENV_RUN_ENVIRONMENT, tokens::RUNNER_TOKEN_PREFIX};
+use crate::constants::{
+  config::ENV_RUN_ENVIRONMENT, errors::ENVIRONMENT_NOT_FOUND, tokens::RUNNER_TOKEN_PREFIX,
+};
 use anyhow::{Result, bail};
 use std::{collections::HashMap, env};
 
@@ -75,7 +77,7 @@ pub(crate) async fn execute(
         reqwest::StatusCode::UNAUTHORIZED
       ))
     }
-    Err(error) if error.to_string().contains("ENVIRONMENT_NOT_FOUND") => {
+    Err(error) if client::coded_message(&error, ENVIRONMENT_NOT_FOUND).is_some() => {
       match chosen.as_ref().filter(|chosen| chosen.is_saved()) {
         Some(selection)
           if matches!(

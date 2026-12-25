@@ -2,6 +2,7 @@ mod args;
 mod client;
 mod commands;
 mod dotenv;
+mod failure;
 mod local_config;
 mod output;
 mod project_config;

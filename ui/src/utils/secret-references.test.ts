@@ -136,6 +136,27 @@ describe("insertReference", () => {
       caret: 10,
     });
   });
+
+  it("replaces the whole name when the caret is inside a finished reference", () => {
+    expect(insertReference("a ${user} b", 5, 2, "user_id")).toEqual({
+      text: "a ${user_id} b",
+      caret: 12,
+    });
+  });
+
+  it("keeps the fallback of the reference it renames", () => {
+    expect(insertReference("${port:-5432}", 4, 0, "DB_PORT")).toEqual({
+      text: "${DB_PORT:-5432}",
+      caret: 9,
+    });
+  });
+
+  it("leaves text after an unfinished reference alone", () => {
+    expect(insertReference("${DB_host", 5, 0, "DB_USER")).toEqual({
+      text: "${DB_USER}host",
+      caret: 10,
+    });
+  });
 });
 
 describe("closestKey", () => {
@@ -158,8 +179,29 @@ describe("renameReference", () => {
         "${DB_PASSWORD} ${DB_PASSWORD:-x} ${OTHER}",
         "DB_PASSWORD",
         "DB_PASS",
-      ),
+        0,
+      ).text,
     ).toBe("${DB_PASS} ${DB_PASSWORD:-x} ${OTHER}");
+  });
+
+  // `|` is the caret.
+  it.each([
+    ["before every reference", "a|=${OLD}", "a|=${LONGER}"],
+    ["right in front of one", "a=|${OLD}", "a=|${LONGER}"],
+    ["inside one", "a=${O|LD}b", "a=${LONGER}|b"],
+    ["right after one", "a=${OLD}|b", "a=${LONGER}|b"],
+    ["between two", "${OLD}x|y${OLD}", "${LONGER}x|y${LONGER}"],
+    ["after two", "${OLD}${OLD}x|y", "${LONGER}${LONGER}x|y"],
+  ])("keeps a caret %s on its text", (_, before, after) => {
+    const renamed = renameReference(
+      before.replace("|", ""),
+      "OLD",
+      "LONGER",
+      before.indexOf("|"),
+    );
+    expect(
+      `${renamed.text.slice(0, renamed.caret)}|${renamed.text.slice(renamed.caret)}`,
+    ).toBe(after);
   });
 });
 

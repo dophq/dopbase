@@ -1,15 +1,11 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, useId, watch } from "vue";
+import { computed, ref, useId } from "vue";
 import ReferenceSuggestions from "./ReferenceSuggestions.vue";
-import { useAnchoredPopup } from "~/composable/anchored-popup";
+import { useKeySuggestions } from "~/composable/key-suggestions";
 import {
   closestKey,
-  insertReference,
-  openReferenceAt,
   referenceSegments,
-  renameReference,
   splitSegmentsAt,
-  suggestKeys,
   unknownReferences,
 } from "~/utils/secret-references";
 import { DbExpand } from "~/components/ui";
@@ -23,7 +19,7 @@ import { DbExpand } from "~/components/ui";
  *
  * A transparent textarea sits over a coloured copy of its text, the way
  * `EnvFileEditor` does it. Both share the same font, size and padding, so
- * they wrap the same. Presentation-only: the parent owns the value.
+ * `code-wrap` makes them wrap the same. Presentation-only: the parent owns the value.
  */
 const props = withDefaults(
   defineProps<{
@@ -49,8 +45,9 @@ const props = withDefaults(
 const emit = defineEmits<{ "update:modelValue": [value: string] }>();
 
 const id = useId();
-const listId = `${id}-suggestions`;
 const textarea = ref<HTMLTextAreaElement | null>(null);
+const marker = ref<HTMLElement | null>(null);
+const popup = ref<HTMLElement | null>(null);
 
 const keySet = computed(() => new Set(props.keys));
 const segments = computed(() =>
@@ -62,94 +59,36 @@ const unknown = computed(() =>
     .map((name) => ({ name, closest: closestKey(name, props.keys) })),
 );
 
-/* Suggestions follow the caret. Escape hides them until the text changes. */
-const caret = ref(0);
-const focused = ref(false);
-const dismissed = ref(false);
-const active = ref(0);
-
-const open = computed(() => {
-  if (!focused.value || dismissed.value) return null;
-  return openReferenceAt(props.modelValue, caret.value);
+const {
+  caret,
+  active,
+  suggestions,
+  listOpen,
+  listId,
+  popupStyle,
+  onCaretMove,
+  onFocus,
+  onBlur,
+  onInput,
+  onListKey,
+  pick,
+  useKey,
+} = useKeySuggestions({
+  textarea,
+  marker,
+  popup,
+  text: () => props.modelValue,
+  keys: () => props.keys,
+  change: (text) => emit("update:modelValue", text),
 });
-const suggestions = computed(() =>
-  open.value ? suggestKeys(open.value.typed, props.keys) : [],
-);
-const showList = computed(() => suggestions.value.length > 0);
 
-/* The list floats at the caret: a marker sits there in the coloured copy. */
-const marker = ref<HTMLElement | null>(null);
-const popup = ref<HTMLElement | null>(null);
-const { style: popupStyle, place } = useAnchoredPopup(marker, popup, showList);
 const split = computed(() =>
-  showList.value ? splitSegmentsAt(segments.value, caret.value) : null,
+  listOpen.value ? splitSegmentsAt(segments.value, caret.value) : null,
 );
-watch([showList, caret, () => props.modelValue], () => place(), {
-  flush: "post",
-});
-
-function track(): void {
-  const el = textarea.value;
-  if (!el) return;
-  caret.value = el.selectionStart;
-  if (active.value >= suggestions.value.length) active.value = 0;
-}
-
-function onInput(event: Event): void {
-  const el = event.target as HTMLTextAreaElement;
-  dismissed.value = false;
-  active.value = 0;
-  emit("update:modelValue", el.value);
-  caret.value = el.selectionStart;
-}
-
-async function setText(text: string, at: number): Promise<void> {
-  emit("update:modelValue", text);
-  await nextTick();
-  const el = textarea.value;
-  if (!el) return;
-  el.focus();
-  el.setSelectionRange(at, at);
-  caret.value = at;
-}
-
-function pick(key: string): void {
-  const reference = open.value;
-  if (!reference) return;
-  const next = insertReference(
-    props.modelValue,
-    caret.value,
-    reference.from,
-    key,
-  );
-  active.value = 0;
-  void setText(next.text, next.caret);
-}
 
 function onKeydown(event: KeyboardEvent): void {
-  if (!showList.value) return;
-  const count = suggestions.value.length;
-  if (event.key === "ArrowDown") {
-    event.preventDefault();
-    active.value = (active.value + 1) % count;
-  } else if (event.key === "ArrowUp") {
-    event.preventDefault();
-    active.value = (active.value - 1 + count) % count;
-  } else if (event.key === "Enter" || event.key === "Tab") {
-    event.preventDefault();
-    const key = suggestions.value[active.value];
-    if (key) pick(key);
-  } else if (event.key === "Escape") {
-    // Closes the list, not the dialog around it.
-    event.preventDefault();
-    event.stopPropagation();
-    dismissed.value = true;
-  }
-}
-
-function useKey(from: string, to: string): void {
-  const text = renameReference(props.modelValue, from, to);
-  void setText(text, textarea.value?.selectionStart ?? text.length);
+  // Escape closes the list, not the dialog around it.
+  if (onListKey(event) && event.key === "Escape") event.stopPropagation();
 }
 </script>
 
@@ -171,7 +110,7 @@ function useKey(from: string, to: string): void {
           <!-- The coloured copy. It sets the height; the textarea covers it. -->
           <div
             aria-hidden="true"
-            class="value-text min-h-[7.25rem] whitespace-pre-wrap break-words pb-2.5 pl-3.5 pr-3.5 pt-1 font-mono text-base leading-relaxed text-ink-strong sm:text-xs"
+            class="value-text code-wrap min-h-[7.25rem] whitespace-pre-wrap break-words pb-2.5 pl-3.5 pt-1 font-mono text-base leading-relaxed text-ink-strong sm:text-xs"
             data-testid="secret-value-overlay">
             <template v-if="split"
               ><span
@@ -219,28 +158,25 @@ function useKey(from: string, to: string): void {
             autocapitalize="off"
             autocomplete="off"
             aria-autocomplete="list"
-            :aria-controls="showList ? listId : undefined"
+            :aria-controls="listOpen ? listId : undefined"
             :aria-activedescendant="
-              showList ? `${listId}-${active}` : undefined
+              listOpen ? `${listId}-${active}` : undefined
             "
-            class="value-text absolute inset-0 h-full w-full resize-none overflow-hidden bg-transparent pb-2.5 pl-3.5 pr-3.5 pt-1 font-mono text-base leading-relaxed text-transparent caret-ink-strong outline-none selection:bg-accent-soft placeholder:text-ink-faint disabled:cursor-default sm:text-xs"
+            class="value-text code-wrap absolute inset-0 h-full w-full resize-none overflow-hidden bg-transparent pb-2.5 pl-3.5 pt-1 font-mono text-base leading-relaxed text-transparent caret-ink-strong outline-none selection:bg-accent-soft placeholder:text-ink-faint disabled:cursor-default sm:text-xs"
             @input="onInput"
             @keydown="onKeydown"
-            @keyup="track"
-            @click="track"
-            @select="track"
-            @focus="
-              focused = true;
-              track();
-            "
-            @blur="focused = false" />
+            @keyup="onCaretMove"
+            @click="onCaretMove"
+            @select="onCaretMove"
+            @focus="onFocus"
+            @blur="onBlur" />
         </div>
       </div>
     </div>
 
     <Teleport to="body">
       <div
-        v-if="showList"
+        v-if="listOpen"
         ref="popup"
         class="fixed z-[55] w-80 max-w-[calc(100vw-1rem)]"
         :style="popupStyle">
@@ -268,7 +204,8 @@ function useKey(from: string, to: string): void {
             <button
               v-if="entry.closest"
               type="button"
-              class="cursor-pointer text-accent-strong underline underline-offset-2"
+              :disabled="disabled"
+              class="cursor-pointer text-accent-strong underline underline-offset-2 disabled:cursor-default disabled:opacity-50"
               @click="useKey(entry.name, entry.closest)">
               Use {{ entry.closest }}
             </button>
@@ -290,5 +227,7 @@ function useKey(from: string, to: string): void {
 <style scoped>
 .value-text {
   font-variant-ligatures: none;
+  --code-left: 0.875rem;
+  --code-right: 0.875rem;
 }
 </style>

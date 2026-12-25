@@ -13,14 +13,15 @@ This is the official Dopbase Docker image. The server, the CLI, and the Admin UI
 
 | Tag               | Dopbase version | Platforms                    |
 | ----------------- | --------------- | ---------------------------- |
-| `0.2.5`, `latest` | 0.2.5           | `linux/amd64`, `linux/arm64` |
+| `0.2.6`, `latest` | 0.2.6           | `linux/amd64`, `linux/arm64` |
+| `0.2.5`           | 0.2.5           | `linux/amd64`, `linux/arm64` |
 | `0.2.4`           | 0.2.4           | `linux/amd64`, `linux/arm64` |
 | `0.2.3`           | 0.2.3           | `linux/amd64`, `linux/arm64` |
 | `0.2.2`           | 0.2.2           | `linux/amd64`, `linux/arm64` |
 | `0.2.1`           | 0.2.1           | `linux/amd64`, `linux/arm64` |
 | `0.2.0`           | 0.2.0           | `linux/amd64`, `linux/arm64` |
 
-Pin a version tag in production. `latest` moves to each new release, and a data volume from 0.1.x does not start on 0.2.x (see "Upgrading from 0.1.x" below). A volume that 0.2.1 has opened doesn't start on 0.2.0 again, and one that 0.2.2 has opened doesn't start on 0.2.1. 0.2.3, 0.2.4 and 0.2.5 don't migrate the database, so a volume can move between 0.2.2 and 0.2.5 either way.
+Pin a version tag in production. `latest` moves to each new release, and a data volume from 0.1.x does not start on 0.2.x (see "Upgrading from 0.1.x" below). A volume that 0.2.1 has opened doesn't start on 0.2.0 again, and one that 0.2.2 has opened doesn't start on 0.2.1. Releases 0.2.3 to 0.2.6 don't migrate the database, so a volume can move between 0.2.2 and 0.2.6 either way.
 
 ## Quick start with Docker
 
@@ -33,7 +34,7 @@ docker run -d --name dopbase --init \
   -e DOPBASE_PUBLIC_URL=http://localhost:8840 \
   -p 127.0.0.1:8840:8840 \
   -v dopbase-data:/data \
-  dopbase/dopbase:0.2.5
+  dopbase/dopbase:0.2.6
 ```
 
 On a new volume, Dopbase creates the root account for that email and prints a generated password once. Read it from the startup output:
@@ -51,7 +52,7 @@ If you leave out `DOPBASE_ROOT_EMAIL`, the startup output has a one-time setup l
 ```yaml
 services:
   dopbase:
-    image: dopbase/dopbase:0.2.5
+    image: dopbase/dopbase:0.2.6
     environment:
       DOPBASE_ROOT_EMAIL: root@dopbase.com
       DOPBASE_PUBLIC_URL: http://localhost:8840
@@ -145,9 +146,13 @@ Application logs and audit events record what happened and never the values. The
 
 Read [how Dopbase works](https://dopbase.com/how-it-works) and the [security documentation](https://docs.dopbase.com/security/) for the details.
 
-## New in Dopbase 0.2.5
+## New in Dopbase 0.2.6
 
-Version 0.2.5 makes `dopbase --json admin reset-password EMAIL` set a random password and print it once, with no prompt, so `docker exec dopbase dopbase --json admin reset-password root@dopbase.com` works without `-it`. A single sign-on started on a hostname other than `DOPBASE_PUBLIC_URL` now moves to the public URL first instead of failing at the callback. The startup output no longer has the `Reporting:` line; error reporting works as before. 0.2.5 doesn't migrate the database.
+Version 0.2.6 changes some of the CLI's JSON output, so check scripts that call it through `docker exec`. With `--json`, errors use the server's own code, such as `PROJECT_NOT_FOUND`, instead of `CLI_ERROR`. `dopbase --json backup --output FILE` returns `local_path` instead of `localPath`, and `dopbase --json secret delete` prints the deleted key instead of `null`. `dopbase export` and `dopbase audit export` refuse `--force` without `--output`.
+
+In the Admin UI, the `.env` editor grows with its text and can generate a password, token or key. The first visit downloads less than half as much, because the server compresses the UI's files. On your own machine, `npm install --global dopbase` installs the CLI, and `dopbase init` links a folder to a project that already exists. 0.2.6 doesn't migrate the database.
+
+Version 0.2.5 made `dopbase --json admin reset-password EMAIL` set a random password and print it once, with no prompt, so `docker exec dopbase dopbase --json admin reset-password root@dopbase.com` works without `-it`. A single sign-on started on a hostname other than `DOPBASE_PUBLIC_URL` now moves to the public URL first instead of failing at the callback. The startup output no longer has the `Reporting:` line; error reporting works as before. 0.2.5 doesn't migrate the database.
 
 Version 0.2.4 added native Windows x64 builds with a PowerShell installer, a committed `dopbase.json` that picks the server, project and environment for a repository, and secret values the server generates. `dopbase export --only` sends just the keys you name. The image sends server and Admin UI errors, traces and logs to Dopbase's Sentry; set `DOPBASE_ERROR_REPORTING=false` to turn that off. On the CLI, `dopbase client connect` is now `dopbase connect` and `DOPBASE_URL` is now `DOPBASE_SERVER`. 0.2.4 doesn't migrate the database.
 
@@ -165,7 +170,7 @@ The [changelog](https://github.com/dopbase/dopbase/blob/main/CHANGELOG.md) has t
 
 ## Upgrading from 0.1.x
 
-There is no automatic upgrade from 0.1.x. Dopbase 0.2.x does not start on a 0.1.x data directory, so pulling the new image over an old volume fails. Back up on 0.1.x, start 0.2.5 on an empty volume, and restore the backup there. Follow the [upgrade guide](https://github.com/dopbase/dopbase/blob/main/docs/self-hosting/upgrade-to-0-2.md) step by step.
+There is no automatic upgrade from 0.1.x. Dopbase 0.2.x does not start on a 0.1.x data directory, so pulling the new image over an old volume fails. Back up on 0.1.x, start 0.2.6 on an empty volume, and restore the backup there. Follow the [upgrade guide](https://github.com/dopbase/dopbase/blob/main/docs/self-hosting/upgrade-to-0-2.md) step by step.
 
 ## Image details
 
@@ -174,7 +179,7 @@ There is no automatic upgrade from 0.1.x. Dopbase 0.2.x does not start on a 0.1.
 - User: `dopbase`, UID 10001. The container does not run as root.
 - Port: 8840.
 - Volume: `/data`.
-- Entrypoint: `dopbase`, with `server start` as the default command. `docker run --rm dopbase/dopbase:0.2.5 --version` prints the version.
+- Entrypoint: `dopbase`, with `server start` as the default command. `docker run --rm dopbase/dopbase:0.2.6 --version` prints the version.
 - Health endpoint: `GET /api/v1/health`.
 
 ## Help and security

@@ -14,7 +14,7 @@ import {
 } from "../harness/index.ts";
 import { binaryPath, cleanEnv } from "../harness/server.ts";
 import { pty } from "../harness/terminal.ts";
-import { Proxy, signedInEnv } from "./support.ts";
+import { Proxy, VersionProxy, signedInEnv } from "./support.ts";
 
 const app = useServer();
 
@@ -633,6 +633,89 @@ test(
       });
     } finally {
       await proxy.cut().catch(() => {});
+    }
+  },
+);
+
+test(
+  "run waits for a slow server and still loads live secrets",
+  {
+    tag: "@run",
+    annotation: about(
+      "With a cache at hand and a server that takes 8 seconds to answer, `dopbase run` waits and starts the child with the live value.",
+    ),
+  },
+  async () => {
+    const env = await app.make.environment();
+    await app.make.secret(env, "API_KEY");
+    const token = await runnerToken(env);
+    const proxy = await VersionProxy.start(app.url);
+    try {
+      const ci = await runnerEnv(token, proxy.url);
+      const run = () =>
+        app.cliRaw(["run", "--", ...printVar("API_KEY")], { env: ci }).ok();
+      await step("dopbase run -- … fills the cache", run);
+      const changed = await step(
+        "API_KEY changes, and the server slows down to 8 seconds",
+        async () => {
+          proxy.delayMs = 8_000;
+          return app.make.secret(env, "API_KEY");
+        },
+      );
+      const slow = await step("dopbase run -- … on the slow server", run);
+      await step("The child gets the new value, live", async () => {
+        expect(slow.stdout).toBe(changed);
+        expect(slow.stderr).toContain("source=live");
+      });
+    } finally {
+      await proxy.close();
+    }
+  },
+);
+
+test(
+  "run gives up on a hanging server after 15 seconds and uses the cache",
+  {
+    tag: "@run",
+    annotation: about(
+      "When the server takes the request and never answers, `dopbase run` stops waiting after 15 seconds, says so and starts the child with the cached value.",
+    ),
+  },
+  async () => {
+    test.setTimeout(60_000);
+    const env = await app.make.environment();
+    const value = await app.make.secret(env, "API_KEY");
+    const token = await runnerToken(env);
+    const proxy = await VersionProxy.start(app.url);
+    try {
+      const ci = await runnerEnv(token, proxy.url);
+      const run = () =>
+        app
+          .cliRaw(["run", "--", ...printVar("API_KEY")], {
+            env: ci,
+            timeoutMs: 40_000,
+          })
+          .ok();
+      await step("dopbase run -- … fills the cache", run);
+      const hung = await step(
+        "dopbase run -- … on a server that never answers",
+        async () => {
+          proxy.delayMs = 120_000;
+          return run();
+        },
+      );
+      await step(
+        "It says why, and the child gets the cached value",
+        async () => {
+          expect(hung.stdout).toBe(value);
+          expect(hung.stderr).toContain(
+            `Dopbase at ${proxy.url} did not complete the runtime fetch within 15 seconds. Using encrypted cache fetched at`,
+          );
+          expect(hung.stderr).toContain("source=cache");
+        },
+      );
+    } finally {
+      await proxy.close();
     }
   },
 );

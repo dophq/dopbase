@@ -66,6 +66,27 @@ pub(crate) async fn resolve_environment(
     )
     .await
 }
+
+#[derive(Serialize)]
+struct NewEnvironment<'a> {
+  name: &'a str,
+}
+
+/// Adds an empty environment to a project and returns it.
+pub(crate) async fn create_environment(
+  api: &ApiClient,
+  project: &str,
+  name: &str,
+) -> Result<Value> {
+  api
+    .request(
+      Method::POST,
+      &api_paths::projects::environments(project),
+      Some(serde_json::to_value(NewEnvironment { name })?),
+    )
+    .await
+}
+
 pub(crate) async fn execute(
   command: EnvCommand,
   server: &local_config::ResolvedServer,
@@ -93,13 +114,7 @@ pub(crate) async fn execute(
     EnvCommand::Create { target } => {
       let api = client::human_client(server).await?;
       let (project, name) = target.into_parts();
-      let data = api
-        .request(
-          Method::POST,
-          &api_paths::projects::environments(&project),
-          Some(json!({"name":name})),
-        )
-        .await?;
+      let data = create_environment(&api, &project, &name).await?;
       if json_output {
         output::print_json(&data)?;
       } else {
@@ -293,7 +308,13 @@ async fn clone_environment(
     )
     .await?;
   let secret_count = array_len(&secrets);
-  print_clone_summary(json_output, &resolved_source, &destination, secret_count);
+  if !json_output {
+    output::print_fields(&[
+      ("Source:", resolved_source.clone()),
+      ("Destination:", destination.clone()),
+      ("Secrets:", secret_count.to_string()),
+    ]);
+  }
   prompt::confirm(
     &format!(
       "Clone {} from {resolved_source} to {destination}?",
@@ -303,13 +324,7 @@ async fn clone_environment(
   )?;
   client::ensure_recent_authentication(api).await?;
 
-  let created = api
-    .request(
-      Method::POST,
-      &api_paths::projects::environments(project_id),
-      Some(json!({"name":new_name})),
-    )
-    .await?;
+  let created = create_environment(api, project_id, new_name).await?;
   let destination_id = env_id(&created)?.to_owned();
   let export = api
     .request(Method::POST, &api_paths::secrets::export(source_id), None)
@@ -424,24 +439,6 @@ fn print_environments(
     &empty,
     &format!("{} environment(s)", rows.len()),
   );
-}
-
-fn print_clone_summary(
-  json_output: bool,
-  source: &str,
-  destination: &str,
-  secret_count: usize,
-) {
-  let fields = [
-    ("Source:", source.to_owned()),
-    ("Destination:", destination.to_owned()),
-    ("Secrets:", secret_count.to_string()),
-  ];
-  if json_output {
-    eprintln!("{}", crate::cli::commands::render_fields(&fields));
-  } else {
-    output::print_fields(&fields);
-  }
 }
 
 async fn rollback_clone(

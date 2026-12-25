@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, ref, toRef, watch } from "vue";
+import { computed, nextTick, ref, toRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useSecretsPanelController } from "./SecretsPanel.controller";
 import { COPY_BLOCKED } from "./SecretKeySelection.controller";
 import { useImportSecretsDialogController } from "./ImportSecretsDialog.controller";
 import EnvFileEditor from "./EnvFileEditor.vue";
 import EnvFileEditorSkeleton from "./EnvFileEditorSkeleton.vue";
+import GeneratorSheet from "./GeneratorSheet.vue";
 import FirstRunChecklist from "./FirstRunChecklist.vue";
 import EmptyEnvironmentStart from "./EmptyEnvironmentStart.vue";
 import CopySecretsDialog from "./CopySecretsDialog.vue";
@@ -207,6 +208,7 @@ const discardTarget = ref<PanelView | null>(null);
 watch(environmentIdRef, () => {
   view.value = "table";
   discardTarget.value = null;
+  showGenerator.value = false;
 });
 
 function switchView(next: PanelView): void {
@@ -229,6 +231,41 @@ function confirmDiscardSwitch(): void {
   const next = discardTarget.value;
   discardTarget.value = null;
   if (next !== null) commitSwitch(next);
+}
+
+const editor = ref<InstanceType<typeof EnvFileEditor> | null>(null);
+const showGenerator = ref(false);
+/** The editor line the generated value goes on, read when the sheet opens. */
+const generatorLine = ref<number | null>(null);
+
+function openGenerator(): void {
+  generatorLine.value = editor.value?.insertionLine() ?? null;
+  showGenerator.value = true;
+}
+
+function insertGenerated(value: string): void {
+  showGenerator.value = false;
+  void editor.value?.insertText(value);
+}
+
+const summary = ref<HTMLElement | null>(null);
+
+// The summary opens above the editor, which can be scrolled out of view.
+watch(
+  editorDiff,
+  (diff, before) => {
+    if (!diff || before) return;
+    summary.value?.focus({ preventScroll: true });
+    summary.value?.scrollIntoView({ block: "nearest" });
+  },
+  { flush: "post" },
+);
+
+/** Only this button gives the text its focus back. Typing closes the summary too. */
+async function returnToText(): Promise<void> {
+  backToEditing();
+  await nextTick();
+  editor.value?.focus();
 }
 
 const diffGroups = computed(() => {
@@ -318,7 +355,7 @@ async function confirmDelete(): Promise<void> {
 </script>
 
 <template>
-  <div class="flex flex-col gap-4">
+  <div class="flex flex-1 flex-col gap-4">
     <!-- Sized by its own width, not the window's: the sidebar takes part of
          the window on desktop. Too narrow for one row, the filter or status
          keeps the switch beside it and the actions take the second row. -->
@@ -378,6 +415,14 @@ async function confirmDelete(): Promise<void> {
           </template>
         </div>
         <div v-else class="flex w-full justify-end gap-2 @md:w-auto">
+          <DbButton
+            class="@max-md:flex-1"
+            :disabled="editorSaving || editorContent === null"
+            data-testid="env-editor-generate"
+            @click="openGenerator">
+            <KeyIcon class="h-4 w-4" />
+            Generate
+          </DbButton>
           <DbButton
             variant="ghost"
             class="@max-md:flex-1"
@@ -527,7 +572,10 @@ async function confirmDelete(): Promise<void> {
 
     <!-- Editor view -->
     <template v-else>
-      <EnvFileEditorSkeleton v-if="editorLoading" :subtitle="environmentName" />
+      <EnvFileEditorSkeleton
+        v-if="editorLoading"
+        :subtitle="environmentName"
+        :secret-count="secrets?.length" />
 
       <div v-else-if="editorLoadError" class="flex flex-col items-start gap-3">
         <DbAlert>{{ editorLoadError }}</DbAlert>
@@ -566,7 +614,55 @@ async function confirmDelete(): Promise<void> {
             }}
           </button>
         </DbAlert>
+        <!-- Dry-run confirmation before applying -->
+        <DbExpand gap="1rem">
+          <div
+            v-if="editorDiff"
+            ref="summary"
+            role="region"
+            aria-label="Summary of changes"
+            tabindex="-1"
+            data-testid="env-editor-diff"
+            class="flex flex-col gap-3 rounded-card border border-line bg-panel p-4 focus:outline-none">
+            <div class="flex flex-wrap items-center gap-2">
+              <DbBadge tone="accent">Validate changes is ok</DbBadge>
+              <span class="text-xs text-ink-muted">
+                nothing stored yet, review the effect
+              </span>
+            </div>
+            <div
+              v-for="group in diffGroups"
+              :key="group.label"
+              class="rounded-control border px-3 py-2"
+              :class="diffGroupClasses[group.label]">
+              <p
+                class="mb-1 font-mono text-xs font-semibold uppercase tracking-wide"
+                :class="diffGroupLabelClasses[group.label]">
+                {{ group.label }} ({{ group.keys.length }})
+              </p>
+              <p class="break-words font-mono text-xs text-ink">
+                {{ group.keys.join(", ") || "—" }}
+              </p>
+            </div>
+            <div class="flex flex-wrap items-center justify-end gap-2">
+              <DbButton
+                variant="ghost"
+                :disabled="editorSaving"
+                @click="returnToText">
+                Back to editing
+              </DbButton>
+              <DbButton
+                variant="primary"
+                :loading="editorSaving"
+                data-testid="env-editor-apply"
+                @click="applyDraft">
+                Apply changes
+              </DbButton>
+            </div>
+          </div>
+        </DbExpand>
         <EnvFileEditor
+          ref="editor"
           v-model="editorContent"
           :issues="editorIssues"
           :disabled="editorSaving"
@@ -574,57 +670,21 @@ async function confirmDelete(): Promise<void> {
           :subtitle="environmentName"
           :references="auth.secretReferences"
           :environment-name="environmentName"
-          @save="saveDraft" />
-
-        <DbExpand gap="1rem">
-          <DbAlert v-if="editorError">
-            {{ editorError }}
-          </DbAlert>
-        </DbExpand>
-
-        <!-- Dry-run confirmation before applying -->
-        <div
-          v-if="editorDiff"
-          data-testid="env-editor-diff"
-          class="flex flex-col gap-3 rounded-card border border-line bg-panel p-4">
-          <div class="flex flex-wrap items-center gap-2">
-            <DbBadge tone="accent">Validate changes is ok</DbBadge>
-            <span class="text-xs text-ink-muted">
-              nothing stored yet, review the effect
-            </span>
-          </div>
-          <div
-            v-for="group in diffGroups"
-            :key="group.label"
-            class="rounded-control border px-3 py-2"
-            :class="diffGroupClasses[group.label]">
-            <p
-              class="mb-1 font-mono text-xs font-semibold uppercase tracking-wide"
-              :class="diffGroupLabelClasses[group.label]">
-              {{ group.label }} ({{ group.keys.length }})
-            </p>
-            <p class="break-words font-mono text-xs text-ink">
-              {{ group.keys.join(", ") || "—" }}
-            </p>
-          </div>
-          <div class="flex flex-wrap items-center justify-end gap-2">
-            <DbButton
-              variant="ghost"
-              :disabled="editorSaving"
-              @click="backToEditing">
-              Back to editing
-            </DbButton>
-            <DbButton
-              variant="primary"
-              :loading="editorSaving"
-              data-testid="env-editor-apply"
-              @click="applyDraft">
-              Apply changes
-            </DbButton>
-          </div>
-        </div>
+          @save="saveDraft">
+          <DbExpand>
+            <DbAlert v-if="editorError" class="mt-4">
+              {{ editorError }}
+            </DbAlert>
+          </DbExpand>
+        </EnvFileEditor>
       </template>
     </template>
+
+    <GeneratorSheet
+      :open="showGenerator"
+      :line="generatorLine"
+      @insert="insertGenerated"
+      @close="showGenerator = false" />
 
     <!-- Create / edit secret -->
     <SecretFormDialog

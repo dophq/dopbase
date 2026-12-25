@@ -98,6 +98,7 @@ const emitters = vi.hoisted(
       importDialog?: Emit;
       exportDialog?: Emit;
       editor?: Emit;
+      generator?: Emit;
     },
 );
 const empty = await vi.hoisted(async () => {
@@ -136,13 +137,39 @@ vi.mock("./CopySecretsDialog.vue", async () => {
     }),
   };
 });
+const envEditor = vi.hoisted(() => ({
+  insertionLine: vi.fn<() => number | null>(() => 8),
+  insertText: vi.fn<(text: string) => Promise<void>>(async () => undefined),
+  focus: vi.fn(),
+}));
 vi.mock("./EnvFileEditor.vue", async () => {
   const { defineComponent: define } = await import("vue");
   return {
     default: define({
-      setup(_props, { emit }) {
+      setup(_props, { emit, expose, slots }) {
         emitters.editor = emit as Emit;
-        return () => null;
+        expose(envEditor);
+        return () => slots.default?.();
+      },
+    }),
+  };
+});
+const generator = vi.hoisted(() => ({
+  open: false,
+  line: null as number | null,
+}));
+vi.mock("./GeneratorSheet.vue", async () => {
+  const { defineComponent: define } = await import("vue");
+  return {
+    default: define({
+      props: { open: Boolean, line: { type: Number, default: null } },
+      setup(props, { emit }) {
+        emitters.generator = emit as Emit;
+        return () => {
+          generator.open = props.open;
+          generator.line = props.line;
+          return null;
+        };
       },
     }),
   };
@@ -305,6 +332,9 @@ afterEach(() => {
   controller.revealedResolved.value = null;
   controller.setShowReferences.mockClear();
   controller.editorHiddenFiles.value = [];
+  controller.editorSaving.value = false;
+  envEditor.insertText.mockClear();
+  envEditor.focus.mockClear();
   dropImport.fileError.value = null;
   empty.view.value = "first-run";
   empty.sources.value = [];
@@ -429,6 +459,88 @@ describe("SecretsPanel Editor view", () => {
     expect(
       document.querySelector('[data-testid="secrets-table"]'),
     ).not.toBeNull();
+  });
+});
+
+describe("SecretsPanel generator", () => {
+  const generate = () =>
+    document.querySelector<HTMLButtonElement>(
+      '[data-testid="env-editor-generate"]',
+    );
+
+  async function openEditorView(): Promise<void> {
+    controller.secrets.value = [API_KEY] as never;
+    render();
+    await nextTick();
+    button("Editor")!.click();
+    await nextTick();
+  }
+
+  async function openGenerator(): Promise<void> {
+    await openEditorView();
+    generate()!.click();
+    await nextTick();
+  }
+
+  it("is offered in the Editor view only", async () => {
+    controller.secrets.value = [API_KEY] as never;
+    render();
+    await nextTick();
+    expect(generate()).toBeNull();
+
+    button("Editor")!.click();
+    await nextTick();
+
+    expect(generate()!.disabled).toBe(false);
+  });
+
+  it("opens for the line the caret is on", async () => {
+    await openGenerator();
+
+    expect(generator).toEqual({ open: true, line: 8 });
+  });
+
+  it("puts the value in the editor and closes", async () => {
+    await openGenerator();
+
+    emitters.generator!("insert", "made-in-the-browser");
+    await nextTick();
+
+    expect(envEditor.insertText).toHaveBeenCalledExactlyOnceWith(
+      "made-in-the-browser",
+    );
+    expect(generator.open).toBe(false);
+  });
+
+  it("closes without touching the editor", async () => {
+    await openGenerator();
+
+    emitters.generator!("close");
+    await nextTick();
+
+    expect(generator.open).toBe(false);
+    expect(envEditor.insertText).not.toHaveBeenCalled();
+  });
+
+  it("closes when the environment changes", async () => {
+    await openGenerator();
+
+    environmentId.value = "env_2";
+    await nextTick();
+
+    expect(generator.open).toBe(false);
+  });
+
+  it.each([
+    ["saving", () => (controller.editorSaving.value = true)],
+    ["loading", () => (controller.editorContent.value = null as never)],
+  ])("is off while the draft is %s", async (_, change) => {
+    await openEditorView();
+
+    change();
+    await nextTick();
+
+    expect(generate()!.disabled).toBe(true);
   });
 });
 
@@ -902,6 +1014,30 @@ describe("SecretsPanel everyday actions", () => {
       button("Back to editing")!.click();
 
       expect(controller.backToEditing).toHaveBeenCalledTimes(1);
+    });
+
+    it("moves the focus to the summary when it opens", async () => {
+      const diff = await withSummary();
+
+      expect(document.activeElement).toBe(diff);
+    });
+
+    it("gives the text its focus back on Back to editing", async () => {
+      await withSummary();
+
+      button("Back to editing")!.click();
+      await nextTick();
+
+      expect(envEditor.focus).toHaveBeenCalledOnce();
+    });
+
+    it("leaves the focus alone when typing closes the summary", async () => {
+      await withSummary();
+
+      controller.editorDiff.value = null;
+      await nextTick();
+
+      expect(envEditor.focus).not.toHaveBeenCalled();
     });
   });
 });

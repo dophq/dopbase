@@ -62,6 +62,25 @@ describe("DbMenu", () => {
     expect(menu()).toBeNull();
   });
 
+  it("closes on Tab and lets it go on from the trigger", async () => {
+    const { trigger } = mountMenu();
+    trigger.click();
+    await nextTick();
+    await nextTick();
+
+    const event = new KeyboardEvent("keydown", {
+      key: "Tab",
+      cancelable: true,
+    });
+    document.dispatchEvent(event);
+    // The browser moves on from here once the event is over.
+    expect(document.activeElement).toBe(trigger);
+    expect(event.defaultPrevented).toBe(false);
+    await nextTick();
+
+    expect(menu()).toBeNull();
+  });
+
   it("moves between items with the arrow keys", async () => {
     const { trigger } = mountMenu();
     trigger.click();

@@ -96,11 +96,14 @@ dopbase login
 dopbase init
 ```
 
-`init` validates the file and atomically creates the project, environment, and
-individual secrets. The interactive command asks for `storefront/development`
-and offers to delete `.env` after the import. It then writes a `dopbase.json`
-that links the folder to the new environment. Commit it so the rest of the
-team gets the same link.
+`init` asks for a name such as `storefront/development`. For a new project it
+offers to import `.env`, then creates the project, environment and secrets in
+one step. It writes a `dopbase.json` that links the folder to the new
+environment, and offers to delete `.env`. Commit `dopbase.json` so the rest of
+the team gets the same link.
+
+If the project is already on the server, `dopbase init storefront/development`
+only links the folder.
 
 Clone the first environment when another environment should start with the
 same secrets:

@@ -137,7 +137,7 @@ test(
     await step("With --json the error is a JSON object", async () => {
       const body = JSON.parse(json.stderr);
       expect(body.success).toBe(false);
-      expect(body.error.CLI_ERROR).toContain("PROJECT_NOT_FOUND");
+      expect(Object.keys(body.error)).toEqual(["PROJECT_NOT_FOUND"]);
     });
     const remove = await step(
       `dopbase project delete ${missing} --yes`,

@@ -42,7 +42,7 @@ pub enum TokenCommand {
     #[arg(long)]
     name: Option<String>,
     /// Token role.
-    #[arg(long, default_value = "runner")]
+    #[arg(long, default_value = "runner", value_parser = ["runner"])]
     role: String,
     /// Token lifetime: a whole number followed by h or d. Defaults to 90d;
     /// at most 365d.

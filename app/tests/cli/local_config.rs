@@ -320,6 +320,7 @@ fn no_environment_anywhere_says_how_to_set_one() {
     .unwrap_err()
     .to_string();
   assert!(message.contains("dopbase.json"), "{message}");
+  assert!(message.contains("dopbase init"), "{message}");
   assert!(
     message.contains("dopbase env default <ENVIRONMENT_REF>"),
     "{message}"
@@ -549,10 +550,11 @@ fn an_invalid_server_in_a_project_file_names_the_file() {
   assert!(!output.status.success());
   // Parsed, not searched as text: JSON escapes each `\` in a Windows path.
   let error: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
-  assert_eq!(
-    error["error"]["CLI_ERROR"],
-    format!("invalid server in {}", path.display())
-  );
+  let message = error["error"]["CLI_ERROR"].as_str().unwrap();
+  let reason = message
+    .strip_prefix(&format!("invalid server in {}: ", path.display()))
+    .unwrap_or_else(|| panic!("{message}"));
+  assert!(reason.contains("\"not a url\""), "{message}");
 }
 
 #[test]

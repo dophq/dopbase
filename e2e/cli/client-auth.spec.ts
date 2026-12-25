@@ -529,6 +529,7 @@ test(
     );
     await step("There was no session to end", async () => {
       expect(second.server_session).toBe("not_applicable");
+      expect(second.removed).toBeNull();
       expect(second.authentication).toBe("none");
     });
   },

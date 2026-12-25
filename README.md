@@ -9,13 +9,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/dopbase/dopbase/releases/latest"><img src="https://img.shields.io/github/v/release/dopbase/dopbase?style=flat-square&label=release&color=863BFF" alt="Latest release" /></a>
-  <a href="https://github.com/dopbase/dopbase/releases"><img src="https://img.shields.io/github/downloads/dopbase/dopbase/total?style=flat-square&color=863BFF" alt="Total release downloads" /></a>
-  <a href="https://github.com/dopbase/dopbase/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/dopbase/dopbase/release.yml?style=flat-square&label=release" alt="Release workflow status" /></a>
-  <a href="https://github.com/dopbase/dopbase/actions/workflows/codeql.yml"><img src="https://img.shields.io/github/actions/workflow/status/dopbase/dopbase/codeql.yml?branch=main&style=flat-square&label=CodeQL" alt="CodeQL scan status" /></a>
+  <a href="https://github.com/dophq/dopbase/releases/latest"><img src="https://img.shields.io/github/v/release/dophq/dopbase?style=flat-square&label=release&color=863BFF" alt="Latest release" /></a>
+  <a href="https://github.com/dophq/dopbase/releases"><img src="https://img.shields.io/github/downloads/dophq/dopbase/total?style=flat-square&color=863BFF" alt="Total release downloads" /></a>
+  <a href="https://github.com/dophq/dopbase/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/dophq/dopbase/release.yml?style=flat-square&label=release" alt="Release workflow status" /></a>
+  <a href="https://github.com/dophq/dopbase/actions/workflows/codeql.yml"><img src="https://img.shields.io/github/actions/workflow/status/dophq/dopbase/codeql.yml?branch=main&style=flat-square&label=CodeQL" alt="CodeQL scan status" /></a>
   <a href="https://sonarcloud.io/summary/new_code?id=dophq_dopbase"><img src="https://img.shields.io/sonar/quality_gate/dophq_dopbase?server=https%3A%2F%2Fsonarcloud.io&style=flat-square&label=quality%20gate" alt="SonarQube Cloud quality gate" /></a>
   <a href="https://sonarcloud.io/component_measures?id=dophq_dopbase&metric=coverage"><img src="https://img.shields.io/sonar/coverage/dophq_dopbase?server=https%3A%2F%2Fsonarcloud.io&style=flat-square" alt="Test coverage on SonarQube Cloud" /></a>
-  <a href="./LICENSE"><img src="https://img.shields.io/github/license/dopbase/dopbase?style=flat-square&color=863BFF" alt="Apache 2.0 license" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/github/license/dophq/dopbase?style=flat-square&color=863BFF" alt="Apache 2.0 license" /></a>
   <a href="https://dopbase.com"><img src="https://img.shields.io/badge/website-dopbase.com-863BFF?style=flat-square" alt="Dopbase website" /></a>
   <a href="./docs/guide/quick-start.md"><img src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-863BFF?style=flat-square" alt="Supported platforms: macOS, Linux and Windows" /></a>
   <a href="./docs/guide/quick-start.md"><img src="https://img.shields.io/badge/arch-AMD64%20%7C%20ARM64-863BFF?style=flat-square" alt="Supported architectures: AMD64 and ARM64" /></a>
@@ -36,7 +36,8 @@
 [Dopbase](https://dopbase.com) replaces your `.env` files. Secrets live on your own server or on
 Dopbase Cloud, grouped by project and environment, and `dopbase run` hands
 them to your app when it starts. An AI coding agent gets its own token that
-reaches only the secrets you grant it.
+reaches only the secrets you grant it. To teach Claude Code, Cursor or Codex
+to work this way, [install the Dopbase skill](./docs/guide/coding-agents.md).
 
 > [!IMPORTANT]
 > **Running 0.1.10 or earlier?** 0.2.0 won't start on a 0.1.x data
@@ -87,7 +88,7 @@ reaches only the secrets you grant it.
    and open the setup link it prints to create the root account. The CLI
    talks to this local server by default.
 
-3. Sign in, import your `.env` and run your app from the project folder:
+3. Sign in, set up the project folder and run your app from it:
 
    ```bash
    dopbase login
@@ -95,9 +96,9 @@ reaches only the secrets you grant it.
    dopbase run my-app/development -- npm start
    ```
 
-   `init` asks for a name like `my-app/development` and stores each line of
-   `.env` as an encrypted secret. `run` hands them to your app as environment
-   variables and writes no `.env` file.
+   `init` asks for a name like `my-app/development`, creates it if it's new,
+   and offers to store each line of `.env` as an encrypted secret. `run` hands
+   them to your app as environment variables and writes no `.env` file.
 
 The [quick-start guide](https://docs.dopbase.com/guide/quick-start) covers each step in
 detail, and [server setup](https://docs.dopbase.com/cli/setup) covers setup without a
@@ -128,7 +129,7 @@ The log shows the root account's generated password once, so treat it as
 sensitive. Sign in at http://localhost:8840, then point the CLI at it with
 `dopbase connect http://localhost:8840`. The `dopbase-data` volume holds the
 database and the master key; protect it like the secrets themselves. Pin a
-version tag such as `dopbase/dopbase:0.2.5` in production. Compose,
+version tag such as `dopbase/dopbase:0.2.6` in production. Compose,
 configuration and upgrade notes are on
 [Docker Hub](https://hub.docker.com/r/dopbase/dopbase).
 
@@ -205,9 +206,12 @@ See [server and client](https://docs.dopbase.com/guide/server-client) for the fu
   variables and writes no `.env` file. `--only` narrows that to the keys you
   name. The offline cache it keeps is encrypted, and opening it needs the same
   credential that fetched it.
-- An AI agent token can start at names only. It can list secret names and
-  compare environments, but it is refused when it reads a value or runs a
-  command with secrets. Grants go per project or per environment.
+- An AI agent token reaches what you grant it, per project or per
+  environment: Names only to list secret names and compare environments,
+  Read to reveal values and run commands with them, or Write to change them.
+  A token saved for a folder falls back to your login when it's refused, so
+  use `DOPBASE_TOKEN` where that must not happen. See
+  [AI agent access](./docs/guide/ai-agent-access.md#a-folder-token-falls-back-to-your-login).
 - Application logs and audit events record what happened, never the values.
   The audit log is a hash chain. `dopbase audit verify` stops at the first
   record that was edited, removed, or put out of order and reports where the
@@ -247,7 +251,7 @@ internally; Dopbase has not had an independent security audit yet.
 </p>
 
 <p align="center">
-  <a href="https://github.com/dopbase/dopbase/raw/refs/heads/main/assets/demo-dopbase-1912.mp4">See full demo (MP4 download)</a>
+  <a href="https://github.com/dophq/dopbase/raw/refs/heads/main/assets/demo-dopbase-1912.mp4">See full demo (MP4 download)</a>
 </p>
 
 ## CLI reference
@@ -266,7 +270,7 @@ Commands:
   status   Show the active server, connection state, login, and default environment
   login    Authenticate with the active server
   logout   End the saved login on the server that issued it and remove it
-  init     Create a project, its first environment, and import secrets
+  init     Link this folder to an environment, creating the project if needed
   project  Manage projects (create, list, show, rename, delete)
   env      Manage environments inside a project (create, clone, edit, list, rename, delete)
   secret   Manage secrets in an environment (list, set, get, delete, history, rollback)
@@ -350,7 +354,9 @@ the password prompt before sensitive actions configurable and off by default.
 0.2.4 adds Windows x64 builds with a PowerShell installer, a committed project
 file per repository, and secret values the server generates. 0.2.5 lets
 `dopbase --json admin reset-password` set a generated password without a
-terminal and fixes single sign-on on a second hostname.
+terminal and fixes single sign-on on a second hostname. 0.2.6 puts the CLI on
+npm, lets `dopbase init` link a folder to an existing project, and generates
+values in the `.env` editor.
 
 Every release is described in [CHANGELOG.md](./CHANGELOG.md).
 
@@ -438,10 +444,10 @@ Dopbase is licensed under the [Apache License 2.0](./LICENSE). Attribution infor
 
 ## Community
 
-[GitHub Discussions](https://github.com/dopbase/dopbase/discussions) is the place
+[GitHub Discussions](https://github.com/dophq/dopbase/discussions) is the place
 to ask setup questions, share workflows, give feedback, and discuss feature ideas.
 The welcome post links to tutorials with commands and terminal output.
 
-Use [Issues](https://github.com/dopbase/dopbase/issues/new/choose) for reproducible
+Use [Issues](https://github.com/dophq/dopbase/issues/new/choose) for reproducible
 bugs and agreed implementation work. Report vulnerabilities privately through
 [the security policy](./SECURITY.md).

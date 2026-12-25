@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use clap::{Args, Subcommand};
+use clap::{Args, Command, Subcommand, error::ErrorKind};
 
 #[derive(Subcommand, Debug)]
 pub enum AuditCommand {
@@ -54,6 +54,30 @@ pub enum AuditCommand {
   },
 }
 
+impl AuditCommand {
+  /// Refuses `export --force` without a file.
+  ///
+  /// Clap's `requires` would report it as a missing argument, and the CLI
+  /// answers those with the help page on standard output. That page would
+  /// land in the file an export is redirected to.
+  pub(crate) fn check(&self) -> Result<(), clap::Error> {
+    if let Self::Export {
+      force: true,
+      output: None,
+      ..
+    } = self
+    {
+      // Without its own usage line, the error shows the one for `dopbase`.
+      return Err(
+        Command::new("dopbase")
+          .override_usage("dopbase audit export --output <FILE> --force")
+          .error(ErrorKind::ArgumentConflict, "--force needs --output <FILE>"),
+      );
+    }
+    Ok(())
+  }
+}
+
 /// Filters shared by `audit list` and `audit export`. Names are resolved
 /// to IDs before the audit request is sent.
 #[derive(Args, Debug, Default)]
@@ -67,7 +91,7 @@ pub struct AuditFilters {
   pub project: Option<String>,
 
   /// Only records for this environment (PROJECT/NAME or environment ID).
-  #[arg(long, value_name = "ENVIRONMENT_REF")]
+  #[arg(long = "env", alias = "environment", value_name = "ENVIRONMENT_REF")]
   pub environment: Option<String>,
 
   /// Only records for this actor (email or actor ID).
@@ -106,7 +130,7 @@ fact stands out. Administrators can also review events in the UI.
 const LIST_HELP: &str = "\
 Examples:
   dopbase audit list
-  dopbase audit list --project storefront --environment storefront/production
+  dopbase audit list --project storefront --env storefront/production
   dopbase audit list --action secret.updated --actor admin@dopbase.com --limit 100
   dopbase --json audit list --cursor <CURSOR>
 

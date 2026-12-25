@@ -1,8 +1,15 @@
 pub const AUTHENTICATION_INVALID: &str = "AUTHENTICATION_INVALID";
 pub const AUTHORIZATION_DENIED: &str = "AUTHORIZATION_DENIED";
+/// A failure the CLI found itself. A server's own codes are printed as sent.
+pub const CLI_ERROR: &str = "CLI_ERROR";
+/// The person stopped a prompt.
+pub const CLI_CANCELLED: &str = "CLI_CANCELLED";
+/// The arguments could not be read. Exits with 2, unlike [`CLI_ERROR`].
+pub const CLI_USAGE: &str = "CLI_USAGE";
 pub const CLI_UPGRADE_REQUIRED: &str = "CLI_UPGRADE_REQUIRED";
 pub const DEVICE_ACCESS_DENIED: &str = "DEVICE_ACCESS_DENIED";
 pub const DEVICE_CODE_EXPIRED: &str = "DEVICE_CODE_EXPIRED";
+pub const ENVIRONMENT_NOT_FOUND: &str = "ENVIRONMENT_NOT_FOUND";
 pub const DEVICE_CODE_INVALID: &str = "DEVICE_CODE_INVALID";
 pub const EMAIL_INVALID: &str = "EMAIL_INVALID";
 pub const SSO_CLIENT_INVALID: &str = "SSO_CLIENT_INVALID";
@@ -24,6 +31,7 @@ pub const PASSCODE_INVALID: &str = "PASSCODE_INVALID";
 pub const PASSWORD_LOGIN_DISABLED: &str = "PASSWORD_LOGIN_DISABLED";
 pub const PASSWORD_NOT_SET: &str = "PASSWORD_NOT_SET";
 pub const PASSWORD_REQUIRED: &str = "PASSWORD_REQUIRED";
+pub const PROJECT_NOT_FOUND: &str = "PROJECT_NOT_FOUND";
 pub const RATE_LIMITED: &str = "RATE_LIMITED";
 pub const REQUEST_INVALID: &str = "REQUEST_INVALID";
 pub const RUNNER_TOKEN_REQUIRED: &str = "RUNNER_TOKEN_REQUIRED";

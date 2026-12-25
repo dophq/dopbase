@@ -327,6 +327,10 @@ const config = defineConfig({
               text: "Secret references",
               link: "/guide/secret-references",
             },
+            {
+              text: "Use Dopbase from a coding agent",
+              link: "/guide/coding-agents",
+            },
             { text: "AI agent access", link: "/guide/ai-agent-access" },
             { text: "Single sign-on", link: "/guide/single-sign-on" },
             { text: "Sign in with Google", link: "/guide/sso-google" },

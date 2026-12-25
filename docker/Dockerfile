@@ -27,7 +27,7 @@ WORKDIR /release
 RUN <<EOF
 set -eu
 test -n "$DOPBASE_VERSION"
-base="https://github.com/dopbase/dopbase/releases/download/${DOPBASE_VERSION}"
+base="https://github.com/dophq/dopbase/releases/download/${DOPBASE_VERSION}"
 archive="dopbase_${DOPBASE_VERSION}_linux_${TARGETARCH}.tar.gz"
 curl -fsSL --retry 3 --connect-timeout 10 -o checksums.txt "$base/checksums.txt"
 curl -fsSL --retry 3 --connect-timeout 10 -o "$archive" "$base/$archive"

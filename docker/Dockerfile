@@ -106,7 +106,9 @@ LABEL org.opencontainers.image.title="Dopbase" \
 ENV DOPBASE_HOST=0.0.0.0
 ENV DOPBASE_DATA_DIR=/data
 
-USER dopbase
+# The dopbase user by number: Kubernetes refuses a named user when a pod sets
+# runAsNonRoot, since it can't tell that the name isn't root.
+USER 10001:10001
 WORKDIR /data
 
 EXPOSE 8840

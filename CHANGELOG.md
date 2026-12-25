@@ -2,6 +2,13 @@
 
 All notable changes to Dopbase are documented in this file.
 
+## Unreleased
+
+### Fixed
+
+- The Docker image starts in Kubernetes pods that set `runAsNonRoot: true`
+  without `runAsUser`. It still runs as UID 10001, so volumes keep working.
+
 ## 0.2.6 - 2026-12-25
 
 [Dopbase](https://dopbase.com) 0.2.6 puts the CLI on npm, and `dopbase init`

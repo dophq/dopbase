@@ -5,6 +5,7 @@
 **/node_modules
 **/dist
 app/target
+app/docs
 docs/.vitepress/cache
 docs/.vitepress/dist
 **/coverage

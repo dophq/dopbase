@@ -57,7 +57,8 @@ RUN bun run build:ui
 
 # This checkout, cross-compiled to a static musl binary with clang and lld.
 # The target folder is a cache mount, so later builds only recompile what
-# changed.
+# changed. Each platform has its own, because a build locks the one it uses
+# and a shared one would make the platforms wait for each other.
 FROM --platform=$BUILDPLATFORM rust:${RUST_VERSION}-alpine${ALPINE_VERSION} AS binary-source
 COPY --from=xx / /
 # utoipa-swagger-ui's build script downloads Swagger UI with curl.
@@ -67,8 +68,8 @@ RUN xx-apk add --no-cache musl-dev gcc && xx-cargo --setup-target-triple
 WORKDIR /src
 COPY app ./app
 COPY --from=ui /src/ui/dist ./ui/dist
-RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
-    --mount=type=cache,target=/src/app/target,sharing=locked \
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/src/app/target,id=dopbase-target-${TARGETPLATFORM},sharing=locked \
     xx-cargo build --manifest-path app/Cargo.toml --locked --release \
     && cp "app/target/$(xx-cargo --print-target-triple)/release/dopbase" /dopbase \
     && xx-verify --static /dopbase

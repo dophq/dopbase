@@ -1,6 +1,6 @@
 use app::cli::args::{
-  AdminCommand, AuditCommand, AuditFilters, Cli, Command, ExportArgs, ExportFile, ImportArgs,
-  InitArgs, RunArgs, SecretCommand, ServerCommand,
+  AdminCommand, AuditCommand, AuditFilters, Cli, Command, ExportArgs, ImportArgs, InitArgs,
+  RunArgs, SecretCommand, ServerCommand,
 };
 use app::cli::secret_format::{ExportFormat, SecretFormat};
 use clap::{CommandFactory, Parser, error::ErrorKind};
@@ -1055,10 +1055,8 @@ fn audit_export_parses_its_filters_and_output() {
     cli.command,
     Command::Audit {
       command: AuditCommand::Export {
-        file: ExportFile {
-          output: None,
-          force: false,
-        },
+        output: None,
+        force: false,
         limit: None,
         ..
       }
@@ -1089,7 +1087,8 @@ fn audit_export_parses_its_filters_and_output() {
     Command::Audit {
       command:
         AuditCommand::Export {
-          file: ExportFile { output, force },
+          output,
+          force,
           filters:
             AuditFilters {
               action,

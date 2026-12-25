@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use clap::{ArgMatches, Args, Command, FromArgMatches, Subcommand, error::ErrorKind};
+use clap::{Args, Command, Subcommand, error::ErrorKind};
 
 #[derive(Subcommand, Debug)]
 pub enum AuditCommand {
@@ -37,8 +37,13 @@ pub enum AuditCommand {
   /// Stream audit records as JSON lines to standard output or a file.
   #[command(after_help = EXPORT_HELP)]
   Export {
-    #[command(flatten)]
-    file: ExportFile,
+    /// Write the export to a file instead of standard output.
+    #[arg(short, long, value_name = "FILE")]
+    output: Option<PathBuf>,
+
+    /// Overwrite the output file if it already exists.
+    #[arg(long)]
+    force: bool,
 
     #[command(flatten)]
     filters: AuditFilters,
@@ -49,32 +54,19 @@ pub enum AuditCommand {
   },
 }
 
-/// The file `audit export` writes, or standard output without one.
-///
-/// Clap's `requires` would report `--force` alone as a missing argument, and
-/// the CLI answers those with the help page on standard output. That page
-/// would land in the file an export is redirected to.
-#[derive(Debug, PartialEq, Eq)]
-pub struct ExportFile {
-  pub output: Option<PathBuf>,
-  pub force: bool,
-}
-
-#[derive(Args)]
-struct ExportFileArguments {
-  /// Write the export to a file instead of standard output.
-  #[arg(short, long, value_name = "FILE")]
-  output: Option<PathBuf>,
-
-  /// Overwrite the output file if it already exists.
-  #[arg(long)]
-  force: bool,
-}
-
-impl FromArgMatches for ExportFile {
-  fn from_arg_matches(matches: &ArgMatches) -> Result<Self, clap::Error> {
-    let ExportFileArguments { output, force } = ExportFileArguments::from_arg_matches(matches)?;
-    if force && output.is_none() {
+impl AuditCommand {
+  /// Refuses `export --force` without a file.
+  ///
+  /// Clap's `requires` would report it as a missing argument, and the CLI
+  /// answers those with the help page on standard output. That page would
+  /// land in the file an export is redirected to.
+  pub(crate) fn check(&self) -> Result<(), clap::Error> {
+    if let Self::Export {
+      force: true,
+      output: None,
+      ..
+    } = self
+    {
       // Without its own usage line, the error shows the one for `dopbase`.
       return Err(
         Command::new("dopbase")
@@ -82,25 +74,7 @@ impl FromArgMatches for ExportFile {
           .error(ErrorKind::ArgumentConflict, "--force needs --output <FILE>"),
       );
     }
-    Ok(Self { output, force })
-  }
-
-  fn update_from_arg_matches(
-    &mut self,
-    matches: &ArgMatches,
-  ) -> Result<(), clap::Error> {
-    *self = Self::from_arg_matches(matches)?;
     Ok(())
-  }
-}
-
-impl Args for ExportFile {
-  fn augment_args(command: Command) -> Command {
-    ExportFileArguments::augment_args(command)
-  }
-
-  fn augment_args_for_update(command: Command) -> Command {
-    ExportFileArguments::augment_args_for_update(command)
   }
 }
 

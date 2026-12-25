@@ -18,7 +18,7 @@ use crate::{
 
 pub use access::AccessArgs;
 pub use admin::AdminCommand;
-pub use audit::{AuditCommand, AuditFilters, ExportFile};
+pub use audit::{AuditCommand, AuditFilters};
 pub use auth::LoginArgs;
 pub use backup::BackupArgs;
 pub use cache::CacheCommand;
@@ -110,7 +110,7 @@ impl Cli {
 
   pub fn parse_with_help() -> Self {
     let arguments = std::env::args_os().collect::<Vec<_>>();
-    match Self::try_parse_from(arguments.clone()) {
+    match Self::try_parse_from(arguments.clone()).and_then(Self::checked) {
       Ok(cli) => cli,
       Err(error) if error.kind() == ErrorKind::DisplayVersion => Self::exit_with_version(),
       // Help the user asked for exits with 0 and stays text.
@@ -133,6 +133,14 @@ impl Cli {
       }
       Err(error) => error.exit(),
     }
+  }
+
+  /// Applies the rules between arguments that clap can't report well.
+  fn checked(self) -> Result<Self, clap::Error> {
+    if let Command::Audit { command } = &self.command {
+      command.check()?;
+    }
+    Ok(self)
   }
 
   fn exit_with_version() -> ! {

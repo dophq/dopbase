@@ -1,6 +1,6 @@
 use std::{io::Write, path::Path};
 
-use super::{AuditCommand, AuditFilters, ExportFile};
+use super::{AuditCommand, AuditFilters};
 use crate::cli::commands::environment;
 use crate::cli::{
   client::{self, ApiClient},
@@ -56,7 +56,8 @@ pub(crate) async fn execute(
       Ok(if ok { 0 } else { 2 })
     }
     AuditCommand::Export {
-      file: ExportFile { output, force },
+      output,
+      force,
       filters,
       limit,
     } => {

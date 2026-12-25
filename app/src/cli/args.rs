@@ -18,7 +18,7 @@ use crate::{
 
 pub use access::AccessArgs;
 pub use admin::AdminCommand;
-pub use audit::{AuditCommand, AuditFilters};
+pub use audit::{AuditCommand, AuditFilters, ExportFile};
 pub use auth::LoginArgs;
 pub use backup::BackupArgs;
 pub use cache::CacheCommand;

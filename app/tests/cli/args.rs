@@ -1,6 +1,6 @@
 use app::cli::args::{
-  AdminCommand, AuditCommand, AuditFilters, Cli, Command, ExportArgs, ImportArgs, InitArgs,
-  RunArgs, SecretCommand, ServerCommand,
+  AdminCommand, AuditCommand, AuditFilters, Cli, Command, ExportArgs, ExportFile, ImportArgs,
+  InitArgs, RunArgs, SecretCommand, ServerCommand,
 };
 use app::cli::secret_format::{ExportFormat, SecretFormat};
 use clap::{CommandFactory, Parser, error::ErrorKind};
@@ -750,20 +750,26 @@ fn audit_filters_still_accept_the_old_environment_flag() {
 
 #[test]
 fn exports_refuse_force_without_an_output_file() {
-  for (arguments, kind) in [
+  // Both can be redirected into a file, so stdout has to stay empty.
+  for (arguments, reason) in [
     (
-      vec!["dopbase", "export", "a/b", "--stdout", "--force"],
-      ErrorKind::ArgumentConflict,
+      &["export", "a/b", "--stdout", "--force"][..],
+      "error: the argument '--stdout' cannot be used with '--force'\n",
     ),
     (
-      vec!["dopbase", "audit", "export", "--force"],
-      ErrorKind::MissingRequiredArgument,
+      &["audit", "export", "--force"],
+      "error: --force needs --output <FILE>\n\nUsage: dopbase audit export ",
     ),
   ] {
-    let error = Cli::try_parse_from(&arguments)
-      .err()
-      .unwrap_or_else(|| panic!("{arguments:?} should be refused"));
-    assert_eq!(error.kind(), kind, "{error}");
+    let output = ProcessCommand::new(env!("CARGO_BIN_EXE_dopbase"))
+      .args(arguments)
+      .output()
+      .unwrap();
+
+    assert_eq!(output.status.code(), Some(2), "{arguments:?}");
+    assert!(output.stdout.is_empty(), "{arguments:?}: {output:?}");
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(stderr.starts_with(reason), "{arguments:?}: {stderr}");
   }
 }
 
@@ -1049,8 +1055,10 @@ fn audit_export_parses_its_filters_and_output() {
     cli.command,
     Command::Audit {
       command: AuditCommand::Export {
-        output: None,
-        force: false,
+        file: ExportFile {
+          output: None,
+          force: false,
+        },
         limit: None,
         ..
       }
@@ -1081,8 +1089,7 @@ fn audit_export_parses_its_filters_and_output() {
     Command::Audit {
       command:
         AuditCommand::Export {
-          output,
-          force,
+          file: ExportFile { output, force },
           filters:
             AuditFilters {
               action,

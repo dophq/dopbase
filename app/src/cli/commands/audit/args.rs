@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use clap::{Args, Subcommand};
+use clap::{Args, Command, Subcommand, error::ErrorKind};
 
 #[derive(Subcommand, Debug)]
 pub enum AuditCommand {
@@ -42,7 +42,7 @@ pub enum AuditCommand {
     output: Option<PathBuf>,
 
     /// Overwrite the output file if it already exists.
-    #[arg(long, requires = "output")]
+    #[arg(long)]
     force: bool,
 
     #[command(flatten)]
@@ -52,6 +52,30 @@ pub enum AuditCommand {
     #[arg(long, value_name = "N")]
     limit: Option<u64>,
   },
+}
+
+impl AuditCommand {
+  /// Refuses `export --force` without a file.
+  ///
+  /// Clap's `requires` would report it as a missing argument, and the CLI
+  /// answers those with the help page on standard output. That page would
+  /// land in the file an export is redirected to.
+  pub(crate) fn check(&self) -> Result<(), clap::Error> {
+    if let Self::Export {
+      force: true,
+      output: None,
+      ..
+    } = self
+    {
+      // Without its own usage line, the error shows the one for `dopbase`.
+      return Err(
+        Command::new("dopbase")
+          .override_usage("dopbase audit export --output <FILE> --force")
+          .error(ErrorKind::ArgumentConflict, "--force needs --output <FILE>"),
+      );
+    }
+    Ok(())
+  }
 }
 
 /// Filters shared by `audit list` and `audit export`. Names are resolved

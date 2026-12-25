@@ -258,11 +258,15 @@ async fn guided_init_asks_again_after_a_name_it_cannot_use_and_after_a_no() {
   terminal.reply("Project/environment", "no-environment\r");
   terminal.reply("must use PROJECT/ENVIRONMENT", "shared/local\r");
   terminal.reply("shared has no environment local. Create it?", "n\r");
+  terminal.reply("Project/environment", "typo/local\r");
+  terminal.reply("Create typo/local?", "n\r");
   terminal.reply("Project/environment", "fresh/local\r");
   terminal.reply("Create fresh/local?", "y\r");
   assert!(terminal.finish().success());
   assert_eq!(environments(&fixture, "fresh").await, ["local"]);
   assert!(environments(&fixture, "shared").await.is_empty());
+  let projects = fixture.json(&["project", "list"]).await;
+  assert_eq!(projects.as_array().unwrap().len(), 2, "{projects}");
 }
 
 #[cfg(unix)]

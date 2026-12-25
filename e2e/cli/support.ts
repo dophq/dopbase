@@ -16,6 +16,7 @@ import {
   type Socket,
 } from "node:net";
 import { join } from "node:path";
+import { setTimeout } from "node:timers/promises";
 import { printVar, tempDir } from "../harness/helpers.ts";
 import {
   ROOT,
@@ -329,11 +330,13 @@ export class Proxy {
  * An HTTP proxy in front of the server. It records the User-Agent of every
  * request and sets `x-dopbase-version` on each response to `serverVersion`:
  * a version to pretend the server runs, `null` to drop the header the way an
- * older server answers, or `undefined` to pass it through.
+ * older server answers, or `undefined` to pass it through. Requests wait
+ * `delayMs` first, for a server that is slow or never answers.
  */
 export class VersionProxy {
   readonly userAgents: (string | undefined)[] = [];
   serverVersion: string | null | undefined = undefined;
+  delayMs = 0;
   private readonly server: HttpServer;
   readonly port: number;
 
@@ -345,8 +348,12 @@ export class VersionProxy {
   static async start(target: string): Promise<VersionProxy> {
     const upstream = new URL(target);
     let proxy: VersionProxy | undefined;
-    const server = createHttpServer((incoming, outgoing) => {
+    const server = createHttpServer(async (incoming, outgoing) => {
       proxy!.userAgents.push(incoming.headers["user-agent"]);
+      // Unref'd, so a request nobody waits for can't hold the worker open.
+      if (proxy!.delayMs)
+        await setTimeout(proxy!.delayMs, undefined, { ref: false });
+      if (outgoing.destroyed) return;
       const forwarded = httpRequest(
         {
           host: upstream.hostname,

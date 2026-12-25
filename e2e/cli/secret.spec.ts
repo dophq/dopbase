@@ -410,7 +410,7 @@ test(
   {
     tag: "@secrets",
     annotation: about(
-      "`secret delete --yes` removes the key; without --yes it needs a terminal; `secret get` of the deleted key exits 1.",
+      "`secret delete --yes` removes the key; without --yes it needs a terminal; `secret get` of the deleted key exits 1. With --json the answer names the key.",
     ),
   },
   async () => {
@@ -451,6 +451,16 @@ test(
     );
     await step("Deleting it again fails the same way", async () => {
       expect(again.stderr).toContain("SECRET_NOT_FOUND");
+    });
+    const json = await step(
+      `dopbase --json secret delete ${env.ref} KEEP_ME --yes`,
+      async () =>
+        app
+          .cli(["--json", "secret", "delete", env.ref, "KEEP_ME", "--yes"])
+          .json(),
+    );
+    await step("The JSON names the deleted key", async () => {
+      expect(json.key).toBe("KEEP_ME");
     });
   },
 );

@@ -4,10 +4,11 @@ import {
   about,
   expect,
   step,
+  stepOn,
   test,
   useServer,
 } from "../harness/index.ts";
-import { signOut } from "./support.ts";
+import { dialog, signOut } from "./support.ts";
 
 const app = useServer();
 
@@ -57,6 +58,45 @@ test(
       await expect(
         page.getByRole("heading", { name: "Sign in", exact: true }),
       ).toBeVisible();
+    });
+  },
+);
+
+test(
+  "signing out in another tab leaves only Session expired in the first",
+  {
+    tag: "@auth",
+    annotation: about(
+      "Clicking an audit event after signing out in another tab closes the side panel again, so Session expired is the only dialog on screen. Sign in again leads back to the audit log.",
+    ),
+  },
+  async ({ page, context }) => {
+    await app.signIn(page);
+    await step("Open the audit log", async () => {
+      await page.goto("/audit");
+      await expect(page.getByTestId("audit-row").first()).toBeVisible();
+    });
+    const other = await context.newPage();
+    await stepOn(other, "Sign out in a second tab", async () => {
+      await other.goto("/projects");
+      await signOut(other);
+      await expect(other).toHaveURL(/\/login/);
+    });
+    await step("Click an event in the first tab", async () => {
+      await page.getByTestId("audit-row").first().click();
+    });
+    await step("Only Session expired is on screen", async () => {
+      await expect(dialog(page, "Session expired")).toBeVisible();
+      await expect(page.getByRole("dialog")).toHaveCount(1);
+    });
+    await step("Sign in again returns to the audit log", async () => {
+      await dialog(page, "Session expired")
+        .getByRole("button", { name: "Sign in again" })
+        .click();
+      await page.getByLabel("Email").fill(ROOT_EMAIL);
+      await page.getByLabel("Password", { exact: true }).fill(ROOT_PASSWORD);
+      await page.getByRole("button", { name: "Sign in" }).click();
+      await expect(page).toHaveURL(/\/audit$/);
     });
   },
 );

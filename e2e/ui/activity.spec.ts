@@ -132,7 +132,7 @@ test(
   {
     tag: "@audit",
     annotation: about(
-      "Clicking an event in /audit opens it in a side panel that says the hash chain checks out up to it; Verify chain reports the whole log verified; an action filter is kept in the address, so it survives a reload.",
+      "Clicking an event in /audit opens it in a side panel that says the hash chain checks out up to it. Tab stays inside it and Escape gives the focus back to the row. Verify chain reports the whole log verified; an action filter is kept in the address, so it survives a reload.",
     ),
   },
   async ({ page }) => {
@@ -144,20 +144,33 @@ test(
       await openFromSidebar(page, "Audit log");
       await expect(page).toHaveURL(/\/audit$/);
     });
+    const event = page
+      .getByTestId("audit-row")
+      .filter({ hasText: "secret.created" })
+      .first();
     await step("Click the newest secret.created event", async () => {
-      await page
-        .getByTestId("audit-row")
-        .filter({ hasText: "secret.created" })
-        .first()
-        .click();
+      await event.click();
     });
     await step("The side panel says the chain vouches for it", async () => {
       await expect(page.getByTestId("audit-event")).toBeVisible();
       await expect(page.getByTestId("audit-chain")).toContainText(
         /Chain verified up to #\d+/,
       );
-      await page.keyboard.press("Escape");
     });
+    await step(
+      "Tab stays in the panel, Escape returns to the row",
+      async () => {
+        const panel = page.getByRole("dialog");
+        await expect(panel).toBeFocused();
+        for (let press = 1; press <= 8; press++) {
+          await page.keyboard.press("Tab");
+          await expect(panel.locator(":focus"), `Tab ${press}`).toHaveCount(1);
+        }
+        await page.keyboard.press("Escape");
+        await expect(panel).toBeHidden();
+        await expect(event).toBeFocused();
+      },
+    );
     await step("Click Verify chain", async () => {
       await page.getByTestId("verify-chain").click();
     });

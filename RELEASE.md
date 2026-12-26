@@ -262,7 +262,10 @@ bun run publish:docker
 If the release binaries can't be downloaded, `--from-source` compiles the
 checkout instead (the `source` stage of the same Dockerfile). It skips the GitHub
 check and keeps the Docker Hub checks. Use it only with the owner's go-ahead,
-since the image then doesn't match the release archives.
+since the image then doesn't match the release archives. That image also sends
+no errors to Sentry, because only the release workflow compiles the Sentry
+addresses in. `docker/DOCKERHUB.md` says the image reports errors, so correct
+that for the tag you push.
 
 After the push, the job copies `docker/DOCKERHUB.md` to the Docker Hub page.
 That step runs even when the image was already there, so re-running the job

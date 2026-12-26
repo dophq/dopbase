@@ -48,6 +48,7 @@ to work this way, [install the Dopbase skill](./docs/guide/coding-agents.md).
 - [Quick start](#quick-start)
 - [Docker](#docker)
 - [Supported platforms](#supported-platforms)
+- [Integrations](#integrations)
 - [Why Dopbase](#why-dopbase)
 - [How it works](#how-it-works)
 - [How secrets are protected](#how-secrets-are-protected)
@@ -150,6 +151,40 @@ Windows 11 on ARM runs the AMD64 build under emulation. On Windows,
 `dopbase run --command` runs its string with `cmd /C`, so variables are
 written `%NAME%`, and `dopbase env edit` isn't available yet. Anything else
 can run the Docker image.
+
+## Integrations
+
+<table align="center">
+  <tr>
+    <td align="center" width="105">
+      <a href="https://github.com/dophq/vscode"><img src="./assets/integrations/vscode.svg" alt="" width="40" height="40" /><br />VS Code</a>
+    </td>
+    <td align="center" width="105">
+      <a href="https://github.com/dophq/dopbase-skills"><img src="./assets/integrations/agent-skill.svg" alt="" width="40" height="40" /><br />Agent skill</a>
+    </td>
+    <td align="center" width="105">
+      <a href="https://github.com/dophq/node-sdk"><img src="./assets/integrations/nodejs.svg" alt="" width="40" height="40" /><br />Node.js</a>
+    </td>
+    <td align="center" width="105">
+      <a href="https://github.com/dophq/py-sdk"><img src="./assets/integrations/python.svg" alt="" width="40" height="40" /><br />Python</a>
+    </td>
+    <td align="center" width="105">
+      <a href="https://github.com/dophq/go-sdk"><img src="./assets/integrations/go.svg" alt="" width="40" height="40" /><br />Go</a>
+    </td>
+    <td align="center" width="105">
+      <a href="https://github.com/dophq/php-sdk"><img src="./assets/integrations/php.svg" alt="" width="40" height="40" /><br />PHP</a>
+    </td>
+    <td align="center" width="105">
+      <a href="https://github.com/dophq/rust-sdk"><img src="./assets/integrations/rust.svg" alt="" width="40" height="40" /><br />Rust</a>
+    </td>
+  </tr>
+</table>
+
+The VS Code extension opens terminals, runs tasks and starts the debugger with
+your secrets already loaded. The [agent skill](./docs/guide/coding-agents.md)
+teaches Claude Code, Cursor and Codex to run your app through `dopbase run`.
+The Node.js, Python, Go, PHP and Rust SDKs load secrets inside your app at
+runtime.
 
 ## Why Dopbase
 

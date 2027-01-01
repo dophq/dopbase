@@ -1,0 +1,39 @@
+name: dopbase
+title: Dopbase
+version: "0.2.6"
+summary: Self-hosted secrets manager that replaces .env files
+description: |
+  Dopbase keeps your environment variables and secrets on your own server,
+  grouped by project and environment. `dopbase run` hands them to your app
+  when it starts and writes no `.env` file.
+
+  Connect to your server, sign in and run your app with its secrets:
+
+      dopbase connect https://dopbase.example.com
+      dopbase login
+      dopbase run my-app/development -- npm start
+license: Apache-2.0
+website: https://dopbase.com
+source-code: https://github.com/dophq/dopbase
+issues: https://github.com/dophq/dopbase/issues
+
+base: core24
+grade: stable
+confinement: classic
+
+platforms:
+  amd64:
+    build-on: [amd64, arm64]
+    build-for: [amd64]
+  arm64:
+    build-on: [amd64, arm64]
+    build-for: [arm64]
+
+parts:
+  dopbase:
+    plugin: dump
+    source: https://github.com/dophq/dopbase/releases/download/${SNAPCRAFT_PROJECT_VERSION}/dopbase_${SNAPCRAFT_PROJECT_VERSION}_linux_${CRAFT_ARCH_BUILD_FOR}.tar.gz
+
+apps:
+  dopbase:
+    command: dopbase

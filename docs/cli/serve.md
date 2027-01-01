@@ -217,6 +217,23 @@ journalctl -u dopbase -f
 On fresh storage, the setup link or the generated root password appears in that
 log.
 
+### Run the server from the snap
+
+The snap has no service of its own. To run it with the unit above, set
+`ExecStart` to `/snap/bin/dopbase server start`, and give the `dopbase` user a
+home folder under `/home`. snapd doesn't start snaps for users whose home is
+anywhere else. The data can stay in `/srv/dopbase`.
+
+snapd updates snaps by itself, and a newer server can migrate the database the
+next time it starts. Hold the updates so you can back up first:
+
+```bash
+sudo snap refresh --hold dopbase
+```
+
+To update, stop the server, [back it up](/self-hosting/storage-backups), run
+`sudo snap refresh dopbase` and start it again. The hold stays in place.
+
 ## Check status
 
 `server status` prints whether a server is running from the data directory

@@ -8,6 +8,8 @@ All notable changes to Dopbase are documented in this file.
 
 - The README links the VS Code extension, the agent skill, and the Node.js,
   Python, Go, PHP and Rust SDKs. See [Integrations](README.md#integrations).
+- `sudo snap install dopbase --classic` installs Dopbase on Linux, for AMD64 and
+  ARM64. See the [quick start](docs/guide/quick-start.md).
 
 ### Fixed
 

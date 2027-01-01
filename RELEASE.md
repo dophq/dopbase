@@ -56,6 +56,7 @@ Update the version in these authoritative files:
 
 - `package.json`
 - `app/Cargo.toml`
+- `snap/snapcraft.yaml`
 
 Refresh `app/Cargo.lock` after changing `app/Cargo.toml`:
 
@@ -70,12 +71,12 @@ changelog entries, dependency versions, test fixtures, protocol versions, and
 format versions unchanged unless they actually refer to the product release.
 
 ```bash
-rg -n '<previous-version>' README.md docs package.json app/Cargo.toml app/Cargo.lock
+rg -n '<previous-version>' README.md docs package.json app/Cargo.toml app/Cargo.lock snap
 ```
 
 This step is complete when `package.json`, the `app` package in
-`app/Cargo.toml`, and the `app` package entry in `app/Cargo.lock` all contain the
-target version, and every documentation match has been reviewed.
+`app/Cargo.toml`, the `app` package entry in `app/Cargo.lock` and
+`snap/snapcraft.yaml` all contain the target version, and every documentation match has been reviewed.
 
 ## 3. Prepare the changelog
 
@@ -316,6 +317,40 @@ A new trusted publisher expires unless the workflow publishes with it within
 two days, so set it up shortly before the next release tag, or delete and
 re-add it if it lapses. Until all six are set up, the `Publish npm packages`
 job fails, though the GitHub release and the Docker image still go out.
+
+## 11. The snap
+
+The snap goes out by hand once the GitHub release is published, because
+`snap/snapcraft.yaml` downloads the release archives. Build it on Ubuntu 24.04
+with `snapcraft` installed. Each architecture needs its own folder:
+
+```bash
+for arch in amd64 arm64; do
+  mkdir -p "/tmp/dopbase-snap/$arch"
+  cp -R snap "/tmp/dopbase-snap/$arch/"
+  (cd "/tmp/dopbase-snap/$arch" && sudo snapcraft pack --destructive-mode --platform "$arch")
+done
+```
+
+Install the one that matches the machine and check its version:
+
+```bash
+sudo snap install --dangerous --classic /tmp/dopbase-snap/<arch>/dopbase_<version>_<arch>.snap
+dopbase -v
+```
+
+Then upload both from the `dopbase` Snap Store account. `snapcraft` also runs
+on macOS for this part:
+
+```bash
+snapcraft login
+snapcraft upload --release=stable dopbase_<version>_amd64.snap
+snapcraft upload --release=stable dopbase_<version>_arm64.snap
+```
+
+The store only releases a classic snap after Canonical approves classic
+confinement for it, which is asked for once on the
+[Snapcraft forum](https://forum.snapcraft.io/c/store-requests/classic-confinement/26).
 
 ## release instruction
 

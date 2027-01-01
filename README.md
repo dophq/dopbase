@@ -46,6 +46,7 @@ to work this way, [install the Dopbase skill](./docs/guide/coding-agents.md).
 ## Contents
 
 - [Quick start](#quick-start)
+- [Set up with a prompt](#set-up-with-a-prompt)
 - [Docker](#docker)
 - [Supported platforms](#supported-platforms)
 - [Integrations](#integrations)
@@ -100,6 +101,17 @@ to work this way, [install the Dopbase skill](./docs/guide/coding-agents.md).
    `init` asks for a name like `my-app/development`, creates it if it's new,
    and offers to store each line of `.env` as an encrypted secret. `run` hands
    them to your app as environment variables and writes no `.env` file.
+
+### Set up with a prompt
+
+If you use Claude Code, Cursor, Codex or another coding agent, it can do the
+installing for you. Open the agent in your project folder and paste:
+
+```text
+Read https://dopbase.com/setup.md and set up Dopbase for this project.
+```
+
+The agent installs the CLI and the [Dopbase skill](https://github.com/dophq/dopbase-skills), then walks you through the server, sign-in and importing your `.env`. You run the commands that ask for a password or show a token, in your own terminal, so neither ends up in the chat.
 
 The [quick-start guide](https://docs.dopbase.com/guide/quick-start) covers each step in
 detail, and [server setup](https://docs.dopbase.com/cli/setup) covers setup without a

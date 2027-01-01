@@ -6,6 +6,8 @@ All notable changes to Dopbase are documented in this file.
 
 ### Added
 
+- The README has a prompt that lets a coding agent set up Dopbase for a project.
+  See [Set up with a prompt](README.md#set-up-with-a-prompt).
 - The README links the VS Code extension, the agent skill, and the Node.js,
   Python, Go, PHP and Rust SDKs. See [Integrations](README.md#integrations).
 

@@ -51,7 +51,7 @@ documentation, and SQLite storage in one executable.
 - Audit records in a hash chain, with `dopbase audit verify`, `list`, and
   `export`, and configurable retention
 - Self-hosted binaries for macOS and Linux on AMD64 and ARM64, and for
-  Windows on AMD64
+  Windows on AMD64, and a Linux snap
 
 ## Current boundaries
 
@@ -68,7 +68,8 @@ matching master key with every backup, and test restores before relying on
 them for recovery.
 
 Dopbase Cloud is not available yet. The current release does not include a
-Windows ARM64 binary, automatic upgrades, or managed backups. Windows 11 on ARM
+Windows ARM64 binary, automatic upgrades, or managed backups. The Linux snap is
+the one install that updates by itself, through snapd. Windows 11 on ARM
 runs the AMD64 build under emulation. Self-hosted operators remain responsible
 for TLS, network access, database backups, master-key storage, monitoring,
 upgrades, and incident response.

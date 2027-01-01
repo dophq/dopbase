@@ -122,6 +122,15 @@ running the installer would leave a second copy on `PATH`:
 npm install --global dopbase@latest
 ```
 
+snapd checks for a new version of the snap four times a day and installs it. To
+update right away, run the command below. `dopbase update` doesn't recognize a
+snap yet and prints the install script, which would leave a second copy on
+`PATH`.
+
+```sh
+sudo snap refresh dopbase
+```
+
 The command exits with status 0 whether or not an update is available, and with
 status 1 when the release cannot be queried. Run it with `--json` for
 automation. No other command contacts GitHub.

@@ -55,6 +55,17 @@ too. Install it globally: the binary is also the server, so it doesn't belong
 in a project's dependencies. Run `npm install --global dopbase@latest` to
 update.
 
+On a Linux distribution with snapd, you can install the same binary as a snap:
+
+```bash
+sudo snap install dopbase --classic
+```
+
+`--classic` lets `dopbase run` start the programs on your machine, such as npm
+or git. snapd keeps the snap up to date by itself. If you also run the server
+from it, [hold its updates](/cli/serve#run-the-server-from-the-snap) so you
+can back up first.
+
 Add the reported installation directory to `PATH` if the installer asks you
 to, then confirm the installation:
 
